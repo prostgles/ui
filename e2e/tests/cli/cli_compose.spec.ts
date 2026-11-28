@@ -1856,11 +1856,12 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
     ]);
     /* An all-deprecated listing leaves previously imported models intact. */
     expect(
-      await state.db.llm_models!.findOne({
+      await state.db.llm_models!.count({
         provider_id: "OpenAI",
         name: "test-model",
+        model_created: modelCreated,
       }),
-    ).toMatchObject({ model_created: modelCreated });
+    ).toBe(1);
     expect(
       await state.db.llm_models!.findOne({
         provider_id: "OpenRouter",
