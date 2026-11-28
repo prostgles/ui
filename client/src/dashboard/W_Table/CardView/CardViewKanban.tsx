@@ -1,5 +1,6 @@
 import { FlexCol } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
+import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import type { ValidatedColumnInfo } from "prostgles-types";
 import React, { useMemo } from "react";
 import type { CardViewProps, IndexedRow } from "./CardView";
@@ -44,11 +45,11 @@ export const CardViewKanban = (_props: P) => {
       });
     return { columnGroups, columnGroupsWithItems };
   }, [allIndexedRows, cardOpts.cardOrderBy, groupByColumnName]);
-  const excesiveGroups = columnGroups.length > MAX_NUMBER_OF_GROUPS;
+  const hasExcessGroups = columnGroups.length > MAX_NUMBER_OF_GROUPS;
 
   return (
-    <div className="flex-row f-1 min-s-0 mt-1 o-auto">
-      {excesiveGroups && (
+    <ScrollFade className="flex-row f-1 min-s-0 mt-1 o-auto">
+      {hasExcessGroups && (
         <InfoRow color="warning">
           Warning: Too many groups ({columnGroups.length}). Only first{" "}
           {MAX_NUMBER_OF_GROUPS} shown to improve performance.
@@ -71,16 +72,10 @@ export const CardViewKanban = (_props: P) => {
             >
               {groupByValue}
             </div>
-            <div className="min-s-0 o-auto f-1">
-              <CardViewColumn
-                {..._props}
-                table={table}
-                indexedRows={groupRows}
-              />
-            </div>
+            <CardViewColumn {..._props} table={table} indexedRows={groupRows} />
           </FlexCol>
         );
       })}
-    </div>
+    </ScrollFade>
   );
 };

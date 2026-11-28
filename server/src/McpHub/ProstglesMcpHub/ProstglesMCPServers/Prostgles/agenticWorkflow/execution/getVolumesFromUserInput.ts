@@ -57,7 +57,7 @@ export const getVolumesFromUserInput = async ({
     const containerPath = `/inputs/${slug}_${hash}`;
 
     return {
-      host: inputValue,
+      host: real,
       container: containerPath,
       readOnly: accessMode === "read",
     };
@@ -68,37 +68,17 @@ export const getVolumesFromUserInput = async ({
   };
   const items = await Promise.all(
     getObjectEntries(userInput).map(async ([inputKey, inputDef]) => {
+      if (!("accessMode" in inputDef)) return;
       const pathType =
         inputDef.type === "folder-path" || inputDef.type === "folder-paths" ?
           "dir"
         : inputDef.type === "file-path" || inputDef.type === "file-paths" ?
           "file"
-        : (
-          inputDef.type === "file-or-folder-path" ||
-          inputDef.type === "file-or-folder-paths"
-        ) ?
-          "all"
-        : undefined;
-      if (!pathType) {
-        return;
-      }
-      const { accessMode } = inputDef as Extract<
-        UserInputItem,
-        {
-          type:
-            | "folder-path"
-            | "file-path"
-            | "file-or-folder-path"
-            | "folder-paths"
-            | "file-paths"
-            | "file-or-folder-paths";
-        }
-      >;
+        : "all";
+      const { accessMode } = inputDef;
 
       const inputValue = userInputValues[inputKey] as
-        | string
-        | string[]
-        | undefined;
+        string | string[] | undefined;
       if (
         !inputValue ||
         (Array.isArray(inputValue) && inputValue.length === 0)

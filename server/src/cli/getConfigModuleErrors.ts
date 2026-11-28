@@ -121,7 +121,7 @@ export const getConfigModuleErrors = (program: ts.Program) => {
     for (const affectedModule of configModule ? [configModule] : modules) {
       const moduleErrors = errors.get(affectedModule.fileName) ?? [];
       moduleErrors.push(
-        `Expected named export "${affectedModule.exportName}" matching ${affectedModule.type}${affectedModule.entryName ? `[${JSON.stringify(affectedModule.entryName)}] for only "${affectedModule.entryName}"; assemble imports in ${affectedModule.aggregateName}.ts` : ""}: ${message}`,
+        `Expected ${affectedModule.exportName === "default" ? "default" : "named"} export "${affectedModule.exportName}" matching ${affectedModule.type}${affectedModule.entryName ? `[${JSON.stringify(affectedModule.entryName)}] for only "${affectedModule.entryName}"; assemble imports in ${affectedModule.aggregateName}.ts` : ""}: ${message}`,
       );
       errors.set(affectedModule.fileName, moduleErrors);
     }

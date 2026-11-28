@@ -74,14 +74,6 @@ export const tableUIDoc = {
                 "Allows users to resize the column width by dragging the handle.",
             },
             smartFormUIDoc,
-            {
-              selectorCommand: "dashboard.window.rowInsert",
-              type: "popup",
-              title: "Insert row",
-              description:
-                "Opens the row insert menu, allowing users to add new rows to the table.",
-              children: [],
-            },
           ],
         },
       ],

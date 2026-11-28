@@ -73,9 +73,19 @@ export const getActionButtonState = ({
   const jobOptions = functionOptions?.action.job;
   const actionText = executionValues.text ?? jobOptions?.jobName;
   const jobExecutionValues = getJobActionValue(jobOptions, queryRow);
+  const jobStatusValues = getJobActionValue(
+    jobOptions,
+    queryRow,
+    "startOrRetry",
+  );
   const values = {
     ...executionValues,
-    ...getJobActionValue(jobOptions, queryRow, "startOrRetry"),
+    ...jobStatusValues,
+    cardHeaderIcon:
+      executionValues.cardHeaderIcon === undefined ?
+        jobStatusValues.cardHeaderIcon &&
+        (executionValues.icon || jobStatusValues.cardHeaderIcon)
+      : executionValues.cardHeaderIcon,
     text: actionText,
     disabledInfo:
       jobExecutionValues.disabledInfo || executionValues.disabledInfo,
@@ -103,7 +113,9 @@ export const getActionButtonState = ({
     text: values.text ?? (method ? params.methodName : "Action unavailable"),
     disabledInfo,
     buttonDisabledInfo:
-      job && !error && row?.[job.columnName] ? undefined : disabledInfo,
+      job?.triggerRowArgName && !error && row?.[job.rowJobIdColumn] ?
+        undefined
+      : disabledInfo,
     matchesLookup,
     stored,
     runImmediately:

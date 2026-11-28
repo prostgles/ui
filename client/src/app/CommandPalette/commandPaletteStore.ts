@@ -7,7 +7,10 @@ export const commandPaletteStore = createStore<{
   showSection: SearchSection;
   defaultTerm: string | undefined;
   searchAllProps:
-    | Omit<SearchAllProps, "onClose" | "leftContent" | "onType">
+    | Omit<
+        SearchAllProps,
+        "onClose" | "leftContent" | "onType" | "onOpenAgenticWorkflow"
+      >
     | undefined;
 }>({
   showSection: undefined,

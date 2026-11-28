@@ -1,4 +1,8 @@
-import type { ServerFunctionDefinition, SessionUser } from "prostgles-server";
+import type {
+  OnMigrate,
+  ServerFunctionDefinition,
+  SessionUser,
+} from "prostgles-server";
 import type { ProstglesService, ServiceRegistry } from "../services";
 import type {
   SchemaConfig,
@@ -6,12 +10,20 @@ import type {
   TableDisplayConfig,
 } from "../schemaConfig";
 
+export const workspacesFolderName = "workspaces";
+
 export const configModuleConventions: readonly {
   folder: string;
   type: keyof ConfigModuleTypes<never, never>;
   aggregateName: string | undefined;
   legacySuffix: string | undefined;
 }[] = [
+  {
+    folder: "migrations",
+    type: "migration",
+    aggregateName: undefined,
+    legacySuffix: undefined,
+  },
   {
     folder: "accessControl",
     type: "accessControl",
@@ -66,9 +78,16 @@ export const configModuleConventions: readonly {
     aggregateName: undefined,
     legacySuffix: undefined,
   },
+  {
+    folder: workspacesFolderName,
+    type: "workspace",
+    aggregateName: undefined,
+    legacySuffix: undefined,
+  },
 ];
 
 export type ConfigModuleTypes<Schema, Services extends ServiceRegistry> = {
+  migration: OnMigrate;
   tableConfig: NonNullable<SchemaConfig<Schema>["tableConfig"]>;
   tableOptions: TableDisplayConfig;
   tableHooks: NonNullable<
@@ -84,4 +103,5 @@ export type ConfigModuleTypes<Schema, Services extends ServiceRegistry> = {
   functions: ConfigModuleTypes<Schema, Services>["functionGroup"]["functions"];
   function: ServerFunctionDefinition;
   service: ProstglesService;
+  workspace: NonNullable<SchemaConfig<Schema>["workspaces"]>[number];
 };

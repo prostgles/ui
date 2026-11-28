@@ -15,7 +15,7 @@ type LinkedRecordButtonProps = Pick<
   "db" | "methods" | "sql" | "tables"
 > & {
   children: React.ReactNode;
-  buttonProps?: Pick<
+  buttonProps: Pick<
     React.ComponentProps<typeof Btn>,
     "variant" | "style" | "className"
   >;
@@ -40,11 +40,10 @@ export const LinkedRecordButton = ({
   return (
     <>
       <Btn
-        variant="faded"
         color="action"
         size="small"
-        className="max-w-full text-ellipsis"
         {...buttonProps}
+        className={`fs-1 ${buttonProps.className ?? ""}`}
         title={`Open ${table.label}`}
         data-command="LinkedColumn.OpenRecord"
         onClickPromise={async (event) => {

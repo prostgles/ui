@@ -15,6 +15,7 @@ import { dirname, join } from "node:path";
 import { parse } from "dotenv";
 import { saveCliTemplateFiles } from "./cliTemplateFiles";
 import { cliFileNames } from "./cliFileNames";
+import packageJson from "../../package.json";
 
 type FileAction = "skip" | "write" | "merge" | "overwrite";
 type ChooseFileAction = (
@@ -219,13 +220,20 @@ export const upgradeCli = async (configId: string, targetPath: string) => {
       : undefined;
     const targetPackage = JSON.parse(
       readFileSync(join(targetPath, cliFileNames.packageJson), "utf8"),
-    ) as { dependencies?: Record<string, unknown> };
-    const runtimeDependency = targetPackage.dependencies?.["@prostgles/app"];
+    ) as {
+      license?: unknown;
+      dependencies?: Record<string, unknown>;
+    };
+    const runtimeDependency = targetPackage.dependencies?.[packageJson.name];
     await saveCliTemplateFiles({
       configId,
       targetPath: incomingPath,
       environmentDefaults,
       formatConfigPath: targetPath,
+      appLicense:
+        typeof targetPackage.license === "string" ?
+          targetPackage.license
+        : undefined,
       runtimeDependency:
         typeof runtimeDependency === "string" ? runtimeDependency : undefined,
     });
@@ -233,7 +241,6 @@ export const upgradeCli = async (configId: string, targetPath: string) => {
       incomingPath,
       targetPath,
       async (file, choices, defaultAction) => {
-        // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
         while (true) {
           const shortcuts = choices
             .map((choice) => `${choice[0]}=${choice}`)

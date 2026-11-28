@@ -20,7 +20,6 @@ export const extraRequestData = {
         optional: true,
       },
       think: { type: "boolean", optional: true },
-      /* OpenRouter */
       reasoning: {
         optional: true,
         oneOfType: [

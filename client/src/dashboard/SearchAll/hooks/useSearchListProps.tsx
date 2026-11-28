@@ -1,4 +1,5 @@
-import type { DetailedFilter } from "@common/filterUtils";
+import { getFunctionInputVariants } from "prostgles-types";
+import Btn from "@components/Btn";
 import { getSearchRanking } from "@components/SearchList/searchMatchUtils/getSearchRanking";
 import type {
   SearchListItem,
@@ -7,10 +8,11 @@ import type {
 } from "@components/SearchList/SearchList";
 import React, { useMemo } from "react";
 import type { SearchAllProps } from "../SearchAll";
-import { SearchMatchRow } from "../SearchMatchRow";
+import type { SearchAllResult } from "../SearchAllResultPopup";
 import type { SearchAllState } from "./useSearchAllState";
 import type { useSearchTables } from "./useSearchTables";
 import type { ChartOptions } from "@common/ColumnConfig/WindowData";
+import { mdiCubeOutline } from "@mdi/js";
 
 export const useSearchAllListProps = ({
   mode,
@@ -19,19 +21,25 @@ export const useSearchAllListProps = ({
   methods,
   tablesAndViews,
   queries,
+  agenticWorkflows,
   tables,
   db,
   onOpen,
   onClose,
+  onOpenAgenticWorkflow,
   onOpenDBObject,
+  onOpenResult,
   matchedRows,
   searchTerm,
   matchCase,
-}: SearchAllState & SearchAllProps & ReturnType<typeof useSearchTables>) => {
+}: SearchAllState &
+  SearchAllProps &
+  ReturnType<typeof useSearchTables> & {
+    onOpenResult: (result: SearchAllResult) => void;
+  }) => {
   const placeholder = "Search...";
 
   let items: SearchListProps["items"],
-    dontHighlight = false,
     onSearch: SearchListProps["onSearch"] = undefined;
 
   const tableHash = useMemo(
@@ -102,7 +110,13 @@ export const useSearchAllListProps = ({
         : Object.entries(methods).map(([methodKey, method]) => ({
             key: methodKey,
             label: methodKey,
-            subLabel: Object.keys(method.input ?? {}).join(", "),
+            subLabel: [
+              ...new Set(
+                getFunctionInputVariants(method.input ?? {}).flatMap(
+                  Object.keys,
+                ),
+              ),
+            ].join(", "),
             iconLeft: {
               type: "SvgIcon",
               pathName: "Function",
@@ -112,22 +126,56 @@ export const useSearchAllListProps = ({
               onOpenDBObject(undefined, methodKey);
             },
           })),
+      )
+      .concat(
+        !typesToSearch.includes("workflows") ?
+          []
+        : (agenticWorkflows ?? []).map((workflow) => ({
+            key: `workflow-${workflow.id}`,
+            label: workflow.name,
+            subLabel: workflow.definition_summary,
+            iconLeft: { type: "Icon", path: mdiCubeOutline },
+            ranking: (term) =>
+              getSearchRanking(
+                term,
+                [workflow.name, workflow.definition_summary],
+                matchCase,
+              ),
+            onPress: () => {
+              onClose();
+              onOpenAgenticWorkflow(workflow);
+            },
+          })),
       );
   } else {
     onSearch = searchRows;
-    dontHighlight = true;
     items = matchedRows?.map((m, i) => {
+      const { file } = m;
       const table = tableHash.get(m.table);
       const icon = table?.icon;
-      const label = table?.label || m.table;
+      const matchedText = m.match.flat().join("");
       return {
         ...m,
         key: `${m.$rowhash + i}`,
-        label,
+        label: matchedText,
+        subLabel:
+          file ?
+            [
+              m.rowTitle,
+              file.version && `Revision ${file.version}`,
+              `Page ${file.page}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")
+          : m.rowTitle !== matchedText ? m.rowTitle
+          : undefined,
+        parentLabels: [table?.label || m.table],
+        rowClassname: "trigger-hover",
         styles: {
           rowInner: {
-            gap: ".25em",
+            alignItems: "flex-start",
           },
+          labelWrapper: { minWidth: 0 },
         },
         iconLeft: {
           type: "SvgIcon",
@@ -136,49 +184,74 @@ export const useSearchAllListProps = ({
             : db[m.table]?.insert ? "TableEdit"
             : "Table",
         },
-        title: "Open table",
-        contentBottom: (
-          <div className="f-1 flex-row ai-start">
-            {/* <div className="flex-col ai-start f-0 text-1 ">
-              {icon ?
-                <SvgIcon icon={icon} />
-              : <Icon path={db[m.table]?.insert ? mdiTableEdit : mdiTable} />}
-            </div> */}
-            <div className="flex-col ai-start f-1">
-              <div className="font-18">{label}</div>
-              <div
-                style={{
-                  fontSize: "16px",
-                  opacity: 0.7,
-                  textAlign: "left",
-                  width: "100%",
-                  marginTop: ".25em",
+        title: "Open record details",
+        contentRight: (
+          <div
+            className="flex-col ai-end gap-p25 f-0 min-w-0"
+            style={{ maxWidth: "50%" }}
+            onKeyDown={(event) => event.stopPropagation()}
+            onKeyUp={(event) => event.stopPropagation()}
+          >
+            <span
+              className="text-2 font-12 text-ellipsis max-w-full"
+              title={m.colName}
+            >
+              {m.colName}
+            </span>
+            <div className="show-on-trigger-hover flex-row-wrap jc-end gap-p25">
+              <Btn
+                size="small"
+                data-command="SearchAll.OpenTable"
+                data-key={m.table}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onOpen({
+                    table: m.table,
+                    filter: [
+                      {
+                        fieldName: m.colName,
+                        type: "$term_highlight",
+                        value: searchTerm,
+                      },
+                    ],
+                  });
+                  onClose();
                 }}
-                // className={!mode ? "text-2" : ""}
               >
-                <SearchMatchRow key={i} matchRow={m.match} />
-              </div>
+                Open table
+              </Btn>
+              {file && (
+                <Btn
+                  size="small"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenResult({
+                      type: "file",
+                      ...file,
+                      searchTerm,
+                      name: m.rowTitle,
+                    });
+                  }}
+                >
+                  Open file
+                </Btn>
+              )}
             </div>
           </div>
         ),
-        onPress: () => {
-          const filter: DetailedFilter[] = [];
-          if (m.colName) {
-            filter.push({
-              fieldName: m.colName,
-              type: "$term_highlight",
-              value: searchTerm,
-            });
-          }
-          onOpen({
-            table: m.table,
-            filter,
-          });
-          onClose();
-        },
+        onPress:
+          !table ? undefined : (
+            (event) =>
+              onOpenResult({
+                type: "row",
+                table,
+                rowFilter: m.rowFilter,
+                anchorEl: event.currentTarget,
+              })
+          ),
       };
     });
   }
 
-  return { items, onSearch, dontHighlight, placeholder };
+  return { items, onSearch, placeholder };
 };

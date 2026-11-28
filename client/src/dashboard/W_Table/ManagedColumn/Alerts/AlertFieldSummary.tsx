@@ -1,8 +1,6 @@
-import type { AlertFieldName } from "@common/managedTableSchema";
-import {
-  getDetailedGroupFilterFromTableFilter,
-  type GroupedDetailedFilter,
-} from "@common/filterUtils";
+import type { AlertQueryDefinition } from "@common/alertQuerySchema";
+import { getDetailedGroupFilterFromTableFilter } from "@common/filterUtils";
+import type { AlertFieldName, AlertSchedule } from "@common/managedTableSchema";
 import { FlexCol } from "@components/Flex";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { isObject } from "prostgles-types";
@@ -11,30 +9,43 @@ import { RenderFilter, type RenderFilterProps } from "../../../RenderFilter";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import { getAlertScheduleSummary } from "./alertSchedule";
 
+type AlertFieldValues = {
+  definition: AlertQueryDefinition;
+  schedule: Partial<AlertSchedule>;
+  channels: string[];
+  user_filter: Record<string, unknown>;
+};
+
+export type AlertFieldSummaryProps = {
+  [Field in AlertFieldName]: {
+    field: Field;
+    value: AlertFieldValues[Field] | string | null | undefined;
+    maxLength?: number;
+  };
+}[AlertFieldName];
+
 export const AlertFieldSummary = ({
   field,
   value,
   maxLength,
-}: {
-  field: AlertFieldName;
-  value: unknown;
-  maxLength?: number;
-}) => {
+}: AlertFieldSummaryProps) => {
   const { dbs, dbsTables } = usePrgl();
-  let summary: unknown = value;
+  let summary: AlertFieldSummaryProps["value"] = value;
   let filterSummary: React.ReactNode;
   if (field === "definition") {
     if (value === null) {
       summary = "Configured callback";
     } else if (isObject(value)) {
-      summary = [value.query?.table, value.template?.title]
+      const query = isObject(value.query) ? value.query : undefined;
+      const title = isObject(value.template) ? value.template.title : undefined;
+      summary = [query?.table, title]
         .filter((part) => typeof part === "string" && part)
         .join(" · ");
-      if (isObject(value.query) && typeof value.query.table === "string") {
+      if (typeof query?.table === "string") {
         filterSummary = (
           <AlertFilterSummary
-            tableName={value.query.table}
-            filter={value.query.filter as GroupedDetailedFilter | undefined}
+            tableName={query.table}
+            filter={query.filter}
             emptyLabel="All records"
           />
         );
@@ -44,8 +55,6 @@ export const AlertFieldSummary = ({
     summary = [getAlertScheduleSummary(value.cron ?? ""), value.timezone]
       .filter(Boolean)
       .join(" · ");
-  } else if (field === "channels" && Array.isArray(value)) {
-    summary = value.join(", ");
   } else if (field === "user_filter" && isObject(value)) {
     try {
       return (

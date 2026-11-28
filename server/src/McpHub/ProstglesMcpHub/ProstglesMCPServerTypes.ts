@@ -38,6 +38,7 @@ export type McpCallContext = {
   chat: DBSSchema["llm_chats"];
   connection_id: string;
   user_id: DBSSchema["users"]["id"];
+  jobRunId: string | undefined;
   /** Optional network metadata. Database permissions are resolved from user_id. */
   clientReq?: AuthClientRequest;
   dbs: DBS;

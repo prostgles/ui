@@ -6,8 +6,9 @@ export const getConfigModules = (
   projectPath: string,
 ) => {
   const errors = new Map<string, string[]>();
+  const migrationVersions = new Map<number, string>();
   const modules = fileNames.flatMap((fileName) => {
-    const [sourceFolder, folder] = path
+    const [sourceFolder, folder, ...relativePath] = path
       .relative(projectPath, fileName)
       .split(path.sep);
     if (sourceFolder !== "src" || !fileName.endsWith(".ts")) return [];
@@ -15,12 +16,39 @@ export const getConfigModules = (
     const convention = configModuleConventions.find(
       ({ folder: conventionFolder, type, aggregateName, legacySuffix }) =>
         conventionFolder === folder &&
-        (fileType === type ||
+        (type === "migration" ||
+          fileType === type ||
           fileType === aggregateName ||
           fileType === legacySuffix),
     );
     if (!convention) return [];
     const { type, aggregateName } = convention;
+    if (type === "migration") {
+      if (fileName.endsWith(".d.ts")) return [];
+      const filename = path.basename(fileName);
+      const [prefix = ""] = filename.split("_");
+      const version = Number(prefix);
+      if (
+        relativePath.length !== 1 ||
+        !/^\d+$/.test(prefix) ||
+        !Number.isSafeInteger(version) ||
+        version < 1 ||
+        !filename.endsWith(".migration.ts") ||
+        filename.slice(prefix.length + 1, -".migration.ts".length).length === 0
+      ) {
+        errors.set(fileName, [
+          "Use src/migrations/<positive integer>_<description>.migration.ts, without subfolders.",
+        ]);
+      } else {
+        const duplicate = migrationVersions.get(version);
+        if (duplicate) {
+          const message = `Duplicate migration version: ${version}`;
+          errors.set(fileName, [message]);
+          errors.set(duplicate, [message]);
+        }
+        migrationVersions.set(version, fileName);
+      }
+    }
     const isAggregate =
       aggregateName && path.basename(fileName) === `${aggregateName}.ts`;
     const stem = path.basename(fileName).slice(0, -`.${fileType}.ts`.length);
@@ -31,10 +59,11 @@ export const getConfigModules = (
       remainingWords.map(capitalize).join("");
     const suffix = capitalize(type);
     const exportName =
-      isAggregate ? aggregateName
+      type === "migration" ? "default"
+      : isAggregate ? aggregateName
       : name.endsWith(suffix) ? name
       : name + suffix;
-    if (fileType !== type && !isAggregate) {
+    if (type !== "migration" && fileType !== type && !isAggregate) {
       errors.set(fileName, [
         `Use the .${type}.ts suffix instead of .${fileType}.ts.`,
       ]);

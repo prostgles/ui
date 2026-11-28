@@ -479,11 +479,8 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       await secondaryChannel.click();
       await page.keyboard.press("Escape");
       await expect(
-        channelsField.getByRole("button", {
-          name: "secondary, test",
-          exact: true,
-        }),
-      ).toBeVisible();
+        channelsField.getByRole("button", { name: /test/ }),
+      ).toContainText("secondary");
       expect((await db.alerts!.findOne!({ id: draft.id }))!.definition).toEqual(
         draft.definition,
       );
@@ -542,6 +539,9 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       const alertCard = alertsPanel
         .locator(".SmartCard")
         .filter({ hasText: "Planning reminders" });
+      await expect(
+        alertCard.getByRole("button", { name: "secondary", exact: true }),
+      ).toBeVisible();
       const minimisedFilters = alertCard.locator(
         ".FilterWrapper_MinimisedRoot",
       );
@@ -549,7 +549,7 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       await expect(alertCard).not.toHaveCSS("box-shadow", "none");
       await expect(alertsPanel.locator(".SmartCardListControls")).toHaveCount(0);
       /* Alert actions fit their content and stay on one row when space permits. */
-      const actionsField = alertCard.locator(".SmartCardCol").filter({
+      const actionsField = alertCard.locator(".CardAction").filter({
         has: page.getByRole("group", { name: "Actions", exact: true }),
       });
       const alertActions = actionsField.getByRole("group");

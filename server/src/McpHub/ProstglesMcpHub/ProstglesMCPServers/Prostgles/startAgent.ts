@@ -98,7 +98,7 @@ export const startAgent = async (
       max_total_cost_usd: maxCostUSD.toString(),
       extra_body: {
         max_tokens: maxTokens,
-        temperature,
+        ...(temperature !== undefined && { temperature }),
       },
       created: requestTimestamp.toISOString(),
       /**

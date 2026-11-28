@@ -114,7 +114,9 @@ export const SearchListContent = <M extends boolean = false>(
   useEffect(() => {
     if (autoFocus) {
       setTimeout(() => {
-        inputRef.current?.focus();
+        const focusTarget =
+          inputRef.current ?? refList.current?.querySelector("li");
+        focusTarget?.focus();
       }, 5);
     }
   }, [autoFocus]);

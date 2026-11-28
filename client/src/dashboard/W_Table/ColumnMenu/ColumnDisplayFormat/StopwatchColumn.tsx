@@ -4,9 +4,11 @@ import React from "react";
 export const StopwatchColumn = ({
   startValue,
   endValue,
+  showTenths,
 }: {
   startValue: unknown;
   endValue: unknown;
+  showTenths: boolean | undefined;
 }) => {
   const startTime = getTimestampDate(startValue);
   const endTime = getTimestampDate(endValue);
@@ -17,6 +19,7 @@ export const StopwatchColumn = ({
     <Stopwatch
       startTime={startTime}
       endTime={endTime}
+      showTenths={showTenths}
       style={{ fontVariantNumeric: "tabular-nums" }}
     />
   );

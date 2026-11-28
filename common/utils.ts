@@ -455,6 +455,8 @@ export const getFileServePath = ({
 }) => [ROUTES.STORAGE, connectionId, fileId].filter(Boolean).join("/");
 
 export const PROSTGLES_CLOUD_URL = "https://cloud1.prostgles.com";
+export const PROSTGLES_LLM_METHOD = "askLLM";
+export const PROSTGLES_ASK_LLM_PATH = `${API_ENDPOINTS.REST}/methods/${PROSTGLES_LLM_METHOD}`;
 
 export const FORKED_PROC_ENV_NAME = "IS_FORKED_PROC" as const;
 

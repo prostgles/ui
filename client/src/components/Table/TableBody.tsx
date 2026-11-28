@@ -25,7 +25,6 @@ export const TableBody = <Sort extends ColumnSortSQL>(
     | "pagination"
     | "bodyClass"
     | "rowKeys"
-    | "afterLastRowContent"
     | "enableExperimentalVirtualisation"
   > &
     Pick<TableState, "draggedCol">,
@@ -45,7 +44,6 @@ export const TableBody = <Sort extends ColumnSortSQL>(
     rowStyle = {},
     maxRowHeight,
     rowKeys,
-    afterLastRowContent = null,
     draggedCol,
     enableExperimentalVirtualisation,
   } = props;
@@ -136,7 +134,6 @@ export const TableBody = <Sort extends ColumnSortSQL>(
           })
         }
       </div>
-      {afterLastRowContent}
       {!pagination ? null : (
         <Pagination
           key="Pagination"

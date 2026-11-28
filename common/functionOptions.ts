@@ -69,13 +69,14 @@ export const getFunctionActionSelect = (
   method: ClientServerFunction | undefined,
   key: string,
   tables: DBSchemaTable[],
+  allowJoins: boolean,
 ): AnyObject => {
   const action = getFunctionOptions(method)?.action;
   const expression = getActionCaseSelect(
     action?.job ? { ...action, defaultValue: {} } : (action ?? {}),
   );
   return {
-    ...getJobActionSelect(action?.job, tables),
+    ...(allowJoins && getJobActionSelect(action?.job, tables)),
     ...(expression ? { [getFunctionActionValueKey(key)]: expression } : {}),
   };
 };
@@ -84,11 +85,17 @@ export const getTableFunctionActionSelect = (
   methods: Record<string, ClientServerFunction>,
   table: Parameters<typeof getActionFunctions>[1],
   tables: DBSchemaTable[],
+  allowJoins = true,
 ): AnyObject =>
   Object.assign(
     {},
     ...getActionFunctions(methods, table).map(({ methodName }) =>
-      getFunctionActionSelect(methods[methodName], methodName, tables),
+      getFunctionActionSelect(
+        methods[methodName],
+        methodName,
+        tables,
+        allowJoins,
+      ),
     ),
   );
 

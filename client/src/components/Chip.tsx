@@ -137,7 +137,7 @@ export default class Chip extends React.Component<ChipProps> {
               e.preventDefault();
               onDelete(e);
             }}
-            className="Chip_DeleteBtn ml-p5 round as-start text-1"
+            className="Chip_DeleteBtn ml-p5 round as-center text-1"
             size={deleteButtonSize}
             style={{
               padding: 0,

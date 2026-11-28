@@ -188,16 +188,8 @@ export const RenderValue = ({
   }
 
   if (value && (c?.udt_name.startsWith("json") || isObject(value))) {
-    const title = (() => {
-      if (isObject(value) || Array.isArray(value)) {
-        try {
-          return JSON.stringify(value, null, 2);
-        } catch {}
-      }
-      return String(value);
-    })();
     return (
-      <span title={title} style={style}>
+      <span style={style}>
         <RenderJson value={value} maxLength={maxLength} />
       </span>
     );

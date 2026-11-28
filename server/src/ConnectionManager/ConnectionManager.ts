@@ -26,6 +26,7 @@ import type {
 import { UNIQUE_DB_COLS } from "../tableConfig/tableConfigDatabaseConfig";
 import { getConnectionHttpServer } from "./getConnectionHttpServer";
 import { getConnectionServerFunctions } from "./getConnectionServerFunctions";
+import { getHotReloadConfigs } from "./getHotReloadConfigs";
 import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
 import { getSchemaConfig } from "./getSchemaConfig";
 import {
@@ -318,7 +319,6 @@ export class ConnectionManager {
           connection: connection.con,
         }),
         parsePlugins({
-          type: "saved",
           dbs: this.dbs,
           conMgr: this,
           con: configuredConnection,
@@ -340,6 +340,7 @@ export class ConnectionManager {
         modifyClientFunctionSchema: modifyClientFunctionSchema(
           configuredConnection.function_options,
           { ...plugins.functionOptions, ...functionOptions },
+          plugins.jobDisplays,
         ),
       },
       true,
@@ -509,23 +510,27 @@ export class ConnectionManager {
 
   setFileTable = async (
     con: DBSSchema["connections"],
-    newTableConfig: DatabaseConfigs["file_table_config"],
+    databaseConfig: DatabaseConfigs,
   ) => {
-    const activeConnection = this.getActiveConnectionSilentFail(con.id);
-    const dbs = this.dbs;
-    if (!dbs || !activeConnection) return;
-    const { fileTable } = await parsePlugins({
-      type: "new",
-      dbs,
-      con,
-      conMgr: this,
-      newTableConfig,
-      app: activeConnection.app,
-      databaseConfig: activeConnection.dbConf,
+    const { dbs, db } = this;
+    if (!dbs || !db) return;
+    await this.withActiveConnection(con.id, async (activeConnection) => {
+      const stateDatabaseConfig = await dbs.database_configs.findOne({
+        $existsJoined: { connections: { is_state_db: true } },
+      });
+      if (!stateDatabaseConfig)
+        throw new Error("State database config not found");
+
+      const { config } = await getHotReloadConfigs({
+        connectionManager: this,
+        connection: con,
+        databaseConfig,
+        stateDatabaseConfig,
+        dbs,
+        _dbs: db,
+      });
+      await activeConnection.prgl.update(config);
     });
-    await this.withActiveConnection(con.id, (c) =>
-      c.prgl.update({ fileTable }),
-    );
   };
 
   startConnection = (...args: Parameters<typeof startConnection>) =>

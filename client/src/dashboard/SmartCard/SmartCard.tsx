@@ -2,6 +2,8 @@ import type { CardMode } from "@common/ColumnConfig/cardLayout";
 import type { DetailedFilterBase } from "@common/filterUtils";
 import { classOverride, FlexRow } from "@components/Flex";
 import Loading from "@components/Loader/Loading";
+import { ScrollFade } from "@components/ScrollFade/ScrollFade";
+import { SvgIcon } from "@components/SvgIcon";
 import {
   type AnyObject,
   type TableInfo,
@@ -19,7 +21,11 @@ import { getProperty } from "@common/utils";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { SmartCardHeader } from "./SmartCardHeader";
 import type { CardFieldSection } from "./getSectionedCardColumns";
-import { SmartCardSections } from "./SmartCardSections";
+import { renderSmartCardFields, SmartCardSections } from "./SmartCardSections";
+import {
+  CardActionColumnsContext,
+  getCardActionColumns,
+} from "../W_Table/ColumnMenu/ColumnDisplayFormat/ActionColumns";
 
 type NestedSmartCardProps = Pick<SmartCardProps, "footer" | "excludeNulls">;
 type NestedSmartFormProps = Pick<
@@ -52,6 +58,7 @@ export type FieldConfigBase<T extends AnyObject | void = void> = {
   label?: string;
   columnConfig?: ColumnConfigWithInfo;
   cardSection?: CardFieldSection;
+  cardHeaderActionOnly?: boolean;
   cardHeader?: {
     column: ColumnConfigWithInfo;
     isAvatar: boolean;
@@ -174,6 +181,17 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
   }
   const { cardColumns, fieldConfigsWithColumns } = parsedFields;
   const table = props.tables.find((table) => table.name === props.tableName);
+  const cardActions =
+    table &&
+    getCardActionColumns(
+      fieldConfigsWithColumns.flatMap(({ fc }) =>
+        fc.columnConfig && !fc.cardHeader ? [fc.columnConfig] : [],
+      ),
+      defaultData,
+      table,
+      props.methods,
+    );
+  const showHeaderControls = !!onClose || !!cardActions?.headerButtons.length;
   const headerFields = fieldConfigsWithColumns.flatMap(({ fc }) =>
     fc.cardHeader ? [fc] : [],
   );
@@ -201,6 +219,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
       showViewEditBtn={showViewEditBtn}
       cardColumns={cardColumns}
       defaultData={defaultData}
+      inline={showHeaderControls}
     />
   );
 
@@ -210,29 +229,53 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
     : "flex-col ai-start ";
 
   const bodyFields = fieldConfigsWithColumns.filter(
-    ({ fc }) => !table || !fc.cardHeader,
+    ({ fc }) =>
+      (!table || !fc.cardHeader) &&
+      !fc.cardHeaderActionOnly &&
+      cardActions?.bodyByColumn.get(fc.name) !== null,
   );
-  const fieldNodes = bodyFields.map(({ name, fc, col: column }) => {
-    const labelText = fc.label ?? column?.label ?? column?.name ?? null;
+  const fields = bodyFields.map(({ name, fc, col: column }) => {
+    const action = cardActions?.bodyByColumn.get(name);
     const valueNode =
       fc.render?.(defaultData[name], defaultData, fullData) ||
+      action ||
       (column && <RenderValue column={column} value={defaultData[name]} />);
-
-    if (fc.renderMode === "full") {
-      return <React.Fragment key={fc.name}>{valueNode}</React.Fragment>;
+    if (action) {
+      return {
+        section: fc.cardSection,
+        isAction: true,
+        node: (
+          <div
+            key={name}
+            className={classOverride(
+              "CardAction min-w-0 max-w-full",
+              fc.className,
+            )}
+            style={fc.style}
+          >
+            {valueNode}
+          </div>
+        ),
+      };
     }
-    return (
-      <SmartCardColumn
-        key={`${fc.name}`}
-        className={fc.className}
-        style={fc.style}
-        labelText={labelText}
-        valueNode={valueNode}
-        renderMode={fc.renderMode ?? "value"}
-        labelTitle={column?.udt_name || ""}
-        info={column && getProperty(column, "hint")}
-      />
-    );
+    const labelText = fc.label ?? column?.label ?? column?.name ?? null;
+    return {
+      section: fc.cardSection,
+      isAction: false,
+      node:
+        fc.renderMode === "full" ?
+          <React.Fragment key={name}>{valueNode}</React.Fragment>
+        : <SmartCardColumn
+            key={name}
+            className={fc.className}
+            style={fc.style}
+            labelText={labelText}
+            valueNode={valueNode}
+            renderMode={fc.renderMode ?? "value"}
+            labelTitle={column?.udt_name || ""}
+            info={column && getProperty(column, "hint")}
+          />,
+    };
   });
 
   return (
@@ -255,35 +298,35 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
     >
       <div className="flex-col min-w-0 min-h-0 f-1">
         {title?.(defaultData)}
-        {onClose && (
-          <FlexRow className="w-full min-w-0 ai-start jc-end gap-p5 p-p5 f-0">
-            {header}
-            {actions}
-          </FlexRow>
-        )}
-        <div
+        <FlexRow
+          className="w-full min-w-0 ai-start jc-end gap-p25 p-p5 f-0"
+          style={showHeaderControls ? undefined : { display: "contents" }}
+        >
+          {onClose && table && (
+            <div className="f-0 mr-auto p-p5" title={table.label}>
+              <SvgIcon icon={table.icon || "Table"} />
+            </div>
+          )}
+          {showHeaderControls && header}
+          {cardActions?.headerButtons}
+          {actions}
+        </FlexRow>
+        <ScrollFade
           className={classOverride(
             `SmartCardContent o-auto f-1 min-w-0 min-h-0 gap-p5 p-p5 parent-hover ${variantClass}`,
             contentClassname,
           )}
           style={{ columnGap: "1em", ...contentStyle }}
         >
-          {!onClose && header}
-          {(
-            cardMode !== "summary" &&
-            bodyFields.some(({ fc }) => fc.cardSection)
-          ) ?
-            <SmartCardSections
-              fields={bodyFields.map(({ fc }, index) => ({
-                section: fc.cardSection,
-                node: fieldNodes[index],
-              }))}
-            />
-          : fieldNodes}
-        </div>
+          {!showHeaderControls && header}
+          <CardActionColumnsContext.Provider value={cardActions}>
+            {cardMode !== "summary" && fields.some(({ section }) => section) ?
+              <SmartCardSections fields={fields} />
+            : renderSmartCardFields(fields)}
+          </CardActionColumnsContext.Provider>
+        </ScrollFade>
         {footer?.(defaultData)}
       </div>
-      {!onClose && actions}
     </div>
   );
 };

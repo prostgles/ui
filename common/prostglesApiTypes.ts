@@ -83,7 +83,9 @@ export type DetailedJoinSelect = Partial<Record<(typeof JOIN_KEYS)[number], RawJ
 };
 export type SimpleJoinSelect = "*"
 /** Aliased Shorthand join: table_name: { ...select } */
- | Record<string, 1 | "*" | true | FunctionSelect> | Record<string, 0 | false>;
+ | {
+    [key: string]: InclusiveSelect;
+} | Record<string, 0 | false>;
 export type JoinSelect = SimpleJoinSelect | DetailedJoinSelect;
 /**
  * Functions that take one column argument can be applied to the selected field by specifying the function name.
@@ -113,11 +115,11 @@ export type CaseSelect = {
 };
 type FunctionSelect = FunctionShorthand | FunctionFull | CaseSelect;
 type InclusiveSelect = true | 1 | FunctionSelect | JoinSelect;
-type TypedShorthandJoinSelect<T extends AnyObject> = "*" | {
+type TypedShorthandJoinSelect<T extends AnyObject, S extends DBSchema> = "*" | Record<string, DetailedJoinSelect> | ({
     [K in keyof T]?: 0 | false | 1 | true | FunctionSelect;
-};
+} & SchemaJoinSelect<T, S>);
 type SchemaJoinSelect<T extends AnyObject, S extends DBSchema | void> = S extends DBSchema ? string extends keyof S ? {} : {
-    [K in keyof S]?: K extends keyof T ? InclusiveSelect : TypedShorthandJoinSelect<S[K]["columns"]> | FunctionFull | CaseSelect | DetailedJoinSelect;
+    [K in keyof S]?: K extends keyof T ? InclusiveSelect : TypedShorthandJoinSelect<S[K]["columns"], S> | FunctionFull | CaseSelect | DetailedJoinSelect;
 } : {};
 export declare const ROW_ACTIONS_COLUMN = "$prostgles_actions";
 type RowActionsColumn = {

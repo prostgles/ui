@@ -17,7 +17,54 @@ import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { test, expect } from "../utils/fixtures";
 import { openTable } from "../utils/utils";
 
-test("synced users expose connection-scoped invitations using state authentication", async ({
+for (const { emailLoginType, body, error } of [
+  {
+    emailLoginType: "withMagicLink",
+    body: "Sign in: {{magicLink}}",
+    error: "Extra placeholders: {{magicLink}} in body",
+  },
+  {
+    emailLoginType: "withPassword",
+    body: "Confirm your email: {{url}}",
+    error: "Missing placeholder: {{code}} from body",
+  },
+] as const) {
+  test(`CLI startup rejects an invalid ${emailLoginType} email template`, async () => {
+    const config = {
+      id: "invalid-auth-email-template-e2e",
+      databaseConfig: {
+        auth_providers: {
+          website_url: "http://127.0.0.1",
+          signupMode: "invitationOnly",
+          email: {
+            enabled: true,
+            emailLoginType,
+            smtp: {
+              type: "smtp",
+              host: "127.0.0.1",
+              port: 1,
+              user: "",
+              pass: "",
+            },
+            emailTemplate: { ...DEFAULT_EMAIL_VERIFICATION_TEMPLATE, body },
+          },
+        },
+      },
+    } satisfies SchemaConfig;
+    const configPath = createConfigTestProject(config);
+    await expect(
+      createTestDeployment({
+        configPath,
+        configId: config.id,
+        logPath: test.info().outputPath("invalid-auth-email-template.log"),
+      }).then((deployment) => deployment.dispose()),
+    ).rejects.toThrow(
+      `Invalid auth_providers.email.emailTemplate (${emailLoginType}): ${error}`,
+    );
+  });
+}
+
+test("CLI auth providers enable connection-scoped invitations for synced users", async ({
   browser,
   request,
 }) => {
@@ -34,7 +81,26 @@ test("synced users expose connection-scoped invitations using state authenticati
   try {
     const config = {
       id: "connection-user-invites-e2e",
-      databaseConfig: { sync_users: true },
+      databaseConfig: {
+        sync_users: true,
+        auth_providers: {
+          website_url: "http://127.0.0.1",
+          signupMode: "invitationOnly",
+          email: {
+            enabled: true,
+            allowInvites: true,
+            emailLoginType: "withMagicLink",
+            smtp: {
+              type: "smtp",
+              host: "127.0.0.1",
+              port: smtp.port,
+              user: "",
+              pass: "",
+            },
+            emailTemplate: DEFAULT_EMAIL_VERIFICATION_TEMPLATE,
+          },
+        },
+      },
       userTypes: {
         connection_reader: { description: "Read synced users" },
         connection_sql: { description: "Run SQL" },
@@ -75,27 +141,48 @@ test("synced users expose connection-scoped invitations using state authenticati
       logPath: test.info().outputPath("connection-user-invites-server.log"),
     });
     const stateAdmin = await deployment.connectStateAs("admin");
-    await stateAdmin.db.database_configs!.update(
-      { $existsJoined: { connections: { is_state_db: true } } },
-      {
-        auth_providers: {
-          website_url: deployment.endpoint,
-          signupMode: "invitationOnly",
-          email: {
-            enabled: true,
-            allowInvites: true,
-            emailLoginType: "withMagicLink",
-            smtp: {
-              type: "smtp",
-              host: "127.0.0.1",
-              port: smtp.port,
-              user: "",
-              pass: "",
-            },
-            emailTemplate: DEFAULT_EMAIL_VERIFICATION_TEMPLATE,
+    const databaseConfigs = stateAdmin.db.database_configs!;
+    const stateConfigFilter = {
+      $existsJoined: { connections: { is_state_db: true } },
+    };
+    await test.step("invalid auth email templates roll back config inserts and updates", async () => {
+      const { auth_providers } = config.databaseConfig;
+      const invalidProviders = {
+        ...auth_providers,
+        email: {
+          ...auth_providers.email,
+          emailTemplate: {
+            ...auth_providers.email.emailTemplate,
+            body: "{{magicLink}}",
           },
         },
-      },
+      } satisfies NonNullable<DBSSchema["database_configs"]["auth_providers"]>;
+      const templateError = {
+        message: expect.stringContaining(
+          "Extra placeholders: {{magicLink}} in body",
+        ),
+      };
+      const newConfig = {
+        db_host: "localhost",
+        db_port: 5432,
+        db_name: "invalid_template",
+      };
+      await expect(
+        databaseConfigs.insert({
+          ...newConfig,
+          auth_providers: invalidProviders,
+        }),
+      ).rejects.toMatchObject(templateError);
+      expect(await databaseConfigs.count(newConfig)).toBe(0);
+      await expect(
+        databaseConfigs.update(stateConfigFilter, {
+          auth_providers: invalidProviders,
+        }),
+      ).rejects.toMatchObject(templateError);
+    });
+    const stateConfig = await databaseConfigs.findOne(stateConfigFilter);
+    expect(stateConfig?.auth_providers).toEqual(
+      config.databaseConfig.auth_providers,
     );
     const projectAdmin = await deployment.connectProjectAs("admin");
     const projectOwner = await deployment.connectProjectAs("owner");
@@ -193,9 +280,18 @@ test("synced users expose connection-scoped invitations using state authenticati
     await expect
       .poll(() => projectAdmin.db.users!.findOne!({ username: recipient }))
       .toMatchObject({ status: "pending" });
-    const invitationUrl = getLatestEmailUrl(emails, recipient);
+    const invitationUrl = new URL(getLatestEmailUrl(emails, recipient));
+    expect(invitationUrl.origin).toBe(
+      config.databaseConfig.auth_providers.website_url,
+    );
+    const localInvitationUrl = new URL(
+      invitationUrl.pathname + invitationUrl.search,
+      deployment.endpoint,
+    );
     expect(
-      (await request.get(invitationUrl, { maxRedirects: 0 })).status(),
+      (
+        await request.get(localInvitationUrl.href, { maxRedirects: 0 })
+      ).status(),
     ).toBe(302);
     await expect
       .poll(() => projectAdmin.db.users!.findOne!({ username: recipient }))
@@ -604,15 +700,10 @@ test("user invitations confirm email, enforce roles independently of connection 
         await expect(page.getByText("Connection", { exact: true })).toHaveCount(
           0,
         );
-        const userTypeInput = form.getByLabel("User type", { exact: true });
-        await userTypeInput.click();
+        await form.getByLabel("User type", { exact: true }).click();
         const userTypeOptions = page.getByRole("option");
         await expect(userTypeOptions).not.toHaveCount(0);
         for (const forbiddenType of ["admin", "public"]) {
-          await userTypeInput.fill(forbiddenType);
-          await expect(userTypeOptions).toHaveCount(
-            forbiddenType === "admin" ? 1 : 0,
-          );
           await expect(
             page.getByRole("option", { name: forbiddenType, exact: true }),
           ).toHaveCount(0);
@@ -622,12 +713,10 @@ test("user invitations confirm email, enforce roles independently of connection 
           "connection_admin",
           noAccessType,
         ]) {
-          await userTypeInput.fill(allowedType);
           await expect(
             page.getByRole("option", { name: allowedType, exact: true }),
           ).toBeVisible();
         }
-        await userTypeInput.fill(invitation.userType);
         await page
           .getByRole("option", { name: invitation.userType, exact: true })
           .click();

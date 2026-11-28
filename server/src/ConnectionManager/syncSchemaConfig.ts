@@ -4,13 +4,13 @@ import { runConnectionQuery } from "../serverFunctions/stateServerFunctions";
 import { compileSchemaConfigProject } from "./compileSchemaConfigProject";
 import { getSchemaConfig } from "./getSchemaConfig";
 import { getEntries } from "@common/utils";
-import { includes } from "prostgles-types";
+import { SCHEMA_DIAGRAM_LAYOUT_FIELDS } from "../tableConfig/tableConfigDatabaseConfig";
+import { includes, pickKeys } from "prostgles-types";
 import { startConnection } from "./startConnection";
 
 /**
- * Build and attach a schema-config project. Only its location is persisted;
- * its runtime exports are loaded into the connection's primary Prostgles
- * instance when that connection starts.
+ * Attach the config and save the layout read by the schema diagram.
+ * The connection loads its runtime options when it starts.
  */
 export const syncSchemaConfig = async ({
   dbs,
@@ -57,7 +57,13 @@ export const syncSchemaConfig = async ({
 
     const databaseConfig = await dbs.database_configs.update(
       { $existsJoined: { connections: { id: connectionId } } },
-      { config_sync: { ...config_sync, configPath: resolvedConfigPath } },
+      {
+        ...pickKeys(
+          schemaConfig.databaseConfig ?? {},
+          SCHEMA_DIAGRAM_LAYOUT_FIELDS,
+        ),
+        config_sync: { ...config_sync, configPath: resolvedConfigPath },
+      },
       { returning: "*", multi: false },
     );
     if (!databaseConfig) {

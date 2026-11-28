@@ -225,6 +225,8 @@ type Args = {
   term: string;
   mainColumn: string;
   textColumn: string | undefined;
+  searchColumns?: string[];
+  limit?: number;
   table: DBSchemaTableWJoins;
   filter: AnyObject | undefined;
   db: Prgl["db"];
@@ -236,6 +238,8 @@ export const fetchSearchResults = async ({
   filter,
   table,
   term,
+  searchColumns,
+  limit = OPTIONS_LIMIT,
 }: Args): Promise<FullOption[]> => {
   const { name: tableName, rowIconColumn, isFileTable } = table;
   const fileUrl = isFileTable ? "url" : undefined;
@@ -246,19 +250,14 @@ export const fetchSearchResults = async ({
   const tableHandler = db[tableName] as TableHandlerClient | undefined;
   if (!tableHandler?.find) return [];
   const filterColumns = [mainColumn, textColumn].filter(isDefined);
+  const termColumns = searchColumns ?? filterColumns;
 
-  const termFilter =
-    term ?
-      { $or: filterColumns.map((col) => ({ [col]: { $ilike: `%${term}%` } })) }
-    : {};
-  const finalFilter = {
-    $and: [filter, termFilter].filter((v) => !isEmpty(v)),
-  };
+  const finalFilter = getLookupSearchFilter(term, termColumns, filter);
 
   const res = await tableHandler.find(finalFilter, {
     select: Array.from(new Set([...filterColumns, ...extraColumns])),
     groupBy: true,
-    limit: OPTIONS_LIMIT,
+    limit,
   });
   return res.map((row) => {
     const rowIconSrc = rowIconColumn && row[rowIconColumn];
@@ -349,4 +348,16 @@ export const getBestTextColumns = (
   return fTableTextColumns.map((c) => c.column);
 };
 
-const OPTIONS_LIMIT = 20;
+export const getLookupSearchFilter = (
+  term: string,
+  columns: string[],
+  filter: AnyObject | undefined,
+) => {
+  const termFilter =
+    term ?
+      { $or: columns.map((column) => ({ [column]: { $ilike: `%${term}%` } })) }
+    : undefined;
+  return { $and: [filter, termFilter].filter((value) => !isEmpty(value)) };
+};
+
+export const OPTIONS_LIMIT = 20;

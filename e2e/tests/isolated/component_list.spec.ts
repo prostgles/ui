@@ -2,7 +2,7 @@ import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { expect, test } from "./fixtures";
 
-test("Component previews preserve button heights and filter interactions", async ({
+test("Component previews preserve button heights, filters and JSONB interactions", async ({
   page,
 }) => {
   test.skip(!!process.env.ONLY_VIDEO, "Only recording videos");
@@ -271,6 +271,238 @@ test("Component previews preserve button heights and filter interactions", async
     ).toBeVisible();
     await page.getByRole("button", { name: "Reset all", exact: true }).click();
     await expect(textExample.locator("input[type=text]")).toHaveValue("Active");
+
+    await test.step("JSONB previews edit local values and reset nested controls", async () => {
+      const jsonbExamples = page.locator("#jsonb");
+      await expect(jsonbExamples.locator("[data-jsonb-example]")).toHaveCount(
+        58,
+      );
+      await expect(jsonbExamples).not.toContainText("Schema not suitable");
+      const stringExample = jsonbExamples.locator(
+        '[data-jsonb-example="string"]',
+      );
+      await stringExample.locator("input").fill("Edited JSONB preview");
+      await stringExample.locator("summary").click();
+      await expect(stringExample.getByLabel("Current value")).toHaveText(
+        '"Edited JSONB preview"',
+      );
+
+      /* Numeric spellings normalize to numbers; an empty field stays empty. */
+      const numberExample = jsonbExamples.locator(
+        '[data-jsonb-example="number"]',
+      );
+      await numberExample.locator("summary").click();
+      for (const [input, expectedValue] of [
+        ["1.50", "1.5"],
+        ["1e3", "1000"],
+        ["-0", "0"],
+        ["", '""'],
+      ] as const) {
+        await numberExample.getByRole("spinbutton").fill(input);
+        await expect(numberExample.getByLabel("Current value")).toHaveText(
+          expectedValue,
+        );
+      }
+
+      const requiredExample = jsonbExamples.locator(
+        '[data-jsonb-example="Required · empty"]',
+      );
+      await expect(
+        requiredExample.getByText("Required", { exact: true }),
+      ).toBeVisible();
+      await jsonbExamples
+        .getByRole("button", { name: "Hide errors", exact: true })
+        .click();
+      await expect(
+        requiredExample.getByText("Required", { exact: true }),
+      ).toHaveCount(0);
+      await jsonbExamples
+        .getByRole("button", { name: "Hide labels", exact: true })
+        .click();
+      await expect(stringExample.locator("input")).toHaveAttribute(
+        "placeholder",
+        "string",
+      );
+      await jsonbExamples
+        .getByRole("button", { name: "Show labels", exact: true })
+        .click();
+
+      const objectExample = jsonbExamples.locator(
+        '[data-jsonb-example="Object · nested and optional fields"]',
+      );
+      await objectExample
+        .getByRole("button", { name: "Show more", exact: true })
+        .click();
+      await expect(
+        objectExample.getByLabel("notes", { exact: true }),
+      ).toBeVisible();
+      const arrayExample = jsonbExamples.locator(
+        '[data-jsonb-example="Array of · primitives"]',
+      );
+      await arrayExample
+        .getByTitle("Remove element", { exact: true })
+        .first()
+        .click();
+      await expect(
+        arrayExample.locator(".JSONBSchemaArray_ItemsList > li"),
+      ).toHaveCount(1);
+      await jsonbExamples
+        .getByRole("button", { name: "Reset JSONB controls", exact: true })
+        .click();
+      await expect(stringExample.locator("input")).toHaveValue("Example text");
+      await expect(
+        objectExample.getByLabel("notes", { exact: true }),
+      ).toHaveCount(0);
+      await expect(
+        arrayExample.locator(".JSONBSchemaArray_ItemsList > li"),
+      ).toHaveCount(2);
+    });
+
+    await test.step("JSONB lookups use state database rows and metadata", async () => {
+      const { db, auth } = await deployment.connectStateAs("admin");
+      const stateUser = await db.users!.findOne({ id: auth.user!.id });
+      if (!stateUser)
+        throw new Error("Expected an admin in the state database");
+      const valueLookup = page.locator(
+        '[data-jsonb-example="ValueLookup · filtered"]',
+      );
+      await valueLookup.scrollIntoViewIfNeeded();
+      await valueLookup.locator("button.select-button").click();
+      const lookupPopup = page.getByTestId("Popup.content");
+      await expect(lookupPopup.getByTestId("SearchList.Input")).toHaveCount(0);
+      await lookupPopup
+        .getByRole("option")
+        .filter({ hasText: stateUser.username })
+        .first()
+        .click();
+      await valueLookup.locator("summary").click();
+      await expect(valueLookup.getByLabel("Current value")).toHaveText(
+        JSON.stringify(stateUser.username),
+      );
+
+      const selectLookup = page.locator(
+        '[data-jsonb-example="ValueLookup[] · select"]',
+      );
+      await selectLookup.locator("button.select-button").first().click();
+      await expect(
+        page.locator('[role="option"][data-key="admin"]'),
+      ).toBeVisible();
+      await page.locator('[role="option"][data-key="admin"]').click();
+      await page.keyboard.press("Escape");
+      await selectLookup.locator("summary").click();
+      await expect(selectLookup.getByLabel("Current value")).toHaveText("[]");
+
+      for (const label of [
+        "ValueLookup · title",
+        "ValueLookup[] · title",
+        "RowLookup · title",
+        "RowLookup",
+        "RowLookup[]",
+      ]) {
+        await expect(
+          page
+            .locator(`[data-jsonb-example="${label}"]`)
+            .locator("button.select-button"),
+        ).toHaveText(stateUser.username);
+      }
+
+      const tableLookup = page.locator('[data-jsonb-example="TableLookup"]');
+      await tableLookup.locator("button.select-button").click();
+      await page.locator('[role="option"][data-key="connections"]').click();
+      await tableLookup.locator("summary").click();
+      await expect(tableLookup.getByLabel("Current value")).toHaveText(
+        '"connections"',
+      );
+
+      /* Large lookups search titles and retain selections outside the first results. */
+      await Promise.all(
+        Array.from({ length: 25 }, (_, index) =>
+          db.users!.insert({
+            username: `jsonb-lookup-user-${index.toString().padStart(2, "0")}`,
+            password: "lookup-test-password",
+            type: "default",
+          }),
+        ),
+      );
+      const selectedUser = await db.users!.findOne({
+        username: "jsonb-lookup-user-24",
+      });
+      if (!selectedUser) throw new Error("Expected the last lookup test user");
+      const secondSelectedUser = await db.users!.findOne({
+        username: "jsonb-lookup-user-23",
+      });
+      if (!secondSelectedUser)
+        throw new Error("Expected another lookup test user");
+      await page.reload();
+      for (const label of [
+        "ValueLookup · title",
+        "ValueLookup[] · title",
+        "RowLookup",
+        "RowLookup[]",
+      ]) {
+        const lookupExample = page.locator(`[data-jsonb-example="${label}"]`);
+        const lookupButton = lookupExample.locator("button.select-button");
+        const isArray = label.includes("[]");
+        const selectedUsers =
+          isArray ? [selectedUser, secondSelectedUser] : [selectedUser];
+        await lookupButton.click();
+        const lookupSearch = lookupPopup.getByTestId("SearchList.Input");
+        await expect(lookupSearch).toBeVisible();
+        /* Multiple searches within one open dropdown retain each selection. */
+        for (const userToSelect of selectedUsers) {
+          await lookupSearch.fill(userToSelect.username);
+          const option = lookupPopup
+            .getByRole("option")
+            .filter({ hasText: userToSelect.username });
+          await option.click();
+          if (isArray) await expect(option.locator("input")).toBeChecked();
+        }
+        if (isArray) await page.keyboard.press("Escape");
+        await expect(lookupButton).toContainText(selectedUser.username);
+        await lookupExample.locator("summary").click();
+        const currentValue = JSON.parse(
+          await lookupExample.getByLabel("Current value").innerText(),
+        ) as unknown;
+        if (label.startsWith("ValueLookup")) {
+          expect(currentValue).toEqual(
+            isArray ?
+              [stateUser.id, ...selectedUsers.map(({ id }) => id)]
+            : selectedUser.id,
+          );
+        } else {
+          expect(currentValue).toEqual(
+            isArray ?
+              expect.arrayContaining([
+                expect.objectContaining({ id: stateUser.id }),
+                ...selectedUsers.map(({ id, username }) =>
+                  expect.objectContaining({ id, username }),
+                ),
+              ])
+            : expect.objectContaining({
+                id: selectedUser.id,
+                username: selectedUser.username,
+              }),
+          );
+        }
+        await lookupButton.click();
+        for (const selected of selectedUsers) {
+          const selectedOption = lookupPopup
+            .getByRole("option")
+            .filter({ hasText: selected.username });
+          await expect(selectedOption).toBeVisible();
+          if (isArray)
+            await expect(selectedOption.locator("input")).toBeChecked();
+        }
+        await page.keyboard.press("Escape");
+      }
+
+      /* Filtering still applies when the unfiltered source needs remote search. */
+      await valueLookup.locator("button.select-button").click();
+      await expect(lookupPopup.getByRole("option")).not.toContainText([
+        selectedUser.username,
+      ]);
+      await page.keyboard.press("Escape");
+    });
   } finally {
     await deployment.dispose();
   }

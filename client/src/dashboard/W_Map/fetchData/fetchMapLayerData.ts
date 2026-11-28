@@ -26,7 +26,7 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
     layerQueries = [],
   } = this.props;
   const { w } = this.d;
-  if (!w) return;
+  if (!w || !this.mounted) return;
 
   const ext4326: Extent = w.options.extent || [-180, -90, 180, 90];
 
@@ -150,6 +150,10 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                       void this.setLayerData(Date.now());
                     },
                   );
+                  if (!this.mounted) {
+                    await sub.unsubscribe();
+                    return;
+                  }
                   this.layerSubs.push({
                     tableName,
                     filter: subFilterStr,
@@ -383,6 +387,8 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
     delete result.layers;
   }
 
+  /* eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Requests can complete after unmount. */
+  if (!this.mounted) return;
   if (this.loadAgain) {
     this.loadAgain = false;
     setTimeout(() => this.setLayerData(this.state.dataAge), 0);

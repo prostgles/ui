@@ -1,3 +1,4 @@
+/* See LICENSE-EXCEPTION for permission to use this API in CLI apps under terms of your choice. */
 import type { AlertChannel, AlertsOptions } from "./Alerts/AlertTypes";
 import type { EmailOutboxOptions } from "./Emails/EmailOutboxTypes";
 export type {
@@ -23,12 +24,25 @@ export type {
 import type { WorkspaceInsertModel } from "@common/DashboardTypes";
 import type { DBSSchema } from "@common/publishUtils";
 import type {
+  SCHEMA_DIAGRAM_LAYOUT_FIELDS,
+  SHARED_LOGIN_FIELDS,
+} from "./tableConfig/tableConfigDatabaseConfig";
+import type {
   OnReadyParams,
   SchemaConfigAudit,
   SessionUser,
+  TableConfigMigrations,
 } from "prostgles-server";
 import type { ProstglesInitOptions } from "prostgles-server/dist/ProstglesTypes";
 import type { InsertDataWithNested } from "prostgles-types";
+import type { AppJobsOptions } from "./cli/overrides/createJobDefiner";
+import type { ServerFunctionDefinitions } from "./cli/overrides/defineFunction";
+export { createJobDefiner } from "./cli/overrides/createJobDefiner";
+export { createJobControlFunctionDefiner } from "./cli/overrides/createJobControlFunctionDefiner";
+export {
+  defineFunction,
+  type ServerFunctionDefinitions,
+} from "./cli/overrides/defineFunction";
 import type { WorkflowConfig } from "./McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
 import type { getStartAgenticWorkflow } from "./McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getStartAgenticWorkflow";
 import type { getStartAgent } from "./McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/getStartAgent";
@@ -37,18 +51,12 @@ import type {
   ServiceManagerConfig,
 } from "./ServiceManager/ServiceManager";
 export {
-  createJobDefiner,
-  createJobControlFunctionDefiner,
   createFunctionGroupDefiner,
   createFunctionGroupDefinerWithContext,
   createFunctionsDefiner,
   createFunctionsDefinerWithContext,
-  defineFunction,
 } from "prostgles-server";
-export type {
-  ServerFunctionDefinitions,
-  TableHooksDefinition,
-} from "prostgles-server";
+export type { TableHooksDefinition } from "prostgles-server";
 export type { Join } from "prostgles-server/dist/ProstglesTypes";
 
 import {
@@ -65,6 +73,9 @@ export type {
   DBOFullyTyped,
   DBOFullyTypedClient,
   TableConfig,
+  OnMigrate,
+  TableConfigMigration,
+  TableConfigMigrations,
   TableHooks,
 } from "prostgles-server";
 
@@ -87,6 +98,8 @@ export type ProstglesContext<
   Services extends ServiceRegistry = Record<never, never>,
 > = {
   serviceManager: ServiceManager<typeof prostglesServices & Services>;
+  /** Delete and recreate configured shared dashboards as an admin, with new IDs. */
+  resetSharedWorkspaces: () => Promise<{ id: string; name: string }[]>;
   /** Run an agent as the caller using the existing Prostgles LLM configuration. */
   startAgent: ReturnType<typeof getStartAgent>;
   /** Run a registered workflow in Docker as the caller. Resolves after completion. */
@@ -125,11 +138,8 @@ export type SchemaConfigDatabase = Partial<
     | "cors"
     | "csp"
     | "trust_proxy"
-    | "login_rate_limit"
-    | "login_rate_limit_enabled"
-    | "auth_providers"
-    | "table_schema_positions"
-    | "table_schema_transform"
+    | (typeof SHARED_LOGIN_FIELDS)[number]
+    | (typeof SCHEMA_DIAGRAM_LAYOUT_FIELDS)[number]
   >
 >;
 
@@ -176,14 +186,18 @@ export type SchemaConfigProstglesOptions<
   Services extends ServiceRegistry = Record<never, never>,
 > = Pick<
   ProstglesInitOptions<S, SUser, ProstglesContext<Services>>,
-  | "functions"
-  | "joins"
-  | "jobs"
-  | "tableHooks"
-  | "tableConfig"
-  | "tableConfigMigrations"
-  | "watchSchemaType"
->;
+  "joins" | "tableHooks" | "tableConfig" | "watchSchemaType"
+> & {
+  functions?: ServerFunctionDefinitions<S, SUser, ProstglesContext<Services>>;
+  jobs?: AppJobsOptions<S, ProstglesContext<Services>>;
+  /** Only numbered migrations are supported; omitted migrations load compiled src/migrations files. */
+  tableConfigMigrations?: Omit<
+    Extract<TableConfigMigrations, { migrations: unknown }>,
+    "migrations"
+  > & {
+    migrations?: TableConfigMigrations["migrations"];
+  };
+};
 export type SchemaConfig<
   S = void,
   SUser extends SessionUser = SessionUser,
@@ -194,7 +208,7 @@ export type SchemaConfig<
   /** Non-credential connection display options. Database URLs belong in .env. */
   connection?: SchemaConfigConnection;
   databaseConfig?: SchemaConfigDatabase;
-  /** Replaces the instance-wide LLM credential. Omit to preserve it. */
+  /** Upserts an LLM credential by name. An omitted name defaults to the provider ID. */
   llmCredential?: SchemaConfigLlmCredential;
   /** Audits inserts, updates and deletes and shows the history in row cards. */
   audit?: SchemaConfigAudit<S>;

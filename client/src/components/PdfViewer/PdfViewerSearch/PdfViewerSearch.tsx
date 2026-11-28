@@ -19,6 +19,7 @@ export type PdfViewerSearchProps = {
   renderedPages: RenderedPdfPage[];
   currentPage: number;
   onPageChange: (page: number) => void;
+  defaultSearch?: string;
 };
 
 const normalizeText = (text: string) =>
@@ -45,15 +46,18 @@ export const PdfViewerSearch = ({
   renderedPages,
   currentPage,
   onPageChange,
+  defaultSearch = "",
 }: PdfViewerSearchProps) => {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(defaultSearch);
   const [pageTexts, setPageTexts] = useState<string[]>([]);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const scrollToMatchRef = useRef<number>();
   const currentPageRef = useRef(currentPage);
   currentPageRef.current = currentPage;
 
-  const [normalizedQuery, setNormalizedQuery] = useState("");
+  const [normalizedQuery, setNormalizedQuery] = useState(() =>
+    normalizeText(defaultSearch),
+  );
   const updateSearchQuery = useDebouncedCallback(
     (value: string) => setNormalizedQuery(normalizeText(value)),
     [],

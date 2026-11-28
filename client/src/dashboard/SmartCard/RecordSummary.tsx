@@ -4,6 +4,7 @@ import { MediaViewer } from "@components/MediaViewer/MediaViewer";
 import { SvgIcon } from "@components/SvgIcon";
 import React from "react";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
+import { CardColumnValue } from "./CardColumnValue";
 import { RenderValue } from "../SmartForm/SmartFormField/RenderValue";
 import { Avatar } from "../W_Table/ColumnMenu/ColumnDisplayFormat/Avatar";
 import { getColumnFormat } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
@@ -40,7 +41,10 @@ export const RecordSummary = <
     | undefined;
   avatarValue: unknown;
   headerColumn:
-    | Pick<ColumnConfigWithInfo, "name" | "label" | "tsDataType" | "udt_name">
+    | Pick<
+        ColumnConfigWithInfo,
+        "name" | "label" | "tsDataType" | "udt_name" | "nested"
+      >
     | undefined;
   subHeaderColumns: Column[];
   compact: boolean;
@@ -57,7 +61,7 @@ export const RecordSummary = <
     (column) => !hideEmptySubHeaders || !isEmptyColumnValue(column, row),
   );
   const headerValue = headerColumn && (
-    <RenderValue column={headerColumn} value={row[headerColumn.name]} />
+    <CardColumnValue column={headerColumn} row={row} />
   );
 
   return (
@@ -90,12 +94,12 @@ export const RecordSummary = <
         <SvgIcon icon={table.icon} size={20} />
       : null}
       <FlexCol
-        className={compact ? "gap-0 min-w-0" : "f-1 min-w-0 gap-p25"}
+        className={compact ? "f-1 max-w-fit gap-0" : "f-1 min-w-0 gap-p25"}
         style={compact ? undefined : { overflowWrap: "anywhere" }}
       >
         {headerColumn && (
           <div
-            className={compact ? undefined : "w-full f-1"}
+            className={compact ? "text-ellipsis ws-nowrap" : "w-full f-1"}
             title={
               compact ? undefined : headerColumn.label || headerColumn.name
             }
@@ -115,7 +119,7 @@ export const RecordSummary = <
               <FlexRow key={column.name} className="gap-p25 min-w-0 max-w-full">
                 {index > 0 && <span className="f-0">·</span>}
                 <div
-                  className="min-w-0"
+                  className={compact ? "text-ellipsis" : "min-w-0"}
                   title={column.info?.label || column.name}
                 >
                   {renderSubHeader ?
@@ -123,6 +127,8 @@ export const RecordSummary = <
                       column,
                       <RenderValue column={column} value={row[column.name]} />,
                     )
+                  : column.nested ?
+                    <CardColumnValue column={column} row={row} />
                   : column.name === avatarColumn?.name ?
                     <RenderValue column={column} value={row[column.name]} />
                   : <RenderColumnValue

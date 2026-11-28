@@ -5,6 +5,7 @@ import {
   deleteAllWorkspaces,
   runDbSql,
   runDbsSql,
+  TWENTY_SECONDS_OR_MORE,
 } from "utils/utils";
 import type { OnBeforeScreenshot } from "./SVG_SCREENSHOT_DETAILS";
 import { expect } from "@playwright/test";
@@ -88,13 +89,13 @@ export const dashboardSvgif: OnBeforeScreenshot = async (
   });
   await searchAllInput.evaluate((el: HTMLInputElement) => (el.value = ""));
   await searchAllInput.fill(demoRestaurantName);
-  await page.waitForTimeout(1000);
+  const openRestaurantsTable =
+    getCommandElemSelector("SearchAll.OpenTable") + getDataKey("restaurants");
+  await expect(page.locator(openRestaurantsTable)).toBeVisible(
+    TWENTY_SECONDS_OR_MORE,
+  );
   await addScene({ animations: [{ type: "wait", duration: 500 }] });
-  await page.waitForTimeout(5500);
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("ArrowDown");
-  await addScene({ animations: [{ type: "wait", duration: 500 }] });
-  await page.keyboard.press("Enter");
+  await addSceneAnimation(openRestaurantsTable);
   await page.getByTestId("dashboard.window.menu").waitFor({ state: "visible" });
   await page.waitForTimeout(2000);
   await addScene({ animations: [{ type: "wait", duration: 500 }] });

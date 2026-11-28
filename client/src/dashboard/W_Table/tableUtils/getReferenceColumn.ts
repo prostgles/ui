@@ -4,6 +4,8 @@ import type {
   ColumnConfigWithInfo,
 } from "@common/ColumnConfig/ColumnConfig";
 import type { DBSchemaTableWithRenderInfo } from "../../Dashboard/getTables";
+import { getReferenceJoinPath } from "./getReferenceJoinPath";
+import { getMappedColumnAlias } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 /** Compose a table's reference display using an ordinary linked column. */
 export const getReferenceColumn = (
@@ -12,48 +14,43 @@ export const getReferenceColumn = (
   name: string,
 ): ColumnConfigNested | undefined => {
   if (column.nested || column.computedConfig || column.format) return;
-  const defaultComponent = column.info?.defaultRenderAs?.params.component;
-  if (
-    defaultComponent &&
-    defaultComponent !== "File" &&
-    defaultComponent !== "FileAnnotation"
-  ) {
+  const component = column.info?.defaultRenderAs?.params.component;
+  if (component && component !== "File" && component !== "FileAnnotation")
     return;
-  }
   const references = column.info?.references;
   const reference = references?.length === 1 ? references[0] : undefined;
-  const table = tables.find((table) => table.name === reference?.ftable);
-  if (defaultComponent && !table?.referenceDisplay) return;
-  const options = getReferenceDisplay(table);
-  if (!table || !reference || !options?.columns.length) return;
+  if (!reference) return;
+  const table = tables.find((table) => table.name === reference.ftable);
+  if (!table || (component && !table.referenceDisplay)) return;
+  const { referenceDisplay } = table;
+  const options: typeof referenceDisplay =
+    referenceDisplay ??
+    (table.card?.headerColumn ?
+      { columns: [{ name: table.card.headerColumn }] }
+    : undefined);
+  if (!options?.columns.length) return;
   /* An unavailable display field must not make the parent table query fail. */
   if (
     options.columns.some(
-      ({ name }) =>
-        !table.columns.some((column) => column.name === name && column.select),
+      (field) =>
+        !table.columns.some(
+          (column) => column.name === field.name && column.select,
+        ) && !getMappedColumnAlias(field, table),
     )
   )
     return;
 
+  const buttonVariant = column.style?.buttonVariant;
   const columns = options.columns.map(({ name, format }) => {
-    const targetColumn = table.columns.find((column) => column.name === name)!;
-    /* Stop automatic reference displays from recursively following relationships. */
-    const defaultFormat =
-      (
-        targetColumn.references?.some(({ ftable }) =>
-          tables.some(
-            (table) =>
-              table.name === ftable &&
-              getReferenceDisplay(table)?.columns.length,
-          ),
-        )
-      ) ?
-        { type: "NONE" as const }
-      : undefined;
+    const targetColumn = table.columns.find((column) => column.name === name);
     return {
       name,
       show: true,
-      format: format ?? targetColumn.renderAs ?? defaultFormat,
+      format:
+        format ?? targetColumn?.renderAs ?? table.columnConfigs?.[name]?.format,
+      ...(buttonVariant && {
+        style: { ...targetColumn?.style, buttonVariant },
+      }),
       display:
         options.display?.type !== "values" ?
           ("drillable-records" as const)
@@ -66,24 +63,13 @@ export const getReferenceColumn = (
     show: column.show,
     idx: column.idx,
     width: column.width,
+    ...(buttonVariant && { style: { buttonVariant } }),
     display:
       options.display?.type !== "values" ? "drillable-records" : undefined,
     nested: {
       fallbackColumn: column.name,
-      fallbackOnEmpty: !table.referenceDisplay || undefined,
-      path: [
-        {
-          table: table.name,
-          on: [
-            Object.fromEntries(
-              reference.cols.map((name, index) => [
-                name,
-                reference.fcols[index]!,
-              ]),
-            ),
-          ],
-        },
-      ],
+      fallbackOnEmpty: !referenceDisplay || undefined,
+      path: [getReferenceJoinPath(reference)],
       columns,
       display:
         options.display?.type === "values" ?
@@ -94,11 +80,3 @@ export const getReferenceColumn = (
     },
   };
 };
-
-const getReferenceDisplay = (
-  table: DBSchemaTableWithRenderInfo | undefined,
-): DBSchemaTableWithRenderInfo["referenceDisplay"] =>
-  table?.referenceDisplay ??
-  (table?.card?.headerColumn ?
-    { columns: [{ name: table.card.headerColumn }] }
-  : undefined);

@@ -53,6 +53,7 @@ export const getStartAgenticWorkflow = (
       signal: options.signal,
       invocationId: invocation?.id,
       relatedRecords,
+      jobRunId: execution.runId,
     });
     if (result.state !== "finished") {
       const errorMessage =
@@ -65,7 +66,7 @@ export const getStartAgenticWorkflow = (
         : "";
       const detail = errorMessage ? `: ${errorMessage}` : "";
       throw new Error(
-        `Workflow run ${result.runId} failed: ${result.state}${detail}`,
+        `Workflow run ${result.runId} ${JSON.stringify(workflow.name)} failed: ${result.state}${detail}`,
       );
     }
     return { runId: result.runId };

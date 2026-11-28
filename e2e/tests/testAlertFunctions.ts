@@ -150,10 +150,10 @@ export const testAlertFunctions = async ({
     await card.getByRole("button", { name: "Preview", exact: true }).click();
     const popup = page.getByTestId("ActionPopup");
     await popup.getByRole("button", { name: "Show more", exact: true }).click();
-    await popup.locator(".SmartSearch input").fill(alice.auth.user!.id);
+    await popup.locator("fieldset button.select-button").first().click();
     await page
       .getByTestId("SearchList.List")
-      .locator(`[data-label="${alice.auth.user!.id}"]`)
+      .locator(`[data-key="${alice.auth.user!.id}"]`)
       .click();
     await popup.getByRole("button", { name: "Preview", exact: true }).click();
     await expect(
@@ -168,22 +168,27 @@ export const testAlertFunctions = async ({
     await popup.getByTestId("Popup.close").click();
     await card.getByRole("button", { name: "Send test", exact: true }).click();
     /* Empty lookups offer selectable suggestions without typing. */
-    await popup.locator(".SmartSearch input").click();
+    const channelLookup = popup
+      .locator("fieldset button.select-button")
+      .first();
+    const channelOptions = page
+      .getByTestId("Popup.content")
+      .last()
+      .getByTestId("SearchList.List");
+    await channelLookup.click();
     await test.step("Channel suggestions close on clickaway without closing Send test", async () => {
-      const channelSearch = popup.locator(".SmartSearch");
-      await expect(channelSearch.getByTestId("SearchList.List")).toBeVisible();
-      await channelSearch
+      await expect(channelOptions).toBeVisible();
+      await page
+        .locator("#modal-root > div")
+        .last()
         .getByTestId("ClickCatchOverlay")
         .click({ position: { x: 5, y: 5 } });
-      await expect(channelSearch.getByTestId("SearchList.List")).toBeHidden();
+      await expect(channelOptions).toBeHidden();
       await expect(popup).toBeVisible();
-      await expect(channelSearch.locator("input")).toHaveValue("");
-      await channelSearch.locator("input").click();
+      await expect(channelLookup).toHaveText("Select...");
+      await channelLookup.click();
     });
-    await page
-      .getByTestId("SearchList.List")
-      .locator('[data-label="test"]')
-      .click();
+    await channelOptions.locator('[data-key="test"]').click();
     await test.step("Test sends report missing data without queuing a delivery", async () => {
       await db.alerts!.update!(
         { id: alert.id },

@@ -33,6 +33,7 @@ export const JSONBSchemaPrimitive = ({
   showErrors,
   noLabels,
   debounceInputs,
+  labelStyle,
 }: P) => {
   const Field = debounceInputs === false ? FormField : FormFieldDebounced;
   let fullOptions: FullOption[] | undefined = undefined;
@@ -71,6 +72,7 @@ export const JSONBSchemaPrimitive = ({
   return (
     <Field
       name={schema.title}
+      labelStyle={labelStyle}
       label={
         /**
          * Hacky. TODO: find a better approach for showing JSONB controls within a form with existing top label and bottom hint.
@@ -80,7 +82,7 @@ export const JSONBSchemaPrimitive = ({
           undefined
         : { children: schema.title, info: schema.description }
       }
-      value={value}
+      value={value === undefined ? schema.defaultValue : value}
       placeholder={noLabels ? schema.title : undefined}
       className={"JSONBSchemaPrimitive f-0"}
       //@ts-ignore
@@ -94,14 +96,14 @@ export const JSONBSchemaPrimitive = ({
       multiSelect={!!schema.allowedValues?.length && schema.type.endsWith("[]")}
       onChange={(newVal) => {
         if (schema.type === "number[]" || schema.type === "integer[]") {
-          if (Array.isArray(newVal) && newVal.every(parseNumber)) {
-            onChange(newVal.map(parseNumber));
+          if (Array.isArray(newVal) && newVal.every(canConvertToNumber)) {
+            onChange(newVal.map(Number));
             return;
           }
         }
         if (
           (schema.type === "number" || schema.type === "integer") &&
-          parseNumber(newVal)
+          canConvertToNumber(newVal)
         ) {
           onChange(+newVal);
           return;
@@ -215,5 +217,9 @@ const schemaTypeToColType: Record<
   },
 };
 
-const parseNumber = (str: string) =>
-  str && Number.isFinite(+str) && (+str.trim()).toString() === str.trim();
+const canConvertToNumber = (value: unknown) => {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string") return false;
+  const trimmedValue = value.trim();
+  return trimmedValue !== "" && Number.isFinite(Number(trimmedValue));
+};

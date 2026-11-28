@@ -31,7 +31,7 @@ test("table metadata updates preserve omitted settings and replace arrays", asyn
     const connectionFilter = { id: connection!.id };
     await db.connections!.update(connectionFilter, { table_options: null });
     await sql!(
-      "INSERT INTO llm_credentials (provider_id, api_key, user_id) SELECT 'OpenAI', 'unused-test-key', id FROM users WHERE username = 'admin'",
+      "INSERT INTO llm_credentials (provider_id, api_key, user_id) SELECT 'Ollama', 'unused-test-key', id FROM users WHERE username = 'admin'",
     );
     const chat = await db.llm_chats!.insert(
       {
@@ -308,7 +308,7 @@ test("database tools accept Prostgles params and preserve scoped access", async 
     const state = await deployment.connectStateAs("admin");
     const connection = await state.db.connections!.findOne({ name: config.id });
     await state.sql!(
-      "INSERT INTO llm_credentials (provider_id, api_key, user_id) SELECT 'OpenAI', 'unused-test-key', id FROM users WHERE username = 'admin'",
+      "INSERT INTO llm_credentials (provider_id, api_key, user_id) SELECT 'Ollama', 'unused-test-key', id FROM users WHERE username = 'admin'",
     );
     const chat = await state.db.llm_chats!.insert(
       {

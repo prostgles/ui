@@ -173,6 +173,7 @@ const ActionStateInput = ({
 const PROPERTY_LABELS: Record<ActionProperty, string> = {
   text: "Button text",
   icon: "Button icon",
+  cardHeaderIcon: "Card header icon",
   variant: "Button variant",
   color: "Button color",
   disabledInfo: "Disabled explanation",
@@ -188,17 +189,35 @@ const ActionValueInput = ({
 }: {
   property: ActionProperty;
   label: string;
-  value: string | boolean | undefined;
-  onChange: (value: string | boolean | undefined) => void;
+  value: string | boolean | null | undefined;
+  onChange: (value: string | boolean | null | undefined) => void;
   optional?: boolean;
 }) => {
-  if (property === "icon") {
+  if (property === "icon" || property === "cardHeaderIcon") {
     return (
-      <IconPalette
-        label={{ label }}
-        iconName={typeof value === "string" ? value : undefined}
-        onChange={(icon) => onChange(icon ?? undefined)}
-      />
+      <FlexCol className="gap-p5">
+        <IconPalette
+          label={{ label }}
+          iconName={typeof value === "string" ? value : undefined}
+          onChange={(icon) =>
+            onChange(icon ?? (property === "cardHeaderIcon" ? null : undefined))
+          }
+        />
+        {property === "cardHeaderIcon" && (
+          <Select
+            label="Card placement"
+            value={value}
+            fullOptions={[
+              { key: undefined, label: "Use default" },
+              { key: null, label: "Card body" },
+              ...(typeof value === "string" ?
+                [{ key: value, label: "Card header" }]
+              : []),
+            ]}
+            onChange={onChange}
+          />
+        )}
+      </FlexCol>
     );
   }
   if (property === "isLoading") {

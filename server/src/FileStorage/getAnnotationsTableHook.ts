@@ -2,15 +2,15 @@ import {
   findAnnotationText,
   type AnnotationTextSelection,
 } from "@common/annotationText";
-import type { annotationsTableColumns } from "@common/managedTableSchema";
+import {
+  getFilePagesTableName,
+  type annotationsTableColumns,
+} from "@common/managedTableSchema";
 import type { ProstglesContext } from "@src/schemaConfig";
 import type { TableHooks } from "prostgles-server";
 import type { TableRowFromColumnDefinitions } from "prostgles-server/dist/TableConfig/TableRowFromColumnDefinitions";
 import type { FileTableRowWithExtraction } from "./getFilesTableJobs";
-import {
-  getAnnotationPageText,
-  type AnnotationDocument,
-} from "./getAnnotationPageText";
+import type { FilePage } from "./getFilePages";
 
 export const getAnnotationsTableHook = (
   annotationsTable: string,
@@ -55,9 +55,10 @@ export const getAnnotationsTableHook = (
           if (typeof row.file_id !== "string") {
             throw new Error("Provide an annotation file_id");
           }
-          const currentFile = await dbx[fileTable as "files"].findOne({
-            id: row.file_id,
-          });
+          const currentFile = await dbx[fileTable as "files"].findOne(
+            { id: row.file_id },
+            { select: fileVersionsTable ? { version: 1 } : { id: 1 } },
+          );
           if (!currentFile) {
             throw new Error("Annotation file was not found");
           }
@@ -75,30 +76,69 @@ export const getAnnotationsTableHook = (
           if (!fileVersionsTable && fileVersion !== null) {
             throw new Error("Annotation file_version requires file versioning");
           }
-          const file =
-            fileVersionsTable && fileVersion ?
-              await dbx[fileVersionsTable as "files_versions"].findOne({
+          if (
+            fileVersionsTable &&
+            !(await dbx[fileVersionsTable as "files_versions"].findOne(
+              {
                 file_id: row.file_id,
                 version: fileVersion,
-              })
-            : currentFile;
-          if (!file) {
+              },
+              { select: { id: 1 } },
+            ))
+          ) {
             throw new Error("Annotation file version was not found");
           }
-          const getPage = (page: number) => {
-            if (!Number.isInteger(page) || page < 1)
-              throw new Error("Annotation pages must be positive integers");
-            if (
-              file.docling_metadata &&
-              Object.keys(file.docling_metadata.pages).length
-            )
-              return getAnnotationPageText(file.docling_metadata, page);
-            const text = file.text_content?.[page - 1];
-            if (file.text_content && text === undefined)
-              throw new Error(`Page ${page} is missing from extracted text`);
-            return text === undefined ? undefined : (
-                { text, getSelections: undefined }
+          const explicit =
+            data.text_selections ??
+            ((
+              Object.keys(data).every(
+                (key) =>
+                  !["page", "end_page", "start_text", "end_text"].includes(key),
+              )
+            ) ?
+              row.text_selections
+            : undefined);
+          const pagesTable =
+            dbx[getFilePagesTableName(fileTable) as "file_pages"];
+          const revision = {
+            file_id: row.file_id,
+            file_version: fileVersion ?? 1,
+          };
+          const requestedPages =
+            explicit ?
+              {
+                page_number: {
+                  $in: explicit
+                    .filter((selection) => !selection.rects?.length)
+                    .map((selection) => selection.page),
+                },
+              }
+            : {
+                "page_number.>=": row.page ?? 1,
+                "page_number.<=": row.end_page ?? row.page ?? 1,
+              };
+          const pages = await pagesTable.find(
+            { ...revision, ...requestedPages },
+            {
+              select: { page_number: 1, page_text: 1, segments: 1 },
+              limit: null,
+            },
+          );
+          const hasExtractedText =
+            pages.length ||
+            (await pagesTable.findOne(revision, {
+              select: { page_number: 1 },
+            }));
+          const pagesByNumber = new Map(
+            pages.map((page) => [page.page_number, page]),
+          );
+          const getPage = (pageNumber: number) => {
+            const page = pagesByNumber.get(pageNumber);
+            if (!page && hasExtractedText)
+              throw new Error(
+                `Page ${pageNumber} is missing from extracted text`,
               );
+            return page;
           };
           const resolve = (
             page: number,
@@ -112,14 +152,14 @@ export const getAnnotationsTableHook = (
             if (!source) return [{ page, startText, endText }];
             try {
               const start = findAnnotationAnchor(
-                source.text,
+                source.page_text,
                 startText,
                 selectionIndex === undefined ? "start_text" : (
                   `text_selections[${selectionIndex}].startText`
                 ),
               );
               const end = findAnnotationAnchor(
-                source.text,
+                source.page_text,
                 endText,
                 selectionIndex === undefined ? "end_text" : (
                   `text_selections[${selectionIndex}].endText`
@@ -127,13 +167,7 @@ export const getAnnotationsTableHook = (
               );
               if (end.start < start.start || end.end < start.end)
                 throw new Error("endText must not precede startText");
-              const range = { start: start.start, end: end.end };
-              const text = source.text.slice(range.start, range.end);
-              return (
-                source.getSelections?.(range) ?? [
-                  { page, startText: text, endText: text },
-                ]
-              );
+              return getPageSelections(source, start.start, end.end);
             } catch (error) {
               throw new Error(
                 `Annotation on page ${page}: ${(error as Error).message}`,
@@ -141,17 +175,6 @@ export const getAnnotationsTableHook = (
             }
           };
           let selections: AnnotationTextSelection[];
-          // Explicit selections win; changing shorthand anchors rebuilds their selections.
-          const explicit =
-            data.text_selections ??
-            ((
-              Object.keys(data).every(
-                (key) =>
-                  !["page", "end_page", "start_text", "end_text"].includes(key),
-              )
-            ) ?
-              row.text_selections
-            : undefined);
           if (explicit) {
             if (!explicit.length)
               throw new Error("Provide at least one text selection");
@@ -216,7 +239,7 @@ export const getAnnotationsTableHook = (
               const start =
                 p === page ?
                   findAnnotationAnchor(
-                    source.text,
+                    source.page_text,
                     start_text,
                     `Annotation on page ${p}, start_text`,
                   ).start
@@ -224,18 +247,14 @@ export const getAnnotationsTableHook = (
               const end =
                 p === endPage ?
                   findAnnotationAnchor(
-                    source.text,
+                    source.page_text,
                     end_text,
                     `Annotation on page ${p}, end_text`,
                   ).end
-                : source.text.length;
-              const text = source.text.slice(start, end);
+                : source.page_text.length;
+              const text = source.page_text.slice(start, end);
               if (text.trim())
-                selections.push(
-                  ...(source.getSelections?.({ start, end }) ?? [
-                    { page: p, startText: text, endText: text },
-                  ]),
-                );
+                selections.push(...getPageSelections(source, start, end));
             }
           }
           if (!selections.length)
@@ -263,6 +282,30 @@ export const getAnnotationsTableHook = (
   },
 });
 
+const getPageSelections = (
+  {
+    page_number: page,
+    page_text,
+    segments,
+  }: Pick<FilePage, "page_number" | "page_text" | "segments">,
+  start: number,
+  end: number,
+): AnnotationTextSelection[] => {
+  if (!segments) {
+    const text = page_text.slice(start, end);
+    return [{ page, startText: text, endText: text }];
+  }
+  return segments
+    .filter((segment) => segment.start < end && segment.end > start)
+    .map((segment) => {
+      const text = page_text.slice(
+        Math.max(start, segment.start),
+        Math.min(end, segment.end),
+      );
+      return { page, startText: text, endText: text, bounds: [segment.bounds] };
+    });
+};
+
 const findAnnotationAnchor = (text: string, quote: string, field: string) => {
   try {
     return findAnnotationText(text, quote);
@@ -276,14 +319,12 @@ const findAnnotationAnchor = (text: string, quote: string, field: string) => {
 /** Schema keys are aliases for the configured table names. */
 type AnnotationSchema = {
   files: {
-    columns: Omit<FileTableRowWithExtraction, "docling_metadata"> & {
-      version: number | null;
-      docling_metadata: AnnotationDocument | null;
-    };
+    columns: FileTableRowWithExtraction;
   };
   files_versions: {
     columns: AnnotationSchema["files"]["columns"] & { file_id: string };
   };
+  file_pages: { columns: FilePage & { file_id: string; file_version: number } };
   file_annotations: {
     columns: TableRowFromColumnDefinitions<typeof annotationsTableColumns>;
   };

@@ -16,6 +16,11 @@
   position-visibility: always;
 }
 
+@position-try --popup-viewport-left {
+  position-area: span-all span-right;
+  align-self: anchor-center;
+}
+
 @position-try --popup-viewport {
   position-area: none;
   inset: 0;

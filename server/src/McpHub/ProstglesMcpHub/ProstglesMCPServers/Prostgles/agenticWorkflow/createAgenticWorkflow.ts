@@ -1,3 +1,4 @@
+import { canManageBusinessAccess } from "@common/authTypesAndConstants";
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import {
@@ -60,6 +61,7 @@ const getValidWorkflowDefinition = async (
     startAgenticWorkflowContainer(
       dbs,
       {
+        jobRunId: undefined,
         user_id,
         workflow_function_definition,
         package_dependencies,
@@ -217,6 +219,17 @@ export const createAgenticWorkflow = async (
 ) => {
   const { dbs, chat, user_id, connection_id } = ctx;
   const { workflowId } = args;
+  if (!workflowId) {
+    const user = await dbs.users.findOne(
+      { id: user_id },
+      { select: { type: 1 } },
+    );
+    if (!canManageBusinessAccess(user?.type)) {
+      throw new Error(
+        "Only admins and connection admins can create agentic workflows",
+      );
+    }
+  }
   const res = await validateWorkflowDefinition(args, ctx);
 
   if (res.isValid) {

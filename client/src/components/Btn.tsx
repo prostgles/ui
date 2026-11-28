@@ -54,7 +54,14 @@ type BtnCustomProps = (
 
   size?: "large" | "default" | "small" | "micro" | "nano";
   variant?:
-    "outline" | "select" | "filled" | "faded" | "icon" | "text" | "default";
+    | "outline"
+    | "select"
+    | "filled"
+    | "faded"
+    | "icon"
+    | "text"
+    | "default"
+    | "card";
   color?:
     | "danger"
     | "warn"
@@ -267,7 +274,7 @@ class Button<HREF extends string | void = void> extends RTComp<
       disabledVariant,
       title,
       fadeIn,
-      variant = "default",
+      variant = iconPath && !this.props.children ? "icon" : "default",
       iconProps,
       iconNode,
       iconClassname = "",

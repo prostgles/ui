@@ -2,11 +2,8 @@ import type { HotReloadConfigOptions } from "@src/ConnectionManager/getHotReload
 import type { TableOptions } from "@common/managedTableSchema";
 import type { FunctionOptionsMap } from "@common/functionOptions";
 import type { ProstglesContext } from "@src/schemaConfig";
-import type {
-  JobsOptions,
-  TableConfig,
-  TableHooks,
-} from "prostgles-server";
+import type { TableConfig, TableHooks } from "prostgles-server";
+import type { AppJobsOptions } from "@src/cli/overrides/createJobDefiner";
 
 export type PluginDefinition = {
   functions?: HotReloadConfigOptions["functions"];
@@ -14,5 +11,5 @@ export type PluginDefinition = {
   tableConfig?: TableConfig;
   tableOptions?: Record<string, Partial<TableOptions>>;
   tableHooks?: TableHooks<void, ProstglesContext>;
-  jobDefinitions?: JobsOptions<void, ProstglesContext>["definitions"];
+  jobDefinitions?: AppJobsOptions<void, ProstglesContext>["definitions"];
 } & Partial<Pick<HotReloadConfigOptions, "fileTable">>;

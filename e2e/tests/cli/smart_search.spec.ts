@@ -1,6 +1,7 @@
 import { expect, test } from "../utils/fixtures";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
+import { getDataKey } from "../utils/Testing";
 import { openTable } from "../utils/utils";
 
 const testCases = [
@@ -12,7 +13,7 @@ const testCases = [
     "b7470ef4-7a4f-45e8-b9a8-93c438c61896",
     "a636fde3",
   ],
-  ["integer_value", "integer", 234567, 765432, "234567"],
+  ["integer_value", "integer UNIQUE", 234567, 765432, "234567"],
   ["bigint_value", "bigint", "9876543210123", "1234567890123", "987654"],
   ["numeric_value", "numeric", "4567.89", "9876.54", "4567.89"],
   ["boolean_value", "boolean", true, false, "true"],
@@ -271,6 +272,28 @@ test("table search ranks labeled results and filters by the full typed value", a
         .click();
       await expect(table.getByText("other row", { exact: true })).toBeVisible();
     }
+
+    await test.step("Column menu defaults to date lists, numeric ranges and equality for unique numbers", async () => {
+      const header = table.getByTestId("TableHeader");
+      const filter = table.getByTestId("FilterWrapper");
+      for (const [columnName, expectedType] of [
+        ["date_value", "in"],
+        ["timestamp_value", "in"],
+        ["integer_value", "="],
+        ["numeric_value", "between"],
+      ] as const) {
+        await header.locator(getDataKey(columnName)).click({ button: "right" });
+        await page.getByText("Filter", { exact: true }).click();
+        await expect(filter.getByTestId("FilterWrapper.typeSelect")).toHaveText(
+          expectedType,
+        );
+        if (expectedType === "between") {
+          await expect(filter.getByPlaceholder("Min")).toHaveValue("4567.89");
+        }
+        await filter.getByTestId("FilterWrapper.deleteFilter").click();
+        await expect(filter).toHaveCount(0);
+      }
+    });
 
     /* Both W_Table search layouts use the displayed column configuration. */
     const state = await deployment.connectStateAs("admin");

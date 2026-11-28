@@ -19,7 +19,7 @@
     "prepack": "npm run package:prepare"
   },
   "author": "Prostgles LTD <office@prostgles.com>",
-  "license": "",
+  "license": "AGPL-3.0-or-later",
   "engines": {
     "node": ">=22"
   },
@@ -27,6 +27,7 @@
     "access": "public"
   },
   "files": [
+    "LICENSE-EXCEPTION",
     "dist",
     "client/build",
     "client/static",
@@ -36,10 +37,10 @@
     "sample_schemas"
   ],
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1169.0",
-    "@aws-sdk/client-sesv2": "^3.1169.0",
-    "@aws-sdk/lib-storage": "^3.1169.0",
-    "@aws-sdk/s3-request-presigner": "^3.1169.0",
+    "@aws-sdk/client-s3": "^3.1179.0",
+    "@aws-sdk/client-sesv2": "^3.1179.0",
+    "@aws-sdk/lib-storage": "^3.1179.0",
+    "@aws-sdk/s3-request-presigner": "^3.1179.0",
     "@libpg-query/parser": "^17.8.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@types/cookie-parser": "^1.4.10",
@@ -60,28 +61,28 @@
     "pg": "^8.23.1",
     "pidusage": "^4.1.0",
     "prettier": "^3.10.1",
-    "prostgles-client": "^4.0.437",
-    "prostgles-server": "^4.2.719",
+    "prostgles-client": "^4.0.450",
+    "prostgles-server": "^4.2.737",
     "qrcode": "^1.5.4",
-    "smtp-server": "^3.21.4",
+    "smtp-server": "^3.21.7",
     "socket.io": "^4.8.4",
     "tslib": "^2.9.1",
     "typescript": "^5.9.3",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
     "@playwright/test": "1.64.1",
     "@types/express": "^5.0.6",
-    "@types/node": "^22.20.5",
+    "@types/node": "^22.20.7",
     "@types/nodemailer": "^8.0.2",
     "@types/smtp-server": "^3.5.13",
     "@types/ws": "^8.18.2",
     "concurrently": "^9.2.5",
     "eslint": "^9.39.5",
     "eslint-plugin-import": "^2.32.0",
-    "tsc-alias": "^1.9.10",
-    "typescript-eslint": "^8.72.2"
+    "tsc-alias": "^1.9.12",
+    "typescript-eslint": "^8.74.0"
   },
   "exports": {
     ".": {

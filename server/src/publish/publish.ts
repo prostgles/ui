@@ -5,18 +5,13 @@ import {
 } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import { isDefined } from "@common/filterUtils";
-import {
-  getMagicLinkEmailFromTemplate,
-  getVerificationEmailFromTemplate,
-} from "@common/OAuthUtils";
 import type { DBSSchema } from "@common/publishUtils";
+import { SCHEMA_DIAGRAM_LAYOUT_FIELDS } from "../tableConfig/tableConfigDatabaseConfig";
 import { isPortFree } from "@src/utils/isPortFree";
 import type { SessionUser } from "prostgles-server/dist/Auth/AuthTypes";
 import type { PublishFullyTyped } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
-import { verifySMTPConfig } from "../Emails/sendEmail";
 import type { Publish } from "prostgles-server/dist/PublishParser/PublishParser";
 import { getKeys, type FullFilter } from "prostgles-types";
-import { getSMTPWithTLS } from "../authConfig/emailProvider/getEmailClient";
 import { checkClientIP } from "../authConfig/sessionUtils";
 import { fetchUserAccessControlRules } from "../ConnectionManager/fetchUserAccessControlRules";
 import { getAllowedConnectionsFilter } from "./getAllowedConnectionsFilter";
@@ -187,7 +182,7 @@ export const publish: Publish<
       },
       update: "*",
     },
-    ...getPublishLLM(user_id, isAdmin, accessRules),
+    ...getPublishLLM(user_id, user.type, accessRules),
     credential_types: isAdmin && { select: "*" },
     access_control: isAdmin && "*",
     database_configs:
@@ -225,36 +220,18 @@ export const publish: Publish<
                   throw `Cannot update to a rule that will block your current IP.  \n Must allow ${ip} within Allowed IPs`;
                 }
               }
-
-              const { email } = row.auth_providers ?? {};
-              if (email?.enabled) {
-                const smtp = getSMTPWithTLS(email.smtp);
-                await verifySMTPConfig(smtp);
-              }
-
-              if (email?.emailLoginType === "withPassword") {
-                getVerificationEmailFromTemplate({
-                  template: email.emailTemplate,
-                  url: "a",
-                  code: "a",
-                });
-              }
-              if (email?.emailLoginType === "withMagicLink") {
-                getMagicLinkEmailFromTemplate({
-                  template: email.emailTemplate,
-                  url: "a",
-                  code: "a",
-                });
-              }
-
-              return undefined;
             },
           },
           insert: "*",
           delete: "*",
         }
       : {
-          select: { fields: { id: 1, table_schema_positions: 1 } },
+          select: {
+            fields: ["id", ...SCHEMA_DIAGRAM_LAYOUT_FIELDS],
+            forcedFilter: getAllowedConnectionsFilter(user.type, [
+              "connections",
+            ]),
+          },
         },
     connections: {
       select: {
@@ -382,7 +359,7 @@ export const publish: Publish<
         ),
     },
     backups: {
-      select: true,
+      select: isAdmin,
       update: isAdmin && {
         fields: ["restore_status"],
       },

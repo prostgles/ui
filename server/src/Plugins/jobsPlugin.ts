@@ -1,17 +1,32 @@
 import { CHIP_COLOR_NAMES } from "@common/ColumnConfig/chipColors";
-import type { TableOptions } from "@common/managedTableSchema";
-import type { HotReloadConfigOptions } from "@src/ConnectionManager/getHotReloadConfigs";
+import {
+  DEFAULT_JOB_ICON,
+  type JobDisplay,
+  type TableOptions,
+} from "@common/managedTableSchema";
+import type { FunctionOptionsMap } from "@common/functionOptions";
+import type { FunctionDefinitionWithDisplay } from "../cli/overrides/defineFunction";
+import type { SchemaConfig } from "../schemaConfig";
 import type { JobRecord, JobStatus } from "prostgles-server";
 import { mergeDefinitions } from "./mergeDefinitions";
 import type { PluginDefinition } from "./Plugins";
 
-export const getJobsPlugin = (
-  tableName: string,
-  jobs: HotReloadConfigOptions["jobs"],
-  plugins: PluginDefinition[],
-):
+export const getJobsPlugin = ({
+  tableName,
+  jobs,
+  functions,
+  functionOptions,
+  plugins,
+  syncUsers,
+}: Pick<SchemaConfig, "jobs" | "functions"> & {
+  tableName: string;
+  functionOptions: FunctionOptionsMap | null | undefined;
+  plugins: PluginDefinition[];
+  syncUsers: boolean;
+}):
   | (PluginDefinition & {
-      jobs: NonNullable<HotReloadConfigOptions["jobs"]>;
+      jobs: NonNullable<SchemaConfig["jobs"]>;
+      displays: Record<string, JobDisplay>;
     })
   | undefined => {
   let definitions = jobs?.definitions;
@@ -20,9 +35,64 @@ export const getJobsPlugin = (
   }
   if (!definitions) return;
 
+  const startOptions = new Map<string, Partial<JobDisplay>>();
+  for (const source of [
+    ...plugins,
+    { functions, functionOptions: undefined },
+  ]) {
+    const controls = Object.values(source.functions ?? {}).flatMap((group) =>
+      Object.entries<FunctionDefinitionWithDisplay>(group.functions),
+    );
+    for (const [name, { jobControl, display }] of controls) {
+      if (!jobControl || startOptions.has(jobControl.jobName)) continue;
+      const { operation } = jobControl;
+      if (
+        typeof operation === "string" ?
+          operation !== "startOrRetry"
+        : !operation.includes("startOrRetry")
+      )
+        continue;
+      const configured = functionOptions?.[name];
+      const published = source.functionOptions?.[name];
+      const button = {
+        ...display?.action?.defaultValue,
+        ...published?.action?.defaultValue,
+        ...configured?.action?.defaultValue,
+      };
+      const title =
+        configured?.title ?? published?.title ?? display?.title ?? button.text;
+      if (title || button.icon || button.color) {
+        startOptions.set(jobControl.jobName, {
+          title,
+          icon: button.icon,
+          color: button.color,
+        });
+      }
+    }
+  }
+  const displays = Object.fromEntries(
+    Object.entries(definitions).map(([name, job]) => {
+      const options = startOptions.get(name);
+      return [
+        name,
+        {
+          title: job.display?.title ?? options?.title ?? name,
+          icon: job.display?.icon ?? options?.icon ?? DEFAULT_JOB_ICON,
+          color: job.display?.color ?? options?.color,
+        } satisfies JobDisplay,
+      ] as const;
+    }),
+  );
   return {
     jobs: { ...jobs, tableName, definitions },
-    tableOptions: { [tableName]: jobsTableOptions },
+    displays,
+    tableConfig:
+      syncUsers ?
+        { [tableName]: { columns: { user_id: "UUID REFERENCES users(id)" } } }
+      : undefined,
+    tableOptions: {
+      [tableName]: getJobsTableOptions(displays),
+    },
   };
 };
 
@@ -39,13 +109,17 @@ const jobAgeFormat = {
   params: { variant: "short", showAgo: true, showTimestamp: true },
 } as const;
 
-const jobsTableOptions: TableOptions = {
+const jobTitleColumn = "job_title";
+
+const getJobsTableOptions = (
+  displays: Record<string, JobDisplay>,
+): TableOptions => ({
   label: "Jobs",
-  icon: "BriefcaseClockOutline",
-  managedTableType: undefined,
+  icon: DEFAULT_JOB_ICON,
+  managedTableType: "jobs",
   rowIconColumn: undefined,
   defaultColumns: [
-    "job_name",
+    jobTitleColumn,
     "status",
     "progress_message",
     "progress_numeric",
@@ -54,11 +128,11 @@ const jobsTableOptions: TableOptions = {
     "duration",
     "error",
     "output",
-  ] satisfies (keyof JobRecord | "duration")[],
+  ] satisfies (keyof JobRecord | "duration" | typeof jobTitleColumn)[],
   sort: [{ key: "created_at", asc: false }],
   referenceDisplay: { columns: [{ name: "status" }] },
   card: {
-    headerColumn: "job_name",
+    headerColumn: jobTitleColumn,
     subHeaderColumn: "status",
     summaryFields: [
       "progress_numeric",
@@ -79,26 +153,25 @@ const jobsTableOptions: TableOptions = {
           "target_row_pkey",
           "params",
           "user_id",
-          "occurrence",
-          "reason",
-          "max_attempts",
-          "delay_ms",
-          "backoff",
-          "cancel_requested",
-          "checkpoint",
-          "has_checkpoint",
-          "run_at",
-          "lease_token",
-          "locked_until",
-          "max_stalled_count",
-          "stalled_count",
         ],
       },
     ],
   },
   columns: {
     id: { label: "Job ID" },
-    job_name: { label: "Job", width: 220 },
+    job_name: { label: "Job name" },
+    [jobTitleColumn]: {
+      label: "Job",
+      width: 220,
+      renderAs: {
+        type: "Mapped",
+        params: {
+          column: "job_name" satisfies keyof JobRecord,
+          values: displays,
+          defaultIcon: DEFAULT_JOB_ICON,
+        },
+      },
+    },
     status: {
       label: "Status",
       width: 120,
@@ -148,6 +221,11 @@ const jobsTableOptions: TableOptions = {
       label: "Error",
       width: 320,
       renderAs: { type: "JSON Summary", params: { path: ["message"] } },
+      style: {
+        type: "Fixed",
+        textColor: CHIP_COLOR_NAMES.red.textColor,
+        chipColor: CHIP_COLOR_NAMES.red.color,
+      },
     },
     output: {
       label: "Output",
@@ -176,8 +254,8 @@ const jobsTableOptions: TableOptions = {
     stalled_count: { label: "Stalled attempts" },
   } satisfies Partial<
     Record<
-      keyof JobRecord | "duration",
+      keyof JobRecord | "duration" | typeof jobTitleColumn,
       NonNullable<NonNullable<TableOptions["columns"]>[string]>
     >
   >,
-};
+});

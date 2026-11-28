@@ -1,6 +1,9 @@
 import { auditOperationStyles } from "@common/auditOperationStyles";
 import { actionColumnValueSchema } from "@common/createActionColumn";
-import { auditActorJoinName } from "@common/managedTableSchema";
+import {
+  auditActorJoinName,
+  auditTrailColumns,
+} from "@common/managedTableSchema";
 import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import { isDeepStrictEqual } from "node:util";
 import type {
@@ -10,12 +13,19 @@ import type {
   TableOptions,
 } from "@common/managedTableSchema";
 import type { SUser } from "@src/authConfig/sessionUtils";
-import type {
-  AuthResultWithSID,
-  ResolvedAuditConfig,
-  TableConfig,
+import {
+  AUDIT_JOB_JOIN_NAME,
+  type AuthResultWithSID,
+  type ResolvedAuditConfig,
+  type TableConfig,
 } from "prostgles-server";
-import { getProperty, isObject, type DBSchemaTable } from "prostgles-types";
+import {
+  AUDIT_TABLE_COLUMN_NAMES,
+  getProperty,
+  isObject,
+  type DBSchemaTable,
+  type JobRecord,
+} from "prostgles-types";
 import type { DatabaseConfigs } from "..";
 import { dbsConnectionOptions } from "./dbsConnectionOptions";
 import type { ConnectionHotReloadProperties } from "./getHotReloadConfigs";
@@ -28,6 +38,7 @@ export const modifyClientSchema = ({
   table,
   tableConfig,
   auditConfig,
+  jobsTableName,
   pluginTableOptions,
   userData,
 }: {
@@ -36,6 +47,7 @@ export const modifyClientSchema = ({
   table: DBSchemaTable;
   tableConfig: TableConfig[string] | undefined;
   auditConfig: ResolvedAuditConfig | undefined;
+  jobsTableName?: string;
   userData: AuthResultWithSID<SUser> | undefined;
   pluginTableOptions?: Record<string, Partial<TableOptions>>;
 }): DBSchemaTable<ClientTableOptions, ColumnOptions> => {
@@ -49,12 +61,9 @@ export const modifyClientSchema = ({
         !!connection.is_state_db && userData?.user?.type === "admin",
       ),
     }),
-    ...(auditConfig && { [auditConfig.tableName]: auditTableOptions }),
-    ...(fileTable &&
-      annotationsTable && {
-        [annotationsTable]: annotationsTableOptions,
-      }),
-    ...(fileTable && { [fileTable]: fileTableOptions }),
+    ...(auditConfig && {
+      [auditConfig.tableName]: getAuditTableOptions(jobsTableName),
+    }),
   };
   const stateTableOptions: Record<string, Partial<TableOptions>> =
     connection.is_state_db ? dbsConnectionOptions.table_options : {};
@@ -246,86 +255,6 @@ const convertSnakeToReadable = (str: string) => {
   return str;
 };
 
-const fileTableOptions: TableOptions = {
-  referenceDisplay: undefined,
-  managedTableType: "files",
-  sort: undefined,
-  card: {
-    headerColumn: "original_name",
-    subHeaderColumns: ["original_last_modified", "content_length"],
-    summaryFields: ["description", "url"],
-    layoutSections: [
-      {
-        items: [
-          "id",
-          "extension",
-          "content_type",
-          "added",
-          "updated",
-          "version",
-        ],
-      },
-    ],
-  },
-  icon: "File",
-  label: "Files",
-  rowIconColumn: "url",
-  columns: {
-    original_last_modified: { label: "Last modified" },
-    content_length: {
-      label: "Size",
-      renderAs: { type: "File size" },
-    },
-    url: {
-      renderAs: {
-        type: "Media",
-        params: {
-          contentType: { mode: "From URL Extension" },
-          titleColumn: "original_name",
-        },
-      },
-    },
-    storage_key: { show: false },
-    etag: { show: false },
-    cloud_url: { show: false },
-    local_file_path: { show: false },
-    signed_url: { show: false },
-    signed_url_expires: { show: false },
-    deleted: { show: false },
-    deleted_from_storage: { show: false },
-    data: { show: false },
-    text_content: { show: false },
-    docling_metadata: {
-      show: false,
-      renderAs: {
-        type: "DoclingDocument",
-      },
-    },
-    text_extraction_job_id: { show: false },
-  },
-};
-
-const annotationsTableOptions: TableOptions = {
-  referenceDisplay: undefined,
-  managedTableType: "file-annotations",
-  sort: undefined,
-  columns: {
-    end_page: { show: false },
-    start_text: { show: false },
-    end_text: { show: false },
-    text_selections: { show: false },
-  },
-  card: {
-    headerColumn: "name",
-    subHeaderColumn: "text",
-    summaryFields: ["id", "file_id", "file_version", "page"],
-    layoutSections: [],
-  },
-  icon: "Link",
-  label: "File annotations",
-  rowIconColumn: undefined,
-};
-
 const auditOperationStyle = {
   type: "Conditional",
   conditions: Object.entries(auditOperationStyles).map(
@@ -337,18 +266,20 @@ const auditOperationStyle = {
   ),
 } as const;
 
-const auditTableOptions: TableOptions = {
+const getAuditTableOptions = (
+  jobsTableName: string | undefined,
+): TableOptions => ({
   referenceDisplay: undefined,
   managedTableType: "audit",
   icon: "History",
   label: "Audit trail",
-  defaultColumns: ["created_at", "operation", "table_name", "actor", "new_row"],
+  defaultColumns: auditTrailColumns,
   sort: [{ key: "created_at", asc: false, nulls: "last" }],
   rowIconColumn: undefined,
   card: {
     headerColumn: "operation",
     subHeaderColumn: "table_name",
-    summaryFields: ["created_at", "actor", "new_row"],
+    summaryFields: ["created_at", "actor", "execution_context", "new_row"],
     layoutSections: [
       {
         items: [
@@ -372,6 +303,27 @@ const auditTableOptions: TableOptions = {
       },
     },
     table_name: { label: "Table" },
+    [AUDIT_TABLE_COLUMN_NAMES.execution_context]: {
+      label: "Execution context",
+      width: 160,
+      defaultRenderAs: {
+        type: "Internal",
+        params: { component: "AuditExecutionName" },
+      },
+      nested:
+        jobsTableName ?
+          {
+            path: [{ table: jobsTableName, on: AUDIT_JOB_JOIN_NAME }],
+            columns: [
+              { name: "job_name" satisfies keyof JobRecord, show: true },
+            ],
+            fallbackColumn: AUDIT_TABLE_COLUMN_NAMES.execution_context,
+            display: { type: "drillable-records", useFallbackAsLabel: true },
+            joinType: "left",
+            limit: 1,
+          }
+        : undefined,
+    },
     actor: {
       label: "User",
       width: 200,
@@ -400,19 +352,12 @@ const auditTableOptions: TableOptions = {
       style: auditOperationStyle,
     },
   },
-};
+});
 
 const getColumnConfig = (
   options: NonNullable<NonNullable<TableOptions["columns"]>[string]>,
 ): Omit<ColumnConfig, "name"> => {
-  const {
-    icon,
-    renderAs,
-    defaultRenderAs: _defaultRenderAs,
-    computedConfig,
-    nested,
-    ...config
-  } = options;
+  const { renderAs, computedConfig, nested, ...config } = options;
   return {
     ...config,
     format: config.format ?? renderAs,
@@ -427,7 +372,6 @@ const getColumnConfig = (
       columns: nested.columns.map(({ name, ...column }) => ({
         name,
         ...getColumnConfig(column),
-        nested: undefined,
       })),
     },
   };

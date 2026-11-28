@@ -1,7 +1,10 @@
-import { auditTrailFilterColumns } from "@common/managedTableSchema";
+import {
+  auditTrailColumns,
+  auditTrailFilterColumns,
+} from "@common/managedTableSchema";
 import Btn from "@components/Btn";
 import { mdiHistory } from "@mdi/js";
-import type { AnyObject } from "prostgles-types";
+import type { AnyObject, AuditTableInsertRow } from "prostgles-types";
 import React, { useState } from "react";
 import type { Prgl } from "../../App";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
@@ -78,7 +81,10 @@ export const AuditTrailButton = ({
             />
           }
           subTitle={`History · ${table.label}`}
-          selectedColumns={["created_at", "operation", "actor", "new_row"]}
+          selectedColumns={auditTrailColumns.filter(
+            (name) =>
+              name !== ("table_name" satisfies keyof AuditTableInsertRow),
+          )}
           fixedFilter={{
             $and: [
               {

@@ -5,13 +5,20 @@ import {
 } from "@common/actionColumn";
 import { actionColumnValueSchema } from "@common/createActionColumn";
 import type { TableColumn } from "@common/DashboardTypes";
-import { functionOptionsSchema } from "@common/functionOptions";
+import {
+  functionOptionsSchema,
+  type FunctionOptions,
+} from "@common/functionOptions";
 import { resolveActionFunction } from "@common/resolveActionFunction";
 import type { UserColumnFormat } from "@common/columnDisplayFormat.schema";
 import type { TableOptions } from "@common/managedTableSchema";
 import { isDeepStrictEqual } from "node:util";
+import type { ServerFunctionDefinition } from "prostgles-server";
 import type { CreateContextParams } from "prostgles-server/dist/initProstgles";
-import { getJSONBObjectSchemaValidationError } from "prostgles-types";
+import {
+  getCommonFunctionInputFields,
+  getJSONBObjectSchemaValidationError,
+} from "prostgles-types";
 import type { SchemaConfig } from "../schemaConfig";
 import type { HotReloadConfigOptions } from "./getHotReloadConfigs";
 
@@ -105,21 +112,24 @@ export const validateSchemaConfigActions = async ({
       }
     }
   };
-  for (const [methodName, options] of Object.entries(
-    config.connection?.function_options ?? {},
-  )) {
-    const location = `function_options.${methodName}`;
+  const validateFunctionOptions = async (
+    methodName: string,
+    method: ServerFunctionDefinition | undefined,
+    options: FunctionOptions | undefined,
+    location: string,
+  ) => {
     const { error } = getJSONBObjectSchemaValidationError(
       functionOptionsSchema,
       options,
       location,
     );
     if (error) throw new Error(`${location}: ${error}`);
-    const method = methods[methodName];
     if (!method) throw new Error(`${location}: function is not available`);
     if (options?.action?.job && !method.jobControl)
       throw new Error(`${location}: job labels require a job control function`);
-    for (const [argName, input] of Object.entries(method.input ?? {})) {
+    for (const [argName, input] of Object.entries(
+      getCommonFunctionInputFields(method.input ?? {}),
+    )) {
       if (
         typeof input === "string" ||
         (input.type !== "RowLookup" && input.type !== "ValueLookup")
@@ -132,6 +142,27 @@ export const validateSchemaConfigActions = async ({
         location,
       );
     }
+  };
+  for (const [groupName, group] of Object.entries(config.functions ?? {})) {
+    for (const [methodName, method] of Object.entries(group.functions)) {
+      if (method.display === undefined) continue;
+      await validateFunctionOptions(
+        methodName,
+        method,
+        method.display,
+        `functions.${groupName}.functions.${methodName}.display`,
+      );
+    }
+  }
+  for (const [methodName, options] of Object.entries(
+    config.connection?.function_options ?? {},
+  )) {
+    await validateFunctionOptions(
+      methodName,
+      methods[methodName],
+      options,
+      `function_options.${methodName}`,
+    );
   }
   const validateColumns = async (
     columns: TableColumn[],
@@ -169,10 +200,16 @@ export const validateSchemaConfigActions = async ({
     location: string,
   ) => {
     for (const [name, column] of Object.entries(columns)) {
-      await validateFormat(column?.format ?? column?.renderAs, tableName, `${location}.${name}`);
+      await validateFormat(
+        column?.format ?? column?.renderAs,
+        tableName,
+        `${location}.${name}`,
+      );
       if (column?.nested) {
         await validateColumnOptions(
-          Object.fromEntries(column.nested.columns.map((column) => [column.name, column])),
+          Object.fromEntries(
+            column.nested.columns.map((column) => [column.name, column]),
+          ),
           column.nested.path.at(-1)!.table,
           `${location}.${name}.nested.columns`,
         );
@@ -189,7 +226,11 @@ export const validateSchemaConfigActions = async ({
         `table_options.${tableName}.referenceDisplay.columns.${column.name}`,
       );
     }
-    await validateColumnOptions(options?.columns ?? {}, tableName, `table_options.${tableName}.columns`);
+    await validateColumnOptions(
+      options?.columns ?? {},
+      tableName,
+      `table_options.${tableName}.columns`,
+    );
   }
   for (const [tableName, tableConfig] of Object.entries(
     config.tableConfig ?? {},

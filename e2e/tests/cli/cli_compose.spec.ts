@@ -5,7 +5,9 @@ import {
 } from "../../../server/dist/server/src/testing";
 import { spawn, spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -14,14 +16,25 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:net";
-import { createServer as createHttpServer } from "node:http";
+import {
+  createServer as createHttpServer,
+  type IncomingHttpHeaders,
+} from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { parse } from "../../../server/node_modules/dotenv";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { Client } from "pg";
 import ts from "../../../server/node_modules/typescript";
-import type { SchemaConfigLlmCredential } from "../../../server/dist/server/src/schemaConfig";
+import type {
+  SchemaConfig,
+  SchemaConfigLlmCredential,
+} from "../../../server/dist/server/src/schemaConfig";
+import {
+  AGENTIC_MODEL_RANKING,
+  DEFAULT_AGENT_MODEL,
+} from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
+import { parseOpenAIResponse } from "../../../server/dist/server/src/serverFunctions/askLLM/openAIResponses";
 
 type RunOptions = {
   capture?: boolean;
@@ -190,10 +203,10 @@ void defineAgenticWorkflow(
   }
 });
 
-test("formatted CLI apps have no spurious upgrade conflicts", async () => {
+test("CLI leaves app licensing to the owner across create, compose init and upgrade", async () => {
   const serverRoot = resolve(__dirname, "../../../server");
   const cliRoot = join(serverRoot, "dist/server/src/cli");
-  const { saveCliTemplateFiles, generatedFolderName } =
+  const { saveCliTemplateFiles, saveCliComposeFiles, generatedFolderName } =
     await import("../../../server/dist/server/src/cli/cliTemplateFiles");
   const { applyCliUpgradeFiles } =
     await import("../../../server/dist/server/src/cli/upgradeCli");
@@ -208,6 +221,43 @@ test("formatted CLI apps have no spurious upgrade conflicts", async () => {
   );
   expect(created.stderr).toBe("");
   expect(created.status).toBe(0);
+  const packagePath = join(appRoot, cliFileNames.packageJson);
+  const appPackage: Record<string, unknown> = JSON.parse(
+    readFileSync(packagePath, "utf8"),
+  );
+  expect(appPackage).not.toHaveProperty("license");
+  const licenseFiles = (directory: string) =>
+    readdirSync(directory).filter((name) => name.startsWith("LICENSE"));
+  expect(licenseFiles(appRoot)).toEqual([]);
+  const composeRoot = test.info().outputPath("compose");
+  mkdirSync(composeRoot);
+  writeFileSync(join(composeRoot, "LICENSE"), "Customer license");
+  await saveCliComposeFiles({ configId: "app", targetPath: composeRoot });
+  expect(licenseFiles(composeRoot)).toEqual(["LICENSE"]);
+  expect(readFileSync(join(composeRoot, "LICENSE"), "utf8")).toBe(
+    "Customer license",
+  );
+  const appLicense = "SEE LICENSE IN LICENSE";
+  writeFileSync(join(appRoot, "LICENSE"), "Customer license");
+  writeFileSync(
+    packagePath,
+    JSON.stringify({ ...appPackage, license: appLicense }, null, 2) + "\n",
+  );
+  const upgraded = spawnSync(
+    process.execPath,
+    [join(cliRoot, "cli.js"), "upgrade", "--config", appRoot],
+    { encoding: "utf8" },
+  );
+  expect(upgraded.stderr).toBe("");
+  expect(upgraded.status).toBe(0);
+  expect(upgraded.stdout.trim()).toBe("Upgrade file processing complete.");
+  expect(JSON.parse(readFileSync(packagePath, "utf8"))).toHaveProperty(
+    "license",
+    appLicense,
+  );
+  expect(readFileSync(join(appRoot, "LICENSE"), "utf8")).toBe(
+    "Customer license",
+  );
   expect(
     readFileSync(join(appRoot, "tests/deployment.test.ts"), "utf8"),
   ).toContain('from "@prostgles/app/testing"');
@@ -252,6 +302,7 @@ test("formatted CLI apps have no spurious upgrade conflicts", async () => {
       targetPath: incomingPath,
       environmentDefaults,
       formatConfigPath: appRoot,
+      appLicense,
     });
     const prompted: string[] = [];
     await applyCliUpgradeFiles(incomingPath, appRoot, (file) => {
@@ -265,7 +316,7 @@ test("formatted CLI apps have no spurious upgrade conflicts", async () => {
   }
 });
 
-test("CLI semantic modules validate colocated table configs, options and hooks, jobs, workflows, imports, exports and types", async () => {
+test("CLI semantic modules validate table configs, options and hooks, jobs, workflows, workspaces and migrations", async () => {
   const serverRoot = resolve(__dirname, "../../../server");
   const appRoot = test.info().outputPath("app");
   const { saveCliTemplateFiles } =
@@ -285,6 +336,8 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
     "import `defineAgenticWorkflow` from `#prostgles/workflow`",
   );
   expect(agentInstructions).toContain("`generated/workflows.d.ts`");
+  expect(readdirSync(join(appRoot, "src/migrations"))).toEqual([".gitkeep"]);
+  expect(agentInstructions).toContain("`satisfies OnMigrate`");
   for (const [name, target] of [
     ["@prostgles/app", serverRoot],
     [".bin", join(serverRoot, "node_modules/.bin")],
@@ -318,12 +371,20 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
     mkdirSync(resolve(modulePath, ".."), { recursive: true });
     writeFileSync(modulePath, source);
   };
+  writeModule(
+    "migrations/0001_initial.migration.ts",
+    `import type { OnMigrate } from "@prostgles/app";
+    export default (async ({ db, oldVersion, getConstraints }) => {
+      await db.none("SELECT $1::integer", [oldVersion]);
+      await getConstraints("users");
+    }) satisfies OnMigrate;`,
+  );
   writeFileSync(
     join(appRoot, "generated/DBGeneratedSchema.ts"),
     `
     export type DBGeneratedSchema = {
       users: { columns: { id: string; type: string } };
-      tasks: { columns: { id: number } };
+      tasks: { columns: { id: number; job_id: string | null } };
     };
     export type ClientDBSchema = DBGeneratedSchema;
     export type ClientSchemas = [{ userType: "admin"; schema: ClientDBSchema }];
@@ -334,7 +395,7 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
     `
     import type { TableConfig } from "@prostgles/app";
     export const tasksTableConfig = {
-      columns: { id: "integer PRIMARY KEY" },
+      columns: { id: "integer PRIMARY KEY", job_id: "uuid" },
     } satisfies TableConfig[string];
   `,
   );
@@ -415,7 +476,8 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
     `
     import { defineJob } from "./defineJob";
     export const processTaskJob = defineJob({
-      trigger: { type: "row", table: "tasks", on: ["insert"] },
+      display: { title: "Process task" },
+      trigger: { type: "row", table: "tasks", on: ["insert"], jobIdColumn: "job_id" },
       params: { message: { jsonbSchema: { type: "string" }, default: "Ready" } },
       run: async ({ row, params, context }) => {
         await context.serviceManager.getServiceWithRetries("myService");
@@ -451,6 +513,26 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
   );
   writeModule("workflows/processTask.workflow.ts", workflowSource);
   writeModule("workflows/reports/monthly.workflow.ts", workflowSource);
+  writeModule(
+    "workspaces/task-overview.workspace.ts",
+    `
+    import type { WorkspaceInsertModel } from "@prostgles/app";
+    export const taskOverviewWorkspace = {
+      name: "Task overview",
+      layout: {
+        id: "root", type: "row", size: 1,
+        items: [{ id: "tasks", type: "item", tableName: "tasks", viewType: "table", size: 1 }],
+      },
+      windows: [{ id: "tasks", type: "table", table_name: "tasks" }],
+    } satisfies WorkspaceInsertModel;
+  `,
+  );
+  const workspacesPath = "workspaces/workspaces.ts";
+  writeModule(
+    workspacesPath,
+    `import { taskOverviewWorkspace } from "./task-overview.workspace";
+    ${readFileSync(join(appRoot, "src", workspacesPath), "utf8").replace("= [];", "= [taskOverviewWorkspace];")}`,
+  );
   await test.step("workflow editor config resolves the shared SDK in nested folders", () => {
     const workflowTsconfigPath = join(appRoot, "src/workflows/tsconfig.json");
     const workflowTsconfig = ts.getParsedCommandLineOfConfigFile(
@@ -500,11 +582,28 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
   writeModule(
     "functions/task.functions.ts",
     `
-    import { createFunctionsDefinerWithContext, defineFunction, type ProstglesContext } from "@prostgles/app";
+    import { createFunctionsDefinerWithContext, createJobControlFunctionDefiner, defineFunction, type ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
     import type { services } from "../serviceManager";
+    import { processTaskJob } from "../jobs/processTask.job";
     const defineFunctions = createFunctionsDefinerWithContext<DBGeneratedSchema, ProstglesContext<typeof services>>();
-    export const taskFunctions = defineFunctions({ load: defineFunction({ run: () => "ok" }) });
+    const defineJobControl = createJobControlFunctionDefiner<DBGeneratedSchema, ProstglesContext<typeof services>>()({ processTask: processTaskJob });
+    export const taskFunctions = defineFunctions({
+      load: defineFunction({
+        input: { id: "number" },
+        display: { title: "Load task", showInTableHeader: ["tasks"] },
+        run: ({ id }, { dbo }) => dbo.tasks.findOne({ id }),
+      }),
+      process: defineJobControl({
+        jobName: "processTask", operation: "startOrRetry",
+        display: { title: "Start task", action: { defaultValue: { icon: "Play" } } },
+        run: ({ row }) => { row.id.toFixed(); },
+      }),
+    });
+    /* @ts-expect-error Function titles must be strings. */
+    defineFunction({ display: { title: 42 }, run: () => "ok" });
+    /* @ts-expect-error Job controls use the same display options. */
+    defineJobControl({ jobName: "processTask", operation: "cancel", display: { title: 42 } });
   `,
   );
   writeModule(
@@ -515,7 +614,10 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
     import type { services } from "../serviceManager";
     import { taskFunctions } from "./task.functions";
     const defineGroup = createFunctionGroupDefinerWithContext<DBGeneratedSchema, ProstglesContext<typeof services>>();
-    export const taskFunctionGroup = defineGroup({ userFilter: {}, functions: taskFunctions });
+    export const taskFunctionGroup = defineGroup({
+      userFilter: {},
+      functions: taskFunctions,
+    });
   `,
   );
   writeModule(
@@ -554,6 +656,10 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
   });
   expect(build.status, build.stdout + build.stderr).toBe(0);
   expect(readdirSync(join(appRoot, "build/src"))).not.toContain("workflows");
+  const { default: builtConfig } = createRequire(join(appRoot, "package.json"))(
+    "./build/src/index.js",
+  ) as { default: SchemaConfig };
+  expect(builtConfig.workspaces).toMatchObject([{ name: "Task overview" }]);
 
   await test.step("annotated configs preserve service types in hooks and jobs", () => {
     const originalConfig = readFileSync(join(appRoot, "src/index.ts"), "utf8");
@@ -570,7 +676,15 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
         id: "module-conventions",
         services: serviceManagerConfig,
         jobs: { definitions: jobs },
+        tableConfigMigrations: { baseline: 0 },
       };
+      const legacyMigrationOptions: SchemaConfig["tableConfigMigrations"][] = [
+        /* @ts-expect-error CLI apps reject legacy version settings. */
+        { version: 1 },
+        /* @ts-expect-error CLI apps reject legacy migration callbacks. */
+        { onMigrate: () => {} },
+      ];
+      void legacyMigrationOptions;
       export default config;
     `,
     );
@@ -610,6 +724,18 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
   });
 
   const invalidModules = [
+    ["migrations/initial.migration.ts", "export default () => {};"],
+    ["migrations/0_zero.migration.ts", "export default () => {};"],
+    ["migrations/2_.migration.ts", "export default () => {};"],
+    ["migrations/2_wrong.ts", "export default () => {};"],
+    ["migrations/nested/2_nested.migration.ts", "export default () => {};"],
+    ["migrations/01_duplicate.migration.ts", "export default () => {};"],
+    ["migrations/2_named.migration.ts", "export const migration = () => {};"],
+    ["migrations/3_invalid.migration.ts", "export default 42;"],
+    [
+      "migrations/4_invalid_args.migration.ts",
+      "export default (input: string) => { void input; };",
+    ],
     ["workflows/missingSuffix.ts", workflowSource],
     [
       "workflows/missingDefinition.workflow.ts",
@@ -617,6 +743,14 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
       void defineAgenticWorkflow;`,
     ],
     ["workflows/nested/src/index.ts", workflowSource],
+    [
+      "workspaces/wrong-export.workspace.ts",
+      "export const otherWorkspace = {};",
+    ],
+    [
+      "workspaces/invalid.workspace.ts",
+      "export const invalidWorkspace = { name: 42 };",
+    ],
     [
       "tables/legacy/legacy.tableOption.ts",
       "export const legacyTableOptions = {};",
@@ -786,6 +920,17 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
     "Workflow files must call defineAgenticWorkflow",
   );
   expect(lint.stdout).toContain("spreads and computed keys are not supported");
+  expect(lint.stdout).toContain(
+    'Expected named export "wrongExportWorkspace" matching workspace',
+  );
+  const invalidWorkspaceMessage =
+    'Expected named export "invalidWorkspace" matching workspace';
+  expect(lint.stdout).toContain(invalidWorkspaceMessage);
+  expect(lint.stdout).toContain("Duplicate migration version: 1");
+  expect(lint.stdout).toContain("Expected default export");
+  expect(lint.stdout).toContain(
+    "<positive integer>_<description>.migration.ts",
+  );
 
   const startup = spawnSync(
     process.execPath,
@@ -802,6 +947,128 @@ test("CLI semantic modules validate colocated table configs, options and hooks, 
   expect(startup.stderr).toContain('Expected named export "wrongTableConfig"');
   expect(startup.stderr).toContain("broken.tableHooks.ts");
   expect(startup.stderr).toContain("broken.job.ts");
+  expect(startup.stderr).toContain(invalidWorkspaceMessage);
+  expect(startup.stderr).toContain("Duplicate migration version: 1");
+});
+
+test("CLI numbered migrations baseline fresh databases, apply upgrades once in numeric order and reject legacy configs and deleted history", async () => {
+  const config = {
+    id: "numbered-migrations",
+    tableConfig: {
+      records: {
+        columns: { id: "integer PRIMARY KEY", name: "text NOT NULL" },
+      },
+    },
+  };
+  const configPath = createConfigTestProject(
+    config,
+    test.info().outputPath("config"),
+  );
+  const migrationsPath = join(configPath, "src/migrations");
+  mkdirSync(migrationsPath, { recursive: true });
+  writeFileSync(
+    join(configPath, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: { allowJs: true, outDir: "build", types: [] },
+      include: ["index.js", "src/migrations/*.js"],
+    }),
+  );
+  writeFileSync(
+    join(migrationsPath, "0001_initial.migration.js"),
+    'module.exports = () => { throw new Error("Fresh databases must baseline migrations"); };',
+  );
+  const deployment = await createTestDeployment({
+    configPath,
+    configId: config.id,
+    logPath: test.info().outputPath("deployment.log"),
+  });
+  try {
+    const initial = await deployment.connectProjectAs("admin");
+    await initial.db.records!.insert!({ id: 1, name: "original" });
+    expect(
+      await initial.db.schema_version!.find!(
+        {},
+        {
+          select: ["id", "name", "baselined"],
+        },
+      ),
+    ).toEqual([
+      { id: "1", name: "0001_initial.migration.js", baselined: true },
+    ]);
+
+    writeFileSync(
+      join(migrationsPath, "10_last.migration.js"),
+      `module.exports = async ({ db }) => {
+        await db.none("UPDATE records SET label = label || '-ten'");
+      };`,
+    );
+    writeFileSync(
+      join(migrationsPath, "2_first.migration.js"),
+      `module.exports = async ({ db }) => {
+        await db.none("ALTER TABLE records ADD COLUMN label text");
+        await db.none("UPDATE records SET label = name || '-two'");
+      };`,
+    );
+    writeFileSync(
+      join(configPath, "index.js"),
+      `module.exports = ${JSON.stringify({
+        ...config,
+        tableConfig: {
+          records: {
+            columns: {
+              ...config.tableConfig.records.columns,
+              label: "text NOT NULL",
+            },
+          },
+        },
+      })};`,
+    );
+    for (const _sync of [1, 2]) {
+      const { project } = await deployment.syncSchema();
+      expect(await project.db.records!.findOne!({ id: 1 })).toEqual({
+        id: 1,
+        name: "original",
+        label: "original-two-ten",
+      });
+      expect(
+        await project.db.schema_version!.find!(
+          {},
+          {
+            select: ["id", "name", "baselined"],
+            orderBy: { id: 1 },
+          },
+        ),
+      ).toEqual([
+        { id: "1", name: "0001_initial.migration.js", baselined: true },
+        { id: "2", name: "2_first.migration.js", baselined: false },
+        { id: "10", name: "10_last.migration.js", baselined: false },
+      ]);
+    }
+    const configSource = readFileSync(join(configPath, "index.js"), "utf8");
+    for (const legacyOptions of [
+      "{ version: 0, onMigrate: () => {} }",
+      "{ migrations: [], onMigrate: () => {} }",
+    ]) {
+      writeFileSync(
+        join(configPath, "index.js"),
+        `${configSource}\nmodule.exports.tableConfigMigrations = ${legacyOptions};`,
+      );
+      await expect(deployment.syncSchema()).rejects.toMatchObject({
+        message: expect.stringContaining(
+          "CLI apps only support numbered migrations",
+        ),
+      });
+    }
+    writeFileSync(join(configPath, "index.js"), configSource);
+    rmSync(join(migrationsPath, "2_first.migration.js"));
+    await expect(deployment.syncSchema()).rejects.toMatchObject({
+      error: expect.stringContaining(
+        "2_first.migration.js is missing or modified",
+      ),
+    });
+  } finally {
+    await deployment.dispose();
+  }
 });
 
 test("temporary databases remove Docker volumes after disposal and failed setup", async () => {
@@ -978,31 +1245,33 @@ test("configured test databases are recreated and retained after success and fai
   }
 });
 
-test("llmCredential inserts nested providers and preserves them across config syncs", async () => {
+test("llmCredential preserves providers across config syncs and chat creation refetches missing models", async () => {
   const requests: {
     url: string | undefined;
     authorization: string | undefined;
   }[] = [];
+  let modelsStatus = 200;
+  let modelsResponse: unknown = {
+    object: "list",
+    data: [
+      { id: "custom-model" },
+      { id: "custom-model-with-context", max_model_len: 32768 },
+    ],
+  };
   const providerServer = createHttpServer((request, response) => {
     request.resume();
     requests.push({
       url: request.url,
       authorization: request.headers.authorization,
     });
-    response.writeHead(200, { "Content-Type": "application/json" });
+    const isModelsRequest =
+      request.method === "GET" && request.url === "/v1/models";
+    response.writeHead(isModelsRequest ? modelsStatus : 404, {
+      "Content-Type": "application/json",
+    });
     response.end(
       JSON.stringify(
-        request.url === "/v1/models" ?
-          {
-            object: "list",
-            data: [
-              { id: "custom-model" },
-              { id: "custom-model-with-context", max_model_len: 32768 },
-            ],
-          }
-        : {
-            choices: [{ message: { role: "assistant", content: "Hello" } }],
-          },
+        isModelsRequest ? modelsResponse : { error: "No chat probe supported" },
       ),
     );
   });
@@ -1037,9 +1306,10 @@ test("llmCredential inserts nested providers and preserves them across config sy
     expect(await state.db.llm_providers!.findOne(providerFilter)).toMatchObject(
       credential.provider_id,
     );
-    expect(
-      await state.db.llm_credentials!.findOne({ name: credential.name }),
-    ).toMatchObject({
+    const original = await state.db.llm_credentials!.findOne({
+      name: credential.name,
+    });
+    expect(original).toMatchObject({
       name: credential.name,
       provider_id: credential.provider_id.id,
     });
@@ -1054,9 +1324,9 @@ test("llmCredential inserts nested providers and preserves them across config sy
     ]);
     expect(requests).toEqual([
       { url: "/v1/models", authorization: "Bearer custom-test-key" },
-      { url: "/v1/chat/completions", authorization: "Bearer custom-test-key" },
     ]);
     await deployment.syncSchema();
+    expect(requests).toHaveLength(1);
     expect(await state.db.llm_providers!.count(providerFilter)).toBe(1);
     expect(await state.db.llm_credentials!.count({})).toBe(1);
     const updatedCredential = {
@@ -1084,7 +1354,11 @@ test("llmCredential inserts nested providers and preserves them across config sy
         name: "configured-model",
       }),
     ).toMatchObject({ context_length: 128000 });
-    expect(requests.at(-1)?.authorization).toBe("Bearer replacement-key");
+    expect(requests.at(-1)).toEqual({
+      url: "/v1/models",
+      authorization: "Bearer replacement-key",
+    });
+    expect(requests).toHaveLength(2);
     writeFileSync(
       join(configPath, "index.js"),
       `module.exports = ${JSON.stringify({
@@ -1099,8 +1373,533 @@ test("llmCredential inserts nested providers and preserves them across config sy
     expect(
       await state.db.llm_credentials!.findOne({ name: credential.name }),
     ).toMatchObject({
+      id: original?.id,
       provider_id: credential.provider_id.id,
     });
+
+    if (!original) throw new Error("Configured credential is missing");
+    await state.sql!(
+      "UPDATE llm_credentials SET name = NULL WHERE id = ${id}",
+      {
+        id: original.id,
+      },
+    );
+    await state.db.llm_credentials!.insert({
+      name: "manual",
+      provider_id: credential.provider_id.id,
+      api_key: credential.api_key,
+      user_id: original.user_id,
+    });
+    const unnamedCredential = { ...credential, name: undefined };
+    writeFileSync(
+      join(configPath, "index.js"),
+      `module.exports = ${JSON.stringify({ ...config, llmCredential: unnamedCredential })};`,
+    );
+    await deployment.syncSchema();
+    const requestCount = requests.length;
+    await deployment.syncSchema();
+    expect(requests).toHaveLength(requestCount);
+    expect(
+      await state.db.llm_credentials!.findOne({
+        name: credential.provider_id.id,
+      }),
+    ).toMatchObject({ id: original.id });
+    expect(await state.db.llm_credentials!.count({})).toBe(2);
+
+    /* Cached models must not bypass credential checks or trigger chat requests. */
+    modelsStatus = 401;
+    await expect(
+      state.db.llm_credentials!.update(
+        { id: original.id },
+        { api_key: "invalid-key" },
+      ),
+    ).rejects.toBeDefined();
+    expect(requests.at(-1)).toEqual({
+      url: "/v1/models",
+      authorization: "Bearer invalid-key",
+    });
+    modelsStatus = 200;
+    for (const malformedResponse of [{}, { data: [{}] }]) {
+      modelsResponse = malformedResponse;
+      await expect(
+        state.db.llm_credentials!.update(
+          { id: original.id },
+          { api_key: "malformed-response-key" },
+        ),
+      ).rejects.toBeDefined();
+    }
+    expect(
+      await state.sql!(
+        "SELECT api_key FROM llm_credentials WHERE id = ${id}",
+        { id: original.id },
+        { returnType: "rows" },
+      ),
+    ).toEqual([{ api_key: credential.api_key }]);
+    expect(requests.every(({ url }) => url === "/v1/models")).toBe(true);
+
+    /* Opening Ask LLM must recover after the cached model catalogue is cleared. */
+    modelsResponse = { data: [{ id: "refetched-model" }] };
+    await state.sql!("TRUNCATE llm_models CASCADE");
+    const connection = await state.db.connections!.findOne({ name: config.id });
+    if (!connection) throw new Error("Configured connection is missing");
+    const requestsBeforeChat = requests.length;
+    const chat = await state.db.llm_chats!.insert(
+      { user_id: original.user_id, connection_id: connection.id },
+      { returning: "*" },
+    );
+    if (!chat.model) throw new Error("Chat model was not populated");
+    expect(
+      await state.db.llm_models!.findOne({ id: chat.model }),
+    ).toMatchObject({
+      name: "refetched-model",
+      provider_id: credential.provider_id.id,
+    });
+    expect(requests.slice(requestsBeforeChat)).toEqual([
+      { url: "/v1/models", authorization: "Bearer custom-test-key" },
+    ]);
+    await state.db.llm_chats!.insert({
+      user_id: original.user_id,
+      connection_id: connection.id,
+    });
+    expect(requests).toHaveLength(requestsBeforeChat + 1);
+
+    /* Manual fetching discovers newly available models and preserves saved metadata. */
+    const savedMetadata = {
+      context_length: 64000,
+      mcp_tool_support: true,
+      pricing_info: { input: 1, output: 2 },
+    };
+    await state.db.llm_models!.update({ id: chat.model }, savedMetadata);
+    modelsResponse = {
+      data: [{ id: "refetched-model" }, { id: "available-later" }],
+    };
+    const requestsBeforeFetch = requests.length;
+    await state.methods!.fetchModels!();
+    expect(requests.slice(requestsBeforeFetch)).toEqual([
+      { url: "/v1/models", authorization: "Bearer custom-test-key" },
+      { url: "/v1/models", authorization: "Bearer custom-test-key" },
+    ]);
+    expect(
+      await state.db.llm_models!.findOne({ id: chat.model }),
+    ).toMatchObject(savedMetadata);
+    expect(
+      await state.db.llm_models!.count({
+        provider_id: credential.provider_id.id,
+      }),
+    ).toBe(2);
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: credential.provider_id.id,
+        name: "available-later",
+      }),
+    ).toBeTruthy();
+  } finally {
+    await deployment?.dispose();
+    await new Promise<void>((resolve, reject) =>
+      providerServer.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("LLM credential checks fetch models with provider-specific URLs, headers and rankings", async () => {
+  const nativeModelName = `gpt-6-${DEFAULT_AGENT_MODEL}`;
+  const catalogModel = {
+    tool_call: true,
+    limit: { context: 1000000, output: 128000 },
+    cost: {
+      input: 1,
+      output: 5,
+      cache_read: 0.1,
+      cache_write: 1.25,
+      tiers: [
+        {
+          tier: { type: "context", size: 272000 },
+          input: 2,
+          output: 7.5,
+          cache_read: 0.2,
+          cache_write: 2.5,
+        },
+      ],
+    },
+  };
+  const catalogNames = [nativeModelName, "gpt-6.2-sol", "catalog-only"];
+  const catalogHeaders: IncomingHttpHeaders[] = [];
+  let catalogStatus = 200;
+  const openAIModelMetadata = {
+    created: 1700000000,
+  };
+  const modelCreated = new Date(
+    openAIModelMetadata.created * 1_000,
+  ).toISOString();
+  const newlyDeprecatedModel = {
+    id: "test-model",
+    shutdown_date: "2099-01-01",
+    created: openAIModelMetadata.created + 1,
+  };
+  const requests: {
+    url: string | undefined;
+    method: string | undefined;
+    headers: IncomingHttpHeaders;
+  }[] = [];
+  const openRouterModel = {
+    id: `~openai/gpt-${DEFAULT_AGENT_MODEL}-latest`,
+    canonical_slug: "openai/unavailable-native-model",
+    created: 1700000000,
+    context_length: 128000,
+    architecture: {
+      input_modalities: ["text"],
+      output_modalities: ["text"],
+      tokenizer: "GPT",
+      instruct_type: null,
+    },
+    supported_parameters: ["tools"],
+    pricing: { prompt: "0.000001", completion: "0.000002" },
+    top_provider: { max_completion_tokens: 16000 },
+  };
+  const providerServer = createHttpServer((request, response) => {
+    request.resume();
+    if (request.url === "/catalog") {
+      catalogHeaders.push(request.headers);
+      response.writeHead(catalogStatus, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify({
+          openai: {
+            models: Object.fromEntries(
+              catalogNames.map((id) => [id, { ...catalogModel, id }]),
+            ),
+          },
+        }),
+      );
+      return;
+    }
+    requests.push({
+      url: request.url,
+      method: request.method,
+      headers: request.headers,
+    });
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(
+      JSON.stringify(
+        request.url === "/api/v1/models/user" ?
+          {
+            data: [
+              openRouterModel,
+              { ...openRouterModel, id: `openai/gpt-6-${DEFAULT_AGENT_MODEL}` },
+              { ...openRouterModel, id: "qwen/qwen3.5-397b-a17b" },
+            ],
+          }
+        : request.url?.startsWith("/v1beta/models") ?
+          { models: [{ name: "models/test-model", inputTokenLimit: 32768 }] }
+        : request.headers.authorization === "Bearer overridden-key" ?
+          { data: [newlyDeprecatedModel] }
+        : {
+            data: [
+              { id: "test-model", ...openAIModelMetadata, shutdown_date: null },
+              { id: `gpt-6-${DEFAULT_AGENT_MODEL}`, ...openAIModelMetadata },
+              { id: "gpt-6.2-sol" },
+              { id: "upcoming-shutdown", shutdown_date: "2099-01-01" },
+              { id: "already-shut-down", shutdown_date: "2000-01-01" },
+            ],
+          },
+      ),
+    );
+  });
+  await new Promise<void>((resolve) =>
+    providerServer.listen(0, "127.0.0.1", resolve),
+  );
+  const address = providerServer.address();
+  if (!address || typeof address === "string")
+    throw new Error("Missing provider port");
+  const providerUrl = `http://127.0.0.1:${address.port}`;
+  const config = { id: "llm-model-checks" };
+  const configPath = createConfigTestProject(
+    config,
+    test.info().outputPath("config"),
+  );
+  appendFileSync(
+    join(configPath, "index.js"),
+    `
+    const nativeFetch = globalThis.fetch;
+    const routes = new Map([
+      ["https://api.openai.com/v1/models", "${providerUrl}/v1/models"],
+      ["https://models.dev/api.json", "${providerUrl}/catalog"],
+    ]);
+    globalThis.fetch = (url, options) => nativeFetch(routes.get(String(url)) ?? url, options);
+  `,
+  );
+  let deployment: TestDeployment | undefined;
+  try {
+    deployment = await createTestDeployment({
+      configId: config.id,
+      configPath,
+      logPath: test.info().outputPath("deployment.log"),
+    });
+    const state = await deployment.connectStateAs("admin");
+    const nativeModelFilter = {
+      provider_id: "OpenAI",
+      name: nativeModelName,
+    };
+    expect(await state.db.llm_models!.count({ provider_id: "OpenAI" })).toBe(0);
+    const savedMetadata = {
+      context_length: 64000,
+      mcp_tool_support: true,
+      pricing_info: { input: 1, output: 2 },
+    };
+    await state.db.llm_models!.insert({
+      ...nativeModelFilter,
+      ...savedMetadata,
+      chat_suitability_rank: null,
+      agent_suitability_rank: null,
+    });
+    const catalogModelFilter = { provider_id: "OpenAI", name: "gpt-6.2-sol" };
+    await state.db.llm_models!.insert(catalogModelFilter);
+    for (const provider of [
+      {
+        id: "OpenAI",
+        apiPath: "/v1/chat/completions",
+        modelsPath: "/v1/models",
+        headers: { authorization: "Bearer test-key" },
+      },
+      {
+        id: "Anthropic",
+        apiPath: "/v1/messages",
+        modelsPath: "/v1/models",
+        headers: { "x-api-key": "test-key", "anthropic-version": "2023-06-01" },
+      },
+      {
+        id: "Google",
+        apiPath: "/v1beta/models/$MODEL:generateContent?key=$KEY",
+        modelsPath: "/v1beta/models?key=test-key",
+        headers: {},
+      },
+      {
+        id: "OpenRouter",
+        apiPath: "/api/v1/chat/completions",
+        modelsPath: "/api/v1/models/user",
+        headers: { authorization: "Bearer test-key" },
+      },
+      {
+        id: "Prostgles",
+        apiPath: "/api/v1",
+        modelsPath: "/api/v1/models",
+        headers: { authorization: "Bearer test-key" },
+      },
+      {
+        id: "Ollama",
+        apiPath: "/v1/chat/completions",
+        modelsPath: "/v1/models",
+        headers: { authorization: "Bearer test-key" },
+      },
+      {
+        id: "Hetzner",
+        apiPath: "/api/v1/chat/completions",
+        modelsPath: "/api/v1/models",
+        headers: { authorization: "Bearer test-key" },
+      },
+    ]) {
+      await state.db.llm_providers!.update(
+        { id: provider.id },
+        {
+          api_url:
+            (provider.id === "OpenAI" ?
+              "https://api.openai.com"
+            : providerUrl) + provider.apiPath,
+          extra_headers: {
+            "x-provider": "provider-header",
+            "x-shared": "provider-value",
+          },
+        },
+      );
+      await state.db.llm_credentials!.insert({
+        provider_id: provider.id,
+        user_id: state.auth.user!.id,
+        api_key: "test-key",
+        extra_headers: {
+          "x-credential": "credential-header",
+          "x-shared": "credential-value",
+        },
+      });
+      expect(requests.splice(0)).toMatchObject([
+        {
+          url: provider.modelsPath,
+          method: "GET",
+          headers: {
+            ...provider.headers,
+            "x-provider": "provider-header",
+            "x-credential": "credential-header",
+            "x-shared": "credential-value",
+          },
+        },
+      ]);
+    }
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: "Google",
+        name: "test-model",
+      }),
+    ).toMatchObject({ context_length: 32768 });
+    expect(
+      await state.db.llm_models!.count({
+        provider_id: "OpenAI",
+        name: { $in: ["test-model", nativeModelFilter.name] },
+        model_created: modelCreated,
+      }),
+    ).toBe(2);
+    expect(
+      await state.db.llm_models!.count({
+        provider_id: "OpenAI",
+        name: { $in: ["upcoming-shutdown", "already-shut-down"] },
+      }),
+    ).toBe(0);
+    /* Refresh provider metadata and ranks while keeping locally configured values. */
+    expect(await state.db.llm_models!.findOne(nativeModelFilter)).toMatchObject(
+      {
+        ...savedMetadata,
+        chat_suitability_rank: 0,
+        agent_suitability_rank:
+          AGENTIC_MODEL_RANKING.indexOf(DEFAULT_AGENT_MODEL),
+      },
+    );
+    const importedModel =
+      await state.db.llm_models!.findOne(catalogModelFilter);
+    if (!importedModel) throw new Error("Missing imported OpenAI model");
+    expect(importedModel).toMatchObject({
+      chat_suitability_rank: 2,
+      mcp_tool_support: true,
+      context_length: catalogModel.limit.context,
+      max_completion_tokens: catalogModel.limit.output,
+      pricing_info: {
+        input: 1,
+        output: 5,
+        cachedInput: 0.1,
+        cachedOutput: 1.25,
+        threshold: {
+          tokenLimit: 272000,
+          input: 2,
+          output: 7.5,
+          cachedInput: 0.2,
+          cachedOutput: 2.5,
+        },
+      },
+    });
+    /* Crossing the input threshold changes rates for the entire response. */
+    for (const [writes, expectedCost] of [
+      [0, 0.2122],
+      [2, 0.4219075],
+    ] as const) {
+      const { cost } = parseOpenAIResponse(
+        {
+          id: "response",
+          status: "completed",
+          output: [],
+          usage: {
+            input_tokens: 272000 + writes,
+            output_tokens: 1000,
+            total_tokens: 273000 + writes,
+            input_tokens_details: {
+              cached_tokens: 72000,
+              cache_write_tokens: writes,
+              cache_write_tokens_details: { ttl_12h_tokens: writes / 2 },
+            },
+          },
+        },
+        importedModel,
+      );
+      expect(cost).toBeCloseTo(expectedCost, 8);
+    }
+    expect(await state.db.llm_models!.count({ name: "catalog-only" })).toBe(0);
+    expect(catalogHeaders).toHaveLength(1);
+    expect(catalogHeaders[0]?.authorization).toBeUndefined();
+    expect(catalogHeaders[0]?.["x-credential"]).toBeUndefined();
+
+    /* Refresh a catalog price while retaining a limit edited since the last fetch. */
+    catalogModel.cost.output = 6;
+    catalogModel.limit.context = 2000000;
+    await state.db.llm_models!.update(catalogModelFilter, {
+      context_length: 12345,
+    });
+    const openAICredential = { provider_id: "OpenAI" };
+    await state.db.llm_credentials!.update(openAICredential, {
+      api_key: "refresh-key",
+    });
+    expect(
+      await state.db.llm_models!.findOne(catalogModelFilter),
+    ).toMatchObject({
+      context_length: 12345,
+      pricing_info: { output: 6 },
+    });
+    expect(await state.db.llm_models!.findOne(nativeModelFilter)).toMatchObject(
+      savedMetadata,
+    );
+    catalogStatus = 503;
+    await state.db.llm_credentials!.update(openAICredential, {
+      api_key: "offline-catalog-key",
+    });
+    expect(
+      await state.db.llm_models!.findOne(catalogModelFilter),
+    ).toMatchObject({
+      mcp_tool_support: true,
+      pricing_info: { output: 6 },
+    });
+    expect(requests.splice(0)).toHaveLength(2);
+    await state.db.llm_credentials!.update(
+      { provider_id: "OpenAI" },
+      {
+        extra_headers: { authorization: "Bearer overridden-key" },
+      },
+    );
+    expect(requests.splice(0)).toMatchObject([
+      {
+        url: "/v1/models",
+        headers: { authorization: "Bearer overridden-key" },
+      },
+    ]);
+    /* An all-deprecated listing leaves previously imported models intact. */
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: "OpenAI",
+        name: "test-model",
+      }),
+    ).toMatchObject({ model_created: modelCreated });
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: "OpenRouter",
+        name: openRouterModel.id,
+      }),
+    ).toMatchObject({
+      context_length: 128000,
+      max_completion_tokens: 16000,
+      mcp_tool_support: true,
+      pricing_info: { input: 1, output: 2, cachedInput: 0, cachedOutput: 0 },
+      chat_suitability_rank: 0,
+      agent_suitability_rank:
+        AGENTIC_MODEL_RANKING.indexOf(DEFAULT_AGENT_MODEL),
+    });
+    /* Prefer OpenRouter's latest alias, while models without an alias still rank. */
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: "OpenRouter",
+        name: `openai/gpt-6-${DEFAULT_AGENT_MODEL}`,
+      }),
+    ).toMatchObject({
+      chat_suitability_rank: null,
+      agent_suitability_rank: null,
+    });
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: "OpenRouter",
+        name: "qwen/qwen3.5-397b-a17b",
+      }),
+    ).toMatchObject({ chat_suitability_rank: 4 });
+    expect(
+      await state.db.llm_models!.count({ name: "unavailable-native-model" }),
+    ).toBe(0);
+    expect(
+      await state.db.llm_models!.count({
+        provider_id: "OpenAI",
+        name: openRouterModel.id,
+      }),
+    ).toBe(0);
   } finally {
     await deployment?.dispose();
     await new Promise<void>((resolve, reject) =>
@@ -1628,12 +2427,32 @@ const checkConfiguredLlmCredential = async (
     );
     await deployment.syncSchema();
   };
+  const provider = createHttpServer((request, response) => {
+    if (request.method !== "GET" || request.url !== "/v1/models") {
+      response.writeHead(404).end();
+    } else if (request.headers.authorization === "Bearer invalid-key") {
+      response.writeHead(401).end("Invalid API key");
+    } else {
+      response.end(JSON.stringify({ data: [] }));
+    }
+  });
   try {
+    await new Promise<void>((resolve) =>
+      provider.listen(0, "127.0.0.1", resolve),
+    );
+    const address = provider.address();
+    if (!address || typeof address === "string")
+      throw new Error("Missing provider port");
     expect(await getCredentials()).toEqual([]);
     await state.sql!(
-      "UPDATE llm_providers SET api_url = 'http://localhost:3004/mocked-llm' WHERE id = 'OpenAI'",
+      "UPDATE llm_providers SET api_url = ${url} WHERE id = 'OpenAI'",
+      { url: `http://127.0.0.1:${address.port}/v1/chat/completions` },
     );
     await sync(credentialsLine);
+    expect(await getCredentials()).toEqual(initial);
+    await expect(
+      sync(credentialsLine.replace("cli-test-key", "invalid-key")),
+    ).rejects.toBeDefined();
     expect(await getCredentials()).toEqual(initial);
     await sync(credentialsLine.replace("cli-test-key", "replacement-key"));
     expect(await getCredentials()).toEqual([
@@ -1650,6 +2469,7 @@ const checkConfiguredLlmCredential = async (
       { ...initial[0], api_key: "replacement-key" },
     ]);
   } finally {
+    await provider[Symbol.asyncDispose]();
     writeFileSync(sourcePath, source);
     state.disconnect();
   }

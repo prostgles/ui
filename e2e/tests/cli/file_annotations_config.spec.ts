@@ -170,7 +170,6 @@ test("CLI annotations support PDF uploads without document extraction", async ({
           label: "Size",
           format: { type: "File size" },
         },
-        text_content: { show: false },
         docling_metadata: { show: false },
       },
     });
@@ -205,9 +204,26 @@ test("CLI annotations support PDF uploads without document extraction", async ({
     ).toMatchObject({
       params: { component: "File", dataKey: "__managed_file_id_1" },
     });
-    expect(tableSchema?.some((table) => table.name === "file_versions")).toBe(
-      true,
+    /* File versions share file display defaults without the live file marker. */
+    const fileVersionsTableSchema = tableSchema?.find(
+      (table) => table.name === "file_versions",
     );
+    expect(fileVersionsTableSchema).toMatchObject({
+      label: "File versions",
+      icon: "File",
+      rowIconColumn: "url",
+      card: filesTableSchema?.card,
+      columnConfigs: {
+        content_length: { format: { type: "File size" } },
+        docling_metadata: { show: false },
+      },
+    });
+    expect(fileVersionsTableSchema?.managedTableType).toBeUndefined();
+    expect(
+      fileVersionsTableSchema?.columns.find(
+        (column) => column.name === "content_length",
+      ),
+    ).toMatchObject({ label: "Size", renderAs: { type: "File size" } });
     const file = await dbo.files!.insert!(
       {
         data: readFileSync(join(__dirname, "../testAskLLM/sample.pdf")),
@@ -701,9 +717,13 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
       {
         original_name: "revisions.pdf",
         data: createAnnotationPdf(),
-        text_content: ["Beginning phrase", "Middle page", "Ending phrase"],
       },
       { returning: "*" },
+    );
+    assert.ok(sql);
+    await sql(
+      "INSERT INTO file_pages (file_id, file_version, page_number, page_text) VALUES ($1, 1, 1, 'Beginning phrase'), ($1, 1, 2, 'Middle page'), ($1, 1, 3, 'Ending phrase')",
+      [file.id],
     );
     const original = await db.file_annotations!.insert!(
       {
@@ -720,8 +740,11 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
       {
         original_name: "revisions.pdf",
         data: createAnnotationPdf("Replacement phrase"),
-        text_content: ["Replacement phrase"],
       },
+    );
+    await sql(
+      "INSERT INTO file_pages (file_id, file_version, page_number, page_text) VALUES ($1, 2, 1, 'Replacement phrase')",
+      [file.id],
     );
     const replacement = await db.file_annotations!.insert!(
       {
@@ -962,15 +985,12 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     expect(deferred.text_selections).toEqual([
       { page: 1, startText: "Beginning phrase", endText: "Beginning phrase" },
     ]);
-    await db.files!.update!(
-      { id: file.id },
-      {
-        text_content: [
-          "Beginning phrase\nRepeated Repeated",
-          "Middle page",
-          "Ending phrase",
-        ],
-      },
+    await sql!(
+      "INSERT INTO file_pages (file_id, page_number, page_text) SELECT $1, number, text FROM unnest($2::text[]) WITH ORDINALITY AS page(text, number)",
+      [
+        file.id,
+        ["Beginning phrase\nRepeated Repeated", "Middle page", "Ending phrase"],
+      ],
     );
     const textOnly = await db.file_annotations!.insert!(anchors, {
       returning: "*",
@@ -1286,10 +1306,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     );
     await expect(highlights).toHaveCount(0);
     await db.file_annotations!.delete!({ id: drawing.id });
-    await db.files!.update!(
-      { id: file.id },
-      { docling_metadata: null, text_content: null },
-    );
+    await db.files!.update!({ id: file.id }, { docling_metadata: null });
     await toolbar.getByTestId("Pagination.firstPage").click();
     await expect(viewer.locator(".textLayer")).toContainText(
       "Beginning phrase",
@@ -2145,9 +2162,16 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(annotationName).toHaveValue("Other excerpt");
     await page.getByTestId("Popup.close").last().click();
 
-    /* Opening an annotation's file from a form or card selects it on its page. */
+    /* File references select the PDF highlight and reveal its paginated card. */
     await page.getByTestId("Popup.close").last().click();
     await page.setViewportSize({ width: 1600, height: 900 });
+    await db.file_annotations!.insert!(
+      paneScrollAnnotations.map(({ name, text_selections }) => ({
+        file_id: file.id,
+        name,
+        text_selections,
+      })),
+    );
     await openTable(page, "file_annotations", true);
     const annotationsWindow = page.locator(
       '[data-table-name="file_annotations"]',
@@ -2189,6 +2213,11 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       await expect(
         viewer.locator(`[data-annotation-id="${saved.id}"]`),
       ).toHaveCSS("opacity", "0.12");
+      await expect(
+        annotationPagination.getByTestId("Pagination.page"),
+      ).toHaveValue("2");
+      await expect(otherCard).toContainClass("selected");
+      await expect(otherCard).toBeInViewport({ ratio: 1 });
       await expect(page.getByTestId("SmartForm")).toHaveCount(
         source === "form" ? 1 : 0,
       );
@@ -2276,6 +2305,11 @@ test("CLI extraction jobs run once, preserve annotation text, limit concurrency 
         },
       },
       connection: {
+        function_options: {
+          runFileCheck: {
+            action: { defaultValue: { text: "Run check", icon: "Check" } },
+          },
+        },
         table_options: {
           files: { card: { summaryFields: ["description", "url"] } },
           app_jobs: {
@@ -2305,7 +2339,7 @@ test("CLI extraction jobs run once, preserve annotation text, limit concurrency 
             id: "serial PRIMARY KEY",
             file_id: "UUID",
             phase: "TEXT",
-            text_content: "TEXT[]",
+            document_name: "TEXT",
           },
         },
         file_job_links: {
@@ -2331,8 +2365,16 @@ module.exports.jobs = {
     },
   },
 };
+module.exports.functions = { checks: {
+  userFilter: { type: "admin" },
+  functions: {
+    runFileCheck: require("prostgles-server").createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
+      jobName: "check", operation: ["startOrRetry", "cancel"],
+    }),
+  },
+} };
 const recordFileHooks = (dbo, rows, phase) => dbo.file_hook_calls.insertMany(
-  rows.map(row => ({ file_id: row.id, phase, text_content: row.text_content })),
+  rows.map(row => ({ file_id: row.id, phase, document_name: row.docling_metadata?.name })),
 );
 module.exports.tableHooks = { files: {
   afterEach: [{
@@ -2344,15 +2386,15 @@ module.exports.tableHooks = { files: {
       await dbx.file_job_links.insert({ job_id: row.text_extraction_job_id, file_id: row.id }, { onConflict: "DoNothing" });
     },
   }, {
-    commands: { insert: 1, update: 1 }, changedFields: ["text_content"],
+    commands: { insert: 1, update: 1 }, changedFields: ["docling_metadata"],
     validate: ({ dbx, row }) => recordFileHooks(dbx, [row], "afterEach"),
   }],
   afterAll: [{
-    commands: { insert: 1, update: 1 }, changedFields: ["text_content"],
+    commands: { insert: 1, update: 1 }, changedFields: ["docling_metadata"],
     validate: ({ dbx, rows }) => recordFileHooks(dbx, rows, "afterAll"),
   }],
   afterCommit: [{
-    commands: { insert: 1, update: 1 }, changedFields: ["text_content"],
+    commands: { insert: 1, update: 1 }, changedFields: ["docling_metadata"],
     run: ({ dbo, rows }) => recordFileHooks(dbo, rows, "afterCommit"),
   }],
 } };
@@ -2378,7 +2420,7 @@ module.exports.onMount = ({ dbo, context }) => {
         document: {
           json_content: files[0].type !== "application/pdf" ? { pages: {} } : {
             name,
-            pages: { 1: { size }, 2: { size }, 3: { size } },
+            pages: { 1: { size }, 2: { size }, 4: { size } },
             texts: [name, "page two"].flatMap((text, index) => [
               { text, prov: [{ page_no: index + 1, bbox }] },
               { text: "Footer", label: "page_footer", prov: [{ page_no: index + 1, bbox }] },
@@ -2417,7 +2459,7 @@ module.exports.onMount = ({ dbo, context }) => {
       sort: [{ key: "created_at", asc: false }],
       referenceDisplay: { columns: [{ name: "status" }] },
       card: {
-        headerColumn: "job_name",
+        headerColumn: "job_title",
         subHeaderColumn: "status",
         summaryFields: [
           "progress_numeric",
@@ -2440,13 +2482,22 @@ module.exports.onMount = ({ dbo, context }) => {
         ],
       },
       defaultColumns: expect.arrayContaining([
-        "job_name",
+        "job_title",
         "status",
         "duration",
         "error",
         "output",
       ]),
       columnConfigs: {
+        job_title: {
+          format: {
+            type: "Mapped",
+            params: {
+              column: "job_name",
+              values: { check: { title: "Run check", icon: "Check" } },
+            },
+          },
+        },
         created_at: {
           label: "Queued",
           format: {
@@ -2485,6 +2536,11 @@ module.exports.onMount = ({ dbo, context }) => {
         error: {
           label: "Error",
           format: { type: "JSON Summary", params: { path: ["message"] } },
+          style: {
+            type: "Fixed",
+            textColor: "var(--red)",
+            chipColor: "var(--light-red)",
+          },
         },
         output: {
           format: { type: "JSON Summary", params: { path: [] } },
@@ -2595,7 +2651,7 @@ module.exports.onMount = ({ dbo, context }) => {
       .getByTestId("CardView.row");
     const extractingButton = fileCards
       .filter({ hasText: "blocked.pdf" })
-      .getByRole("button", { name: "extractFileText", exact: true });
+      .getByRole("button", { name: "Extract file text", exact: true });
     await expect(extractingButton).toBeVisible();
     await extractingButton.click();
     const jobDetails = page.getByRole("region", { name: "Job details" });
@@ -2603,8 +2659,11 @@ module.exports.onMount = ({ dbo, context }) => {
     await expect(jobSummaryCard).toBeVisible();
     await expect(jobSummaryCard).not.toHaveCSS("border-top-left-radius", "0px");
     await expect(jobSummaryCard.locator(".SmartCardHeader")).toContainText(
-      "extractFileText",
+      "Extract file text",
     );
+    await expect(
+      jobSummaryCard.locator(".SmartCardHeader .btn-color-indigo svg"),
+    ).toBeVisible();
     await expect(
       jobSummaryCard.getByText("running", { exact: true }).locator(".."),
     ).toHaveCSS("border-radius", "12px");
@@ -2623,7 +2682,7 @@ module.exports.onMount = ({ dbo, context }) => {
       jobSummaryCard.getByText("Duration", { exact: true }),
     ).toBeVisible();
     const runningStopwatch = jobSummaryCard.locator(".Stopwatch");
-    await expect(runningStopwatch).toBeVisible();
+    await expect(runningStopwatch).toHaveText(/\d+\.\ds$/);
     await expect(runningStopwatch).not.toContainText("48m");
     const runningDuration = await runningStopwatch.innerText();
     await page.clock.fastForward(2_000);
@@ -2685,14 +2744,14 @@ module.exports.onMount = ({ dbo, context }) => {
       .toBe("failed");
     await expect(
       fileCards.filter({ hasText: "success.pdf" }).getByRole("button", {
-        name: "extractFileText",
+        name: "Extract file text",
         exact: true,
       }),
     ).toBeVisible();
     await expect(
       fileCards
         .filter({ hasText: "fail.pdf" })
-        .getByRole("button", { name: "extractFileText", exact: true }),
+        .getByRole("button", { name: "Extract file text", exact: true }),
     ).toBeVisible();
     expect(await db.extraction_calls!.count!({ name: "success" })).toBe(1);
     expect(
@@ -2704,7 +2763,7 @@ module.exports.onMount = ({ dbo, context }) => {
     });
     await fileCards
       .filter({ hasText: "success.pdf" })
-      .getByRole("button", { name: "extractFileText", exact: true })
+      .getByRole("button", { name: "Extract file text", exact: true })
       .click();
     await expect(
       page
@@ -2717,7 +2776,7 @@ module.exports.onMount = ({ dbo, context }) => {
     await expect(jobDetails.getByText("Finished", { exact: true })).toHaveCount(
       0,
     );
-    await expect(finishedStopwatch).toBeVisible();
+    await expect(finishedStopwatch).toHaveText(/\d+\.\ds$/);
     const finishedDuration = await finishedStopwatch.innerText();
     await page.clock.fastForward(5_000);
     await expect(finishedStopwatch).toHaveText(finishedDuration);
@@ -2734,18 +2793,57 @@ module.exports.onMount = ({ dbo, context }) => {
     await page.getByTestId("Popup.close").last().click();
     await page.getByTestId("Popup.close").last().click();
     expect(await db.extraction_calls!.count!({ name: "fail" })).toBe(1);
-    const extractedFile = await db.files!.findOne!({ id: successfulFile.id });
-    expect(extractedFile).toMatchObject({
-      text_content: ["success", secondPageText, ""],
-      docling_metadata: { name: "success" },
+    const pageRows = (id: string) =>
+      db.file_pages!.find!(
+        { file_id: id },
+        {
+          select: { page_number: 1, page_text: 1, text_format: 1 },
+          orderBy: { page_number: 1 },
+        },
+      );
+    const pages = await pageRows(successfulFile.id);
+    expect(pages).toEqual([
+      { page_number: 1, page_text: "success", text_format: "text" },
+      { page_number: 2, page_text: secondPageText, text_format: "text" },
+      { page_number: 4, page_text: "", text_format: "text" },
+    ]);
+    expect(
+      await project.sql!(
+        "SELECT indexdef FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'file_pages_search_idx'",
+        {},
+        { returnType: "value" },
+      ),
+    ).toContain("USING gin (search_vector)");
+    expect(
+      await db.file_pages!.find!(
+        {
+          file_id: successfulFile.id,
+          "search_vector.@@.websearch_to_tsquery": [
+            "english",
+            "gate satellite",
+          ],
+        },
+        { select: { page_number: 1 } },
+      ),
+    ).toEqual([{ page_number: 2 }]);
+    await expect(
+      db.file_annotations!.insert!({
+        file_id: successfulFile.id,
+        page: 3,
+        start_text: "missing",
+        end_text: "missing",
+      }),
+    ).rejects.toMatchObject({
+      message: "Page 3 is missing from extracted text",
     });
-    assert.ok(extractedFile);
     /* Anchors copied from extracted pages resolve across table cells without Markdown escaping. */
-    const selections = [1, 2].map((page) => ({
-      page,
-      startText: extractedFile.text_content[page - 1],
-      endText: extractedFile.text_content[page - 1],
-    }));
+    const selections = pages
+      .filter((page) => page.page_text)
+      .map(({ page_number, page_text }) => ({
+        page: page_number,
+        startText: page_text,
+        endText: page_text,
+      }));
     const annotation = await db.file_annotations!.insert!(
       { file_id: successfulFile.id, text_selections: selections },
       { returning: "*" },
@@ -2801,15 +2899,14 @@ module.exports.onMount = ({ dbo, context }) => {
       )
       .toBe(1);
     await expect
-      .poll(
-        async () =>
-          (await db.files!.findOne!({ id: blocked.id }))?.text_content,
+      .poll(async () =>
+        (await pageRows(blocked.id)).map((page) => page.page_text),
       )
       .toEqual(["replacement", secondPageText, ""]);
     expect(await db.extraction_calls!.count!({ name: "superseded" })).toBe(0);
     expect(
       await db.file_hook_calls!.count!({
-        text_content: ["blocked", secondPageText, ""],
+        document_name: "blocked",
       }),
     ).toBe(0);
     for (const phase of ["afterEach", "afterAll", "afterCommit"]) {
@@ -2819,10 +2916,10 @@ module.exports.onMount = ({ dbo, context }) => {
         )
         .toBe(2);
     }
-    // Metadata/result writes do not enqueue another extraction; new bytes do.
+    /* Metadata writes preserve the extraction job link. */
     await db.files!.update!(
       { id: successfulFile.id },
-      { docling_metadata: { note: "metadata only" } },
+      { description: "metadata only" },
     );
     expect(await db.app_jobs!.count!({ job_name: "extractFileText" })).toBe(5);
     expect(await db.file_job_links!.count!({})).toBe(5);
@@ -2831,12 +2928,18 @@ module.exports.onMount = ({ dbo, context }) => {
     ).toBe(6);
     await db.files!.update!(
       { id: successfulFile.id },
-      { text_content: ["success", secondPageText, ""] },
+      {
+        docling_metadata: (await db.files!.findOne!({ id: successfulFile.id }))!
+          .docling_metadata,
+      },
     );
     expect(
       await db.file_hook_calls!.count!({ file_id: successfulFile.id }),
     ).toBe(6);
-    await db.files!.update!({ id: successfulFile.id }, { text_content: null });
+    await db.files!.update!(
+      { id: successfulFile.id },
+      { docling_metadata: null },
+    );
     expect(
       await db.file_hook_calls!.count!({ file_id: successfulFile.id }),
     ).toBe(9);
@@ -2845,6 +2948,7 @@ module.exports.onMount = ({ dbo, context }) => {
       configFile,
       source +
         `
+module.exports.jobs.definitions.check.display = { title: "Recheck file" };
 module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
   await dbo.job_checks.update({ id: row.id }, { result: 2 });
 };`,
@@ -2852,6 +2956,23 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
     const { project: reloaded } = await deployment.syncSchema();
     db = reloaded.db;
     methods = reloaded.methods;
+    /* Existing runs keep their job name and pick up the CLI title override. */
+    const existingRun = await db.app_jobs!.findOne!({ id: check.job_id });
+    expect(existingRun?.job_name).toBe("check");
+    expect(
+      reloaded.tableSchema?.find(({ name }) => name === "app_jobs")
+        ?.columnConfigs,
+    ).toMatchObject({
+      job_title: {
+        format: {
+          type: "Mapped",
+          params: {
+            column: "job_name",
+            values: { check: { title: "Recheck file", icon: "Check" } },
+          },
+        },
+      },
+    });
     await reloaded.db.job_checks!.insert!({ id: 2 });
     await expect
       .poll(
@@ -2905,13 +3026,11 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
     const cancelledCard = fileCards.filter({ hasText: "cancelled.pdf" });
     await expect(
       cancelledCard.getByRole("button", {
-        name: "extractFileText",
+        name: "Extract file text",
         exact: true,
       }),
     ).toBeVisible();
-    expect(await db.files!.findOne!({ id: cancelled.id })).toMatchObject({
-      text_content: null,
-    });
+    expect(await pageRows(cancelled.id)).toEqual([]);
     expect(
       await db.app_jobs!.findOne!({ id: cancelled.text_extraction_job_id }),
     ).toMatchObject({
@@ -2929,7 +3048,7 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
       .toBe("succeeded");
     await expect(
       cancelledCard.getByRole("button", {
-        name: "extractFileText",
+        name: "Extract file text",
         exact: true,
       }),
     ).toBeVisible();
@@ -2947,9 +3066,10 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
     )?.[0];
     expect(unsupportedReplacement).toMatchObject({
       text_extraction_job_id: null,
-      text_content: null,
       docling_metadata: null,
     });
+
+    expect(await pageRows(cancelled.id)).toEqual([]);
 
     /* Non-PDF documents keep their filenames and use Markdown when Docling has no pages. */
     for (const extension of [
@@ -2986,10 +3106,14 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
         await reloaded.db.extraction_calls!.findOne!({ name: filename }),
       ).toMatchObject({ filename });
       expect(
-        (await reloaded.db.files!.findOne!({ id: document.id }))?.text_content,
+        (await pageRows(document.id)).map((page) => [
+          page.page_number,
+          page.page_text,
+          page.text_format,
+        ]),
       ).toEqual([
-        `# ${filename}`,
-        `| ${drawingDetails.replace("&", "&amp;")} |`,
+        [1, `# ${filename}`, "markdown"],
+        [2, `| ${drawingDetails.replace("&", "&amp;")} |`, "markdown"],
       ]);
       const annotation = await reloaded.db.file_annotations!.insert!(
         {
@@ -3051,9 +3175,10 @@ test("CLI text extraction persists Docling profiling without annotations", async
     ).toContainEqual(
       expect.objectContaining({ ftable: "prostgles_jobs", fcols: ["id"] }),
     );
-    for (const name of ["text_content", "docling_metadata"]) {
-      assert.ok(columns?.some((column) => column.name === name));
-    }
+    assert.ok(columns?.some((column) => column.name === "docling_metadata"));
+    expect(columns?.some((column) => column.name === "text_content")).toBe(
+      false,
+    );
     expect(
       columns?.some((column) => column.name === "text_extraction_metadata"),
     ).toBe(false);
@@ -3063,9 +3188,11 @@ test("CLI text extraction persists Docling profiling without annotations", async
       udt_name: "uuid",
     });
     expect(
-      columns?.find((column) => column.name === "text_content"),
+      tableSchema
+        ?.find((table) => table.name === "file_pages")
+        ?.columns.find((column) => column.name === "search_vector"),
     ).toMatchObject({
-      udt_name: "_text",
+      udt_name: "tsvector",
     });
     /* A non-document upload must not invoke the document conversion service. */
     const file = await db.files!.insert!(
@@ -3106,9 +3233,14 @@ test("CLI text extraction persists Docling profiling without annotations", async
         )
         .toBe("succeeded");
       expect(
-        (await db.files!.findOne!({ id: document.id }))?.text_content?.join(
-          "\n",
-        ),
+        (
+          await db.file_pages!.find!(
+            { file_id: document.id },
+            { orderBy: { page_number: 1 } },
+          )
+        )
+          .map((page) => page.page_text)
+          .join("\n"),
       ).toContain("decision notice");
     }
 

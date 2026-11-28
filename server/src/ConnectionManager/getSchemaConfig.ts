@@ -1,6 +1,7 @@
 import { existsSync, statSync } from "fs";
 import path from "path";
 import type { DatabaseConfigs } from "..";
+import { validateAuthEmailTemplate } from "../authConfig/emailProvider/validateAuthEmailTemplate";
 import { actualRootDir } from "../electronConfig";
 import type { SchemaConfig } from "../schemaConfig";
 import { validateTableCardOptions } from "./validateTableCardOptions";
@@ -80,6 +81,7 @@ export const getSchemaConfig = <T extends ConfigSync | undefined | null>(
     (exports as { default?: SchemaConfig }).default ??
     (exports as SchemaConfig);
   validateTableCardOptions(config.connection?.table_options);
+  validateAuthEmailTemplate(config.databaseConfig?.auth_providers?.email);
   schemaConfigCache.set(configPath, { lastSynced, config });
   return { config, configPath } as SchemaConfigResult<T>;
 };

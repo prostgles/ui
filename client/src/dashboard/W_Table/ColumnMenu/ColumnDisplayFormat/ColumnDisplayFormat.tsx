@@ -115,6 +115,7 @@ export const ColumnDisplayFormat = ({
             type: { ...t.type, enum: ["Stopwatch"] as const },
             params: {
               type: {
+                ...t.params.type,
                 startColumn: {
                   ...t.params.type.startColumn,
                   allowedValues: timestampColumns,

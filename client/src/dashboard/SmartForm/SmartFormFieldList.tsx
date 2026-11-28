@@ -9,7 +9,7 @@ import {
   type AnyObject,
 } from "prostgles-types";
 import React, { useMemo } from "react";
-import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewer";
+import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { DBSchemaTablesWJoins } from "../Dashboard/dashboardUtils";
 import type { SmartFormProps } from "./SmartForm";
 import {
@@ -99,6 +99,10 @@ export const SmartFormFieldList = (props: P) => {
       />
     : null;
 
+  const documentViewerButton = table.isFileTable && (
+    <DoclingDocumentViewerPopupBtn fileRow={row} db={db} tables={tables} />
+  );
+
   return (
     <ScrollFade
       className={classOverride(
@@ -123,7 +127,7 @@ export const SmartFormFieldList = (props: P) => {
           geoJsonLayersDataFilterSignature=""
         />
       )} */}
-      {(fileSection || (table.isFileTable && row.docling_metadata)) && (
+      {fileSection ?
         <FlexRow className="gap-0 f-0 min-w-0">
           <SmartFormFieldIcon
             icon={undefined}
@@ -131,19 +135,10 @@ export const SmartFormFieldList = (props: P) => {
           />
           <FlexCol className="f-1 min-w-0">
             {fileSection}
-            {table.isFileTable && row.docling_metadata && (
-              <DoclingDocumentViewerPopupBtn
-                data={undefined}
-                document={(row as Required<FilesTableRow>).docling_metadata!}
-                markdownContent={
-                  (row as Required<FilesTableRow>).text_content?.join("\n\n") ??
-                  ""
-                }
-              />
-            )}
+            {documentViewerButton}
           </FlexCol>
         </FlexRow>
-      )}
+      : documentViewerButton}
       {displayedColumns.map((c, i) => {
         const rawValue = row[c.name];
         const newValue = newRowData?.[c.name];

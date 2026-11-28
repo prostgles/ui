@@ -14,7 +14,6 @@ import { ColumnList } from "../ColumnList";
 import type {
   ColumnConfig,
   ColumnConfigNested,
-  NestedColumn,
 } from "@common/ColumnConfig/ColumnConfig";
 import { NestedTimechartControls } from "../NestedTimechartControls";
 import type { LinkedColumnProps } from "./LinkedColumn";
@@ -40,7 +39,7 @@ export const LinkedColumnSelect = ({
     updateNested({
       columns: getMinimalColumnInfo(
         getColumnsWithInfo(table.name, tables, newCols),
-      ) as NestedColumn<ColumnConfig>[],
+      ),
     });
   };
   const [showAddComputedCol, setShowAddComputedCol] = useState(false);
@@ -179,7 +178,7 @@ export const LinkedColumnSelect = ({
                   ];
                   updateNested({
                     display: { type: "values", labels: "none" },
-                    columns: newCols as NestedColumn<ColumnConfig>[],
+                    columns: newCols,
                   });
                 }}
               />

@@ -1,94 +1,82 @@
-import type {
-  ActionColumnParams,
-  ActionColumnsParams,
-} from "@common/actionColumn";
-import type { ActionColumnValue } from "@common/createActionColumn";
-import { resolveActionColumns } from "@common/resolveActionColumns";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import type { AnyObject, DBSchemaTable } from "prostgles-types";
-import React from "react";
+import type {
+  AnyObject,
+  DBSchemaTable,
+  ServerFunctionHandler,
+} from "prostgles-types";
+import React, { createContext, useContext } from "react";
 import { ActionButton } from "./ActionButton";
-import { getActionButtonState } from "./getActionButtonState";
+import {
+  getColumnActionStates,
+  type ActionColumnProps,
+} from "./getColumnActionStates";
 
-export const ActionColumns = ({
-  params,
-  row,
-  dataKey,
-  table,
-}: {
-  params: ActionColumnsParams | ActionColumnParams;
-  row: AnyObject;
-  dataKey: string;
-  table: DBSchemaTable;
-}) => {
+export const CardActionColumnsContext = createContext<
+  ReturnType<typeof getCardActionColumns> | undefined
+>(undefined);
+
+export const ActionColumns = (props: ActionColumnProps) => {
   const { methods } = usePrgl();
-  const sourceRow = row[dataKey] as AnyObject | undefined;
-  const resolvedActions = resolveActionColumns(
-    "actions" in params ? params.actions : [params],
-    methods,
-    table,
-  );
-  const actions = resolvedActions.map((action, index) => {
-    const stateKey = "actions" in params ? `${dataKey}_${index}` : dataKey;
-    if ("columnName" in action) {
-      const column = table.columns.find(
-        ({ name, select }) => name === action.columnName && select,
-      );
-      const value = sourceRow?.[action.columnName] as ActionColumnValue | null;
-      if (!column || !value) return;
-      const defaults = column.jsonbSchema?.defaultValue as
-        ActionColumnValue | undefined;
-      const methodName = value.methodName ?? defaults?.methodName ?? "";
-      return getActionButtonState({
-        methods,
-        table,
-        params: { methodName, argName: value.argName, defaultValue: value },
-        row: sourceRow,
-        queryRow: row,
-        stateKey: methodName,
-        stored: { details: value.details },
-      });
-    }
-    return getActionButtonState({
-      methods,
-      table,
-      params: action,
-      row: sourceRow,
-      queryRow: row,
-      stateKey,
-    });
-  });
-  const functionActions = actions.filter((state) => state && !state.stored);
-  const hasEnabledActions = functionActions.some(
-    (state) => !state?.buttonDisabledInfo,
-  );
-  return (
-    <div
-      className="flex-row-wrap ai-center gap-1"
-      role="group"
-      aria-label="Actions"
-    >
-      {actions.map((state, index) => {
-        if (
-          state?.method?.jobControl &&
-          actions.find((other) => other?.method === state.method) !== state
-        )
-          return null;
-        return (
-          <ActionButton
-            key={index}
-            state={state}
-            table={table}
-            hideButton={
-              !!state &&
-              !state.stored &&
-              (hasEnabledActions ?
-                !!state.buttonDisabledInfo
-              : state !== functionActions[0])
-            }
-          />
-        );
-      })}
-    </div>
+  const card = useContext(CardActionColumnsContext);
+  if (card?.row === props.row) {
+    const body = card.bodyByColumn.get(props.column.name);
+    if (body !== undefined) return body;
+  }
+  const actions = getColumnActionStates(props, methods);
+  if (!actions) return;
+  return renderActionGroup(
+    actions.map(({ key, state }) => (
+      <ActionButton key={key} state={state} table={props.table} />
+    )),
   );
 };
+
+export const getCardActionColumns = (
+  columns: ActionColumnProps["column"][],
+  row: AnyObject,
+  table: DBSchemaTable,
+  methods: ServerFunctionHandler,
+) => {
+  const headerButtons = new Map<string, React.ReactElement>();
+  const bodyByColumn = new Map<string, React.ReactElement | null>();
+  for (const column of columns) {
+    if (column.nested) continue;
+    const actions = getColumnActionStates({ column, row, table }, methods);
+    if (!actions) continue;
+
+    const bodyButtons: React.ReactElement[] = [];
+    for (const { key, state, headerKey } of actions) {
+      const headerIcon =
+        (state.matchesLookup && state.values.cardHeaderIcon?.trim()) ||
+        undefined;
+      const button = (
+        <ActionButton
+          key={key}
+          state={state}
+          table={table}
+          cardHeaderIcon={headerIcon}
+        />
+      );
+      if (!headerIcon) {
+        bodyButtons.push(button);
+      } else if (state.stored || !headerButtons.has(headerKey)) {
+        headerButtons.set(headerKey, button);
+      }
+    }
+    bodyByColumn.set(
+      column.name,
+      bodyButtons.length ? renderActionGroup(bodyButtons) : null,
+    );
+  }
+  return { row, headerButtons: [...headerButtons.values()], bodyByColumn };
+};
+
+const renderActionGroup = (buttons: React.ReactElement[]) => (
+  <div
+    className="flex-row-wrap ai-center gap-1"
+    role="group"
+    aria-label="Actions"
+  >
+    {buttons}
+  </div>
+);

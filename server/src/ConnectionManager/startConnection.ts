@@ -28,12 +28,14 @@ import { getConnectionOnReady } from "./connectionOnReady";
 import { getConnectionPublish } from "../connectionPublish/getConnectionPublish";
 import { getConnectionSocketPath } from "./getConnectionSocketPath";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
+import { getCliTableConfigMigrations } from "../cli/getCliTableConfigMigrations";
 import { syncSchemaConfigResources } from "./syncSchemaConfigResources";
 import { getStartAgenticWorkflow } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getStartAgenticWorkflow";
 import { writeWorkflowTypes } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
 import { getStartAgent } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/getStartAgent";
 import { validateSchemaConfigActions } from "./validateSchemaConfigActions";
 import { logTimedStep } from "../utils/logTimedStep";
+import { getResetSharedWorkspaces } from "./getResetSharedWorkspaces";
 
 export const startConnection = async function (
   this: ConnectionManager,
@@ -217,6 +219,10 @@ export const startConnection = async function (
         );
         prgl = await prostgles({
           ...schemaProstglesOptions,
+          tableConfigMigrations: await getCliTableConfigMigrations(
+            databaseConfig.config_sync,
+            schemaProstglesOptions.tableConfigMigrations,
+          ),
           dbConnection: connectionInfo,
           ...hotReloadConfig,
           watchSchema,
@@ -256,6 +262,14 @@ export const startConnection = async function (
             }
             return {
               serviceManager: getServiceManager(),
+              resetSharedWorkspaces: getResetSharedWorkspaces({
+                dbs,
+                connectionId,
+                tables,
+                workspaces: schemaConfig?.workspaces,
+                accessControl: schemaConfig?.accessControl,
+                getExecution,
+              }),
               startAgent: getStartAgent(dbs, connectionId, getExecution),
               startAgenticWorkflow: getStartAgenticWorkflow(
                 dbs,

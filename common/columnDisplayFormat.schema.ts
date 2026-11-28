@@ -1,11 +1,13 @@
 import { getKeys, type JSONB } from "prostgles-types";
 import {
+  actionButtonStateSchema,
   actionColumnParamsSchema,
   actionColumnsParamsSchema,
 } from "./actionColumn";
 import { HTML_COLUMN_ALLOWED_STYLES } from "./htmlColumnStyles";
 
 export const ContentTypes = ["image", "video", "audio"] as const;
+export const DEFAULT_SHOW_TENTHS = true;
 
 export const HTML_COLUMN_ALLOWED_TAGS = [
   "div",
@@ -157,6 +159,32 @@ export const columnDisplayFormatSchema = {
       },
     },
     {
+      type: { enum: ["Mapped"], title: "Format" },
+      params: {
+        type: {
+          column: {
+            type: "string",
+            optional: true,
+            description: "Source column. Defaults to the displayed column.",
+          },
+          values: {
+            description:
+              "Map exact values to titles and optional icons. Unlisted values keep their text.",
+            record: {
+              values: {
+                type: {
+                  title: "string",
+                  icon: actionButtonStateSchema.icon,
+                  color: actionButtonStateSchema.color,
+                },
+              },
+            },
+          },
+          defaultIcon: actionButtonStateSchema.icon,
+        },
+      },
+    },
+    {
       type: {
         enum: ["URL"],
         title: "Format",
@@ -290,6 +318,12 @@ export const columnDisplayFormatSchema = {
         type: {
           startColumn: { type: "string", title: "Start column" },
           endColumn: { type: "string", title: "Finish column" },
+          showTenths: {
+            type: "boolean",
+            title: "Show tenths of a second",
+            defaultValue: DEFAULT_SHOW_TENTHS,
+            optional: true,
+          },
         },
       },
     },

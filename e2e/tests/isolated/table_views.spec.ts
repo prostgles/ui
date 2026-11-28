@@ -1,5 +1,8 @@
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
-import type { GeoJsonLayer } from "../../../client/node_modules/deck.gl";
+import type {
+  GeoJsonLayer,
+  MVTLayer,
+} from "../../../client/node_modules/deck.gl";
 import type { SelectParams, SQLHandler } from "prostgles-types";
 import { getDataKey } from "../utils/Testing";
 import { QUERIES } from "../utils/constants";
@@ -9,11 +12,410 @@ import {
   closeWorkspaceWindows,
   getSearchListItem,
   getTableWindow,
+  openTable,
   setOrAddWorkspace,
   setWspColLayout,
   TWENTY_SECONDS_OR_MORE,
 } from "../utils/utils";
 import { expect, test } from "./fixtures";
+import {
+  getPerformanceStorageKey,
+  PERFORMANCE_ATTRIBUTES,
+  PERFORMANCE_RECOVERY_QUERY,
+  PERFORMANCE_WATCHDOG_NAME,
+  type PerformanceEvent,
+  type PerformanceMonitorState,
+  type WatchdogEvent,
+} from "@common/performanceMonitor";
+import {
+  FRAME_SAMPLE_MS,
+  STALL_MS,
+  SUSTAINED_SLOWDOWN_MS,
+} from "../../../client/src/dashboard/Dashboard/PerformanceMonitor/performanceConstants";
+
+test("Performance watchdog detects blocked rendering, pauses all views and recovers", async ({
+  page,
+}) => {
+  const configId = "performance-monitor-e2e";
+  const fileVersionsTable = "file_versions";
+  const deployment = await createTestDeployment({
+    configId,
+    configPath: createConfigTestProject({
+      id: configId,
+      databaseConfig: {
+        file_table_config: {
+          fileTable: "files",
+          storageType: { type: "local" },
+          extractText: false,
+          versioning: { tableName: fileVersionsTable },
+        },
+      },
+      tableConfig: {
+        performance_records: {
+          columns: { id: "integer PRIMARY KEY", metadata: "jsonb" },
+        },
+      },
+    }),
+    logPath: test.info().outputPath("performance-monitor-server.log"),
+    seed: async ({ stateDatabase, projectDatabase }) => {
+      await projectDatabase.query(`
+        INSERT INTO performance_records
+        SELECT 1, jsonb_build_object('items', jsonb_agg(jsonb_build_object('nested', repeat('x', 1000))))
+        FROM generate_series(1, 2000);
+      `);
+      await stateDatabase.query(`
+        INSERT INTO workspaces (name, user_id, connection_id, last_updated, options)
+        SELECT 'Performance monitor', users.id, connections.id, 1, '{}'::jsonb
+        FROM users, connections
+        WHERE users.username = 'admin' AND connections.name = '${configId}';
+        INSERT INTO windows (workspace_id, user_id, type, table_name, name, last_updated, options)
+        SELECT id, user_id, 'table', 'performance_records', 'Large JSON', 1,
+          '{"maxCellChars":500,"refresh":{"type":"None"}}'::jsonb
+        FROM workspaces WHERE name = 'Performance monitor';
+        INSERT INTO windows (workspace_id, user_id, type, name, last_updated)
+        SELECT id, user_id, 'sql', 'SQL editor', 1
+        FROM workspaces WHERE name = 'Performance monitor';
+      `);
+    },
+  });
+  try {
+    const { db } = await deployment.connectStateAs("admin");
+    const workspace = await db.workspaces!.findOne({
+      name: "Performance monitor",
+    });
+    const view = await db.windows!.findOne({
+      workspace_id: workspace!.id,
+      name: "Large JSON",
+    });
+    if (!workspace || !view)
+      throw new Error("Expected performance workspace and table");
+    const storageKey = getPerformanceStorageKey(workspace.id);
+    const viewSelector = `[${PERFORMANCE_ATTRIBUTES.view}="${view.id}"]`;
+    const table = page.locator(viewSelector);
+    const pausedViews = page
+      .locator(`[${PERFORMANCE_ATTRIBUTES.view}]`)
+      .getByText("View paused", { exact: true });
+    const popup = page.getByTestId("Popup.content");
+    const dashboardUrl = `${deployment.dashboardUrl}?workspaceId=${workspace.id}`;
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(dashboardUrl);
+    const preview = table.locator(
+      `[${PERFORMANCE_ATTRIBUTES.column}="metadata"] [data-json-truncated]`,
+    );
+    await expect(preview).toBeVisible();
+    expect(
+      await preview.evaluate((element) => element.textContent.length),
+    ).toBeLessThanOrEqual(500);
+    expect(await preview.locator("span").count()).toBeLessThan(500);
+    expect((await preview.getAttribute("title"))?.length).toBeLessThanOrEqual(
+      500,
+    );
+    await test.step("A schema refresh remounts the table and preserves the SQL editor", async () => {
+      const editor = await page.locator(".ProstglesSQL").elementHandle();
+      const tableBody = await table.getByTestId("TableBody").elementHandle();
+      const project = await deployment.connectProjectAs("admin");
+      await project.sql!(
+        "ALTER TABLE performance_records ADD COLUMN label text",
+      );
+      await expect
+        .poll(
+          () => tableBody.evaluate((node) => node.isConnected),
+          TWENTY_SECONDS_OR_MORE,
+        )
+        .toBe(false);
+      await expect(preview).toBeVisible();
+      expect(await editor.evaluate((node) => node.isConnected)).toBe(true);
+    });
+    const [watchdog] = await Promise.all([
+      page.waitForEvent("worker", {
+        predicate: (worker) =>
+          worker.evaluate(
+            (name) => self.name === name,
+            PERFORMANCE_WATCHDOG_NAME,
+          ),
+      }),
+      page.reload(),
+    ]);
+    await expect(preview).toBeVisible();
+
+    const stall = async (durationMs = STALL_MS + 1_000) => {
+      await page.evaluate((durationMs) => {
+        const end = performance.now() + durationMs;
+        while (performance.now() < end) {
+          /* Simulate a synchronous render stall. */
+        }
+      }, durationMs);
+      await page.waitForTimeout(650);
+    };
+
+    await test.step("A slow initial render and separate loading stalls keep views open", async () => {
+      await stall(5_500);
+      await stall(2_500);
+      await stall(2_500);
+      await expect(pausedViews).toHaveCount(0);
+      await expect(preview).toBeVisible();
+    });
+
+    /* Hidden tabs do not warn, and becoming visible starts a fresh sample. */
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await stall();
+    await expect(pausedViews).toHaveCount(0);
+    await expect(popup).toHaveCount(0);
+    await page.evaluate(() => {
+      Reflect.deleteProperty(document, "hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    /* An uninterrupted freeze pauses every view without closing saved windows. */
+    await page
+      .locator(`[data-box-id="${view.id}"]`)
+      .getByTestId("dashboard.window.toggleFilterBar")
+      .dispatchEvent("pointerdown");
+    await stall();
+    await expect(popup).toHaveCount(0);
+    await expect(table).toContainText(
+      "This view was paused due to unresponsiveness.",
+    );
+    await expect(pausedViews).toHaveCount(2);
+    await expect(table.getByTestId("TableBody")).toHaveCount(0);
+    expect((await db.windows!.findOne({ id: view.id }))?.closed).toBe(false);
+    await table
+      .getByRole("button", { name: "Resume view", exact: true })
+      .click();
+    await expect(preview).toBeVisible();
+    await test.step("Sustained near-freeze frame rates pause views while moderate rendering stays usable", async () => {
+      const slowFrameSettings = {
+        viewSelector,
+        moderateDurationMs: SUSTAINED_SLOWDOWN_MS + FRAME_SAMPLE_MS,
+        nearFreezeTimeoutMs: SUSTAINED_SLOWDOWN_MS + 3 * FRAME_SAMPLE_MS,
+      };
+      const pausedAfterMs = await page.evaluate(async (renderSettings) => {
+        const { viewSelector, moderateDurationMs, nearFreezeTimeoutMs } =
+          renderSettings;
+        const root = document.querySelector(viewSelector)!;
+        const tableBody = root.querySelector('[data-command="TableBody"]')!;
+        const preview = tableBody.querySelector("[data-json-truncated]")!;
+        const template = document.createDocumentFragment();
+        for (let index = 0; index < 100; index++) {
+          template.append(preview.cloneNode(true));
+        }
+        const clonedNodes = document.createElement("div");
+        tableBody.append(clonedNodes);
+        const started = performance.now();
+        return await new Promise<number | null>((resolve) => {
+          const renderSlowFrame = () => {
+            const elapsed = performance.now() - started;
+            if (root.textContent.includes("View paused")) {
+              resolve(elapsed);
+              return;
+            }
+            if (elapsed >= moderateDurationMs + nearFreezeTimeoutMs) {
+              clonedNodes.remove();
+              resolve(null);
+              return;
+            }
+            const end =
+              performance.now() + (elapsed < moderateDurationMs ? 120 : 450);
+            while (performance.now() < end) {
+              /* Mimic unbounded JSON rendering without disabling production limits. */
+              clonedNodes.replaceChildren(template.cloneNode(true));
+              void clonedNodes.offsetHeight;
+            }
+            requestAnimationFrame(renderSlowFrame);
+          };
+          requestAnimationFrame(renderSlowFrame);
+        });
+      }, slowFrameSettings);
+      expect(pausedAfterMs).not.toBeNull();
+      expect(pausedAfterMs).toBeGreaterThan(
+        slowFrameSettings.moderateDurationMs +
+          SUSTAINED_SLOWDOWN_MS -
+          FRAME_SAMPLE_MS,
+      );
+      await expect(pausedViews).toHaveCount(2);
+    });
+    /* Paused views do not cause duplicate warnings. */
+    await stall();
+    await expect(popup).toHaveCount(0);
+
+    /* Edit formatting and visibility without remounting the paused table. */
+    await table
+      .getByRole("button", { name: "Edit columns", exact: true })
+      .click();
+    const metadataColumn = getSearchListItem(page, { dataKey: "metadata" });
+    await metadataColumn.getByTestId("W_TableMenu_ColumnList.options").click();
+    await page.getByTestId("W_TableMenu_ColumnList.format").click();
+    await page.getByRole("button", { name: "Format", exact: true }).click();
+    await page.locator('[data-key="NONE"]').click();
+    await expect
+      .poll(
+        async () =>
+          (await db.windows!.findOne({ id: view.id }))?.columns?.find(
+            (column) => column.name === "metadata",
+          )?.format?.type,
+      )
+      .toBe("NONE");
+    await page.keyboard.press("Escape");
+    await expect(pausedViews).toHaveCount(2);
+    await expect(table.getByTestId("TableBody")).toHaveCount(0);
+    await metadataColumn.click();
+    await expect
+      .poll(
+        async () =>
+          (await db.windows!.findOne({ id: view.id }))?.columns?.find(
+            (column) => column.name === "metadata",
+          )?.show,
+      )
+      .toBe(false);
+    await expect(pausedViews).toHaveCount(2);
+    await expect(table.getByTestId("TableBody")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(popup).toHaveCount(0);
+    let watchdogClosed = false;
+    watchdog.on("close", () => {
+      watchdogClosed = true;
+    });
+    const [reloadedWatchdog] = await Promise.all([
+      page.waitForEvent("worker", {
+        predicate: (worker) =>
+          worker.evaluate(
+            (name) => self.name === name,
+            PERFORMANCE_WATCHDOG_NAME,
+          ),
+      }),
+      page.reload(),
+    ]);
+    await expect.poll(() => watchdogClosed).toBe(true);
+    await expect(table.getByText("View paused", { exact: true })).toBeVisible();
+    await table
+      .getByRole("button", { name: "Resume view", exact: true })
+      .click();
+    await expect(table.getByTestId("TableBody")).toBeVisible();
+    await expect(preview).toHaveCount(0);
+    /* Resume persists recovery state and records a single activity event. */
+    const savedState = await page.evaluate(
+      (key) =>
+        JSON.parse(sessionStorage.getItem(key)!) as PerformanceMonitorState,
+      storageKey,
+    );
+    expect(savedState.active).toBe(true);
+    expect(savedState).not.toHaveProperty("pendingViewIds");
+    expect(savedState.events.slice(-2)).toMatchObject([
+      { action: "slowdown" },
+      { action: "resume" },
+    ] satisfies Pick<PerformanceEvent, "action">[]);
+
+    /* The worker detects the stall before the blocked main thread can yield. */
+    type ObservedWatchdog = {
+      postMessage: (message: WatchdogEvent) => void;
+      detectedAt: number | undefined;
+    };
+    await reloadedWatchdog.evaluate(() => {
+      const workerScope = self as unknown as ObservedWatchdog;
+      const postMessage = workerScope.postMessage.bind(self);
+      workerScope.detectedAt = undefined;
+      workerScope.postMessage = (message) => {
+        if (message.type === "stall") workerScope.detectedAt = Date.now();
+        postMessage(message);
+      };
+    });
+    const { startedAt, endedAt } = await page.evaluate((stallMs) => {
+      const startedAt = Date.now();
+      const end = performance.now() + stallMs + 1_600;
+      while (performance.now() < end) {
+        /* Block rendering while the worker independently queues recovery. */
+      }
+      return { startedAt, endedAt: Date.now() };
+    }, STALL_MS);
+    const detectedAt = await reloadedWatchdog.evaluate(
+      () => (self as unknown as ObservedWatchdog).detectedAt,
+    );
+    expect(detectedAt).toBeGreaterThan(startedAt);
+    expect(detectedAt).toBeLessThan(endedAt - 750);
+    await expect(popup).toHaveCount(0);
+    await expect(pausedViews).toHaveCount(2);
+    await table
+      .getByRole("button", { name: "Resume view", exact: true })
+      .click();
+    await expect(table.getByTestId("TableBody")).toBeVisible();
+
+    /* Reload during a stall recovers automatically. */
+    await Promise.all([
+      page.waitForEvent("domcontentloaded", TWENTY_SECONDS_OR_MORE),
+      page.evaluate((stallMs) => {
+        const end = performance.now() + stallMs + 1_000;
+        while (performance.now() < end) {
+          /* Reload before the heartbeat can observe this frozen task. */
+        }
+        location.reload();
+      }, STALL_MS),
+    ]);
+    await expect(pausedViews).toHaveCount(2);
+    await expect(popup).toHaveCount(0);
+    await expect(table.getByTestId("TableBody")).toHaveCount(0);
+    await table
+      .getByRole("button", { name: "Resume view", exact: true })
+      .click();
+    await expect(table.getByTestId("TableBody")).toBeVisible();
+
+    /* Worker loading failures retain automatic recovery through the fallback. */
+    await page.route(reloadedWatchdog.url(), (route) => route.abort());
+    await page.reload();
+    await expect(table.getByTestId("TableBody")).toBeVisible();
+    await stall();
+    await expect(pausedViews).toHaveCount(2);
+    await expect(popup).toHaveCount(0);
+
+    /* Explicit recovery works even without persisted state. */
+    await page.evaluate((key) => sessionStorage.removeItem(key), storageKey);
+    const recoveryUrl = new URL(dashboardUrl);
+    recoveryUrl.searchParams.set(
+      PERFORMANCE_RECOVERY_QUERY.parameter,
+      PERFORMANCE_RECOVERY_QUERY.value,
+    );
+    await page.goto(recoveryUrl.href);
+    await expect(pausedViews).toHaveCount(2);
+    await expect(table.getByTestId("TableBody")).toHaveCount(0);
+    await page
+      .locator(`[data-box-id="${view.id}"]`)
+      .getByTestId("dashboard.window.close")
+      .click();
+    await expect
+      .poll(async () => (await db.windows!.findOne({ id: view.id }))?.closed)
+      .toBe(true);
+    await expect(table).toHaveCount(0);
+    expect(
+      await page.evaluate(
+        (key) => sessionStorage.getItem(key)?.length,
+        storageKey,
+      ),
+    ).toBeLessThan(32_000);
+    await test.step("Opening File versions after a previous pause renders its rows", async () => {
+      const project = await deployment.connectProjectAs("admin");
+      const fileName = "watchdog-fixture.txt";
+      await project.db.files!.insert!({
+        data: Buffer.from("File version preview"),
+        original_name: fileName,
+      });
+      await page.goto(dashboardUrl);
+      await expect(pausedViews).toHaveCount(1);
+      await openTable(page, fileVersionsTable, true);
+      const fileVersions = getTableWindow(page, fileVersionsTable);
+      await expect(fileVersions).toContainText(fileName);
+      await page.reload();
+      await expect(fileVersions).toContainText(fileName);
+      await expect(pausedViews).toHaveCount(1);
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
 
 test("Table counts are inferred and never block rows or run when disabled", async ({
   page,
@@ -885,7 +1287,10 @@ test("Table tests", async ({ page }) => {
     await getSearchListItem(page, { dataKey: "users" }).click();
     const usersTable = await getTableWindow(page, "users");
 
-    await test.step("Column resize clears its highlight when released over table rows", async () => {
+    await test.step("Column resize survives a header update and clears its highlight on release over rows", async () => {
+      const { db } = await deployment.connectStateAs("admin");
+      const usersWindow = await db.windows!.findOne({ table_name: "users" });
+      if (!usersWindow) throw new Error("Expected a users table window");
       const columnHeader = usersTable
         .getByTestId("TableHeader")
         .locator(getDataKey("id"));
@@ -898,6 +1303,11 @@ test("Table tests", async ({ page }) => {
       await page.mouse.move(resizeStartX, resizeStartY);
       await page.mouse.down();
       await expect(columnHeader).toHaveClass(/resizing-ew/);
+      await db.windows!.update(
+        { id: usersWindow.id },
+        { options: { ...usersWindow.options, showSubLabel: true } },
+      );
+      await expect(columnHeader.getByTitle("Primary key")).toBeVisible();
       await page.mouse.move(resizeStartX + 40, resizeStartY + 50, {
         steps: 5,
       });
@@ -910,6 +1320,10 @@ test("Table tests", async ({ page }) => {
           ),
         )
         .toBeGreaterThan(columnBounds.width);
+      await db.windows!.update(
+        { id: usersWindow.id },
+        { options: usersWindow.options },
+      );
     });
 
     await test.step("View resize works after repeatedly locking and unlocking the layout", async () => {
@@ -1084,7 +1498,8 @@ test("Table tests", async ({ page }) => {
         {
           options: {
             ...mapWindow.options,
-            tileURLs: [tileURL],
+            /* Pasted URLs with surrounding whitespace must still load as MVT. */
+            tileURLs: [` ${tileURL}\n`],
             basemapOpacity: 1,
             extentBehavior: "freeRoam",
           },
@@ -1124,6 +1539,9 @@ test("Table tests", async ({ page }) => {
             );
           },
           initialViewState: { [view.id]: { longitude, latitude, zoom: 14 } },
+          layers: deck.props.layers.map((layer) =>
+            layer && "clone" in layer ? layer.clone({ pickable: true }) : layer,
+          ),
         });
       });
       await expect
@@ -1172,8 +1590,8 @@ test("Table tests", async ({ page }) => {
           [201, 200, 187],
           [237, 235, 219],
         ]);
-      await test.step("Labels have a halo and hide duplicate places and overlapping towns at intermediate and high zoom", async () => {
-        for (const zoom of [10.2, 10.5, 10.8, 11, 14, 17]) {
+      await test.step("Zoom adds motorways and local detail while place labels keep their halos and avoid collisions", async () => {
+        for (const zoom of [7, 8, 10.2, 10.5, 10.8, 11, 14, 17]) {
           await canvas.evaluate((canvasElement, zoom) => {
             const deck = (canvasElement as HTMLCanvasElement)._deckgl;
             const [view] = deck?.getViews() ?? [];
@@ -1190,11 +1608,6 @@ test("Table tests", async ({ page }) => {
               Math.PI;
             deck.setProps({
               initialViewState: { [view.id]: { longitude, latitude, zoom } },
-              layers: deck.props.layers.map((layer) =>
-                layer && "clone" in layer ?
-                  layer.clone({ pickable: true })
-                : layer,
-              ),
             });
           }, zoom);
           await expect
@@ -1205,6 +1618,19 @@ test("Table tests", async ({ page }) => {
                   const deck = mapCanvas._deckgl;
                   const viewport = deck?.getViewports()[0];
                   if (!deck || !viewport) return undefined;
+                  const basemapState = deck.props.layers.find(
+                    (layer): layer is MVTLayer =>
+                      !!layer && "id" in layer && layer.id === "basemap-vector",
+                  )?.state;
+                  const tile = basemapState?.tileset?.selectedTiles?.find(
+                    (tile) =>
+                      tile.isLoaded &&
+                      tile.index.z === Math.min(Math.round(viewport.zoom), 14),
+                  );
+                  if (!tile?.layers) return undefined;
+                  const roads = tile.layers.find((layer) =>
+                    layer.id.endsWith("-streets"),
+                  )?.props.data;
                   deck.redraw("Check vector labels");
                   const labels = deck.pickObjects({
                     x: viewport.width / 2 - 180,
@@ -1252,11 +1678,22 @@ test("Table tests", async ({ page }) => {
                   return {
                     labels: Array.from(visiblePlacesByLocation.values()),
                     hasHalo: haloPixels > 10,
+                    roadKinds:
+                      Array.isArray(roads) ?
+                        roads.map((road) => road.properties.kind).sort()
+                      : [],
                   };
                 }),
               TWENTY_SECONDS_OR_MORE,
             )
-            .toEqual({ labels: ["Milton Keynes"], hasHalo: true });
+            .toEqual({
+              labels: ["Milton Keynes"],
+              hasHalo: true,
+              roadKinds:
+                zoom < 8 ? []
+                : zoom < 10 ? ["motorway"]
+                : ["motorway", "rail"],
+            });
         }
       });
       await test.step("Labels collide across tile boundaries and stay visible after scroll zooming without panning", async () => {

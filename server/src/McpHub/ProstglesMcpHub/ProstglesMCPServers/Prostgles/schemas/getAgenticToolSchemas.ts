@@ -7,7 +7,7 @@ import { getJSONBSchemaAsJSONSchema, omitKeys } from "prostgles-types";
 import { getDefineAgenticWorkflowTsWithDbAndMcpTypes } from "../agenticWorkflow/runtimeSetup/getDefineAgenticWorkflowTsWithDbAndMcpTypes";
 import { getWorkflowDeclaration } from "../agenticWorkflow/runtimeSetup/getWorkflowDeclaration";
 import { WORKFLOW_MODULE_NAME } from "../agenticWorkflow/runtimeSdk/workflowConstants";
-import { CHEAPER_AGENTIC_MODEL_RANKING } from "@src/serverFunctions/askLLM/refreshModels";
+import { CHEAPER_AGENTIC_MODEL_RANKING } from "@src/serverFunctions/askLLM/fetchModels";
 
 const name = "create_agentic_workflow" as const;
 export const getAgenticWorkflowToolSchema = async ({

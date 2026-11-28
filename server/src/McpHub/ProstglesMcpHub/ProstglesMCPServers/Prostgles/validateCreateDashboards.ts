@@ -10,7 +10,7 @@ import type { DetailedTableFilterGroup } from "./agenticWorkflow/runtimeSdk/defi
 
 export const validateCreateDashboards = async (
   prostglesWorkspaces: any[],
-  { chat, connection_id, user_id }: McpCallContext,
+  { chat, connection_id, user_id, jobRunId }: McpCallContext,
 ) => {
   if (!prostglesWorkspaces.length) {
     throw new Error("prostglesWorkspaces must have at least one workspace");
@@ -22,6 +22,7 @@ export const validateCreateDashboards = async (
   const { clientDb: _clientDb } = await getClientDBHandlersForChat(
     { ...chat, connection_id },
     user_id,
+    jobRunId,
   );
   const clientDb = _clientDb as DBHandlerServer;
 
@@ -45,9 +46,9 @@ export const validateCreateDashboards = async (
               const getSelectItem = ({
                 computedConfig,
                 nested,
-              }: Pick<TableColumn, "computedConfig" | "nested">):
-                | Record<string, unknown>
-                | 1 => {
+                format,
+              }: Pick<TableColumn, "computedConfig" | "nested" | "format">):
+                Record<string, unknown> | 1 => {
                 if (computedConfig) {
                   return {
                     ["$" + computedConfig.aggregation]:
@@ -80,15 +81,19 @@ export const validateCreateDashboards = async (
                   };
                 }
 
+                if (format?.type === "Mapped" && format.params.column) {
+                  return { $column: [format.params.column] };
+                }
                 return 1;
               };
 
-              columns?.forEach(({ name, nested, computedConfig }) => {
+              columns?.forEach((column) => {
+                const { name } = column;
                 if (!name) {
                   return `Column name is required for table windows. Problem found in workspace ${workspace.name}, window ${window.id}`;
                 }
 
-                select[name] = getSelectItem({ computedConfig, nested });
+                select[name] = getSelectItem(column);
               });
 
               const orderBy = sort

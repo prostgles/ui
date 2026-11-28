@@ -31,6 +31,7 @@ export type JSONBSchemaCommonProps = Pick<Prgl, "db" | "tables"> & {
   allowIncomplete?: boolean;
   debounceInputs?: boolean;
   noLabels?: boolean;
+  labelStyle?: React.CSSProperties;
   schemaStyles?: {
     path: string[];
     style?: React.CSSProperties;

@@ -25,6 +25,17 @@ export const createVectorBasemapFixture = () => {
     },
     {
       name: "streets",
+      properties: { kind: "motorway" },
+      geometry: {
+        type: "LineString",
+        coordinates: [
+          [0.1, 0.1],
+          [0.2, 0.1],
+        ],
+      },
+    },
+    {
+      name: "streets",
       properties: { kind: "rail", rail: true, bridge: true },
       geometry: {
         type: "LineString",

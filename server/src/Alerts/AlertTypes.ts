@@ -1,3 +1,4 @@
+import type { AlertSchedule } from "@common/managedTableSchema";
 import type { FullFilter, MaybePromise } from "prostgles-types";
 import type {
   DBHandlerServer,
@@ -35,7 +36,7 @@ export type AlertsOptions<S = void> = {
 export type AlertRule<S = void> = {
   name: string;
   enabled: boolean;
-  schedule: { cron: string; timezone: string };
+  schedule: AlertSchedule;
   /** Matching active users are resolved when the alert runs. */
   userFilter: FullFilter<{ id: string; username: string; type: string }, void>;
   channels: string[];

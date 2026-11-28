@@ -1,13 +1,15 @@
 import type { AlertFieldName } from "@common/managedTableSchema";
 import { FlexCol } from "@components/Flex";
 import { FormFieldCodeEditor } from "@components/FormField/FormFieldCodeEditor";
-import { JSONBSchemaLookupMatch } from "@components/JSONBSchema/JSONBSchemaLookup";
+import { JSONBSchema } from "@components/JSONBSchema/JSONBSchema";
 import React from "react";
 import type { SmartFormFieldProps } from "../../../SmartForm/SmartFormField/SmartFormField";
 import type { AsJSON } from "../../../SmartForm/SmartFormField/useSmartFormFieldAsJSON";
-import { AlertChannelsEditor } from "./AlertChannelsEditor";
 import { AlertDefinitionEditor } from "./AlertDefinitionEditor";
-import { AlertFieldSummary } from "./AlertFieldSummary";
+import {
+  AlertFieldSummary,
+  type AlertFieldSummaryProps,
+} from "./AlertFieldSummary";
 import { AlertRecipientsEditor } from "./AlertRecipientsEditor";
 import { AlertScheduleEditor } from "./AlertScheduleEditor";
 
@@ -40,7 +42,7 @@ export const AlertFieldEditor = ({
           readOnly={readOnly}
         />
       : readOnly ?
-        <AlertFieldSummary field={field} value={value} />
+        <AlertFieldSummary {...({ field, value } as AlertFieldSummaryProps)} />
       : field === "definition" ?
         <AlertDefinitionEditor
           value={value}
@@ -50,19 +52,19 @@ export const AlertFieldEditor = ({
         />
       : field === "user_filter" ?
         <AlertRecipientsEditor value={value} onChange={onChange} />
-      : (
-        field === "channels" &&
-        column.jsonbSchema &&
-        JSONBSchemaLookupMatch(column.jsonbSchema) &&
-        column.jsonbSchema.type === "ValueLookup[]"
-      ) ?
-        <AlertChannelsEditor
-          schema={column.jsonbSchema}
-          value={value}
-          onChange={onChange}
-          db={db}
-        />
-      : <AlertScheduleEditor value={value} onChange={onChange} />}
+      : field === "schedule" ?
+        <AlertScheduleEditor value={value} onChange={onChange} />
+      : column.jsonbSchema && (
+          <JSONBSchema
+            schema={column.jsonbSchema}
+            value={value}
+            onChange={onChange}
+            db={db}
+            tables={tables}
+            noLabels
+          />
+        )
+      }
     </FlexCol>
   );
 };

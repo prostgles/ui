@@ -1,39 +1,35 @@
-import type { DataRow } from "@common/utils";
 import { FlexCol } from "@components/Flex";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import type { DBSchemaTable, JobControlBinding } from "prostgles-types";
 import React from "react";
 import { SmartCardList } from "../SmartCardList/SmartCardList";
 import { ActionColumnWorkflows } from "../W_Table/ColumnMenu/ColumnDisplayFormat/ActionColumnWorkflows";
 import { InfoRow } from "@components/InfoRow";
 
 export const JobActionDetails = ({
-  job,
-  row,
-  table,
+  tableName,
+  jobId,
+  emptyMessage,
   onClose,
 }: {
-  job: JobControlBinding;
-  row: DataRow;
-  table: DBSchemaTable;
+  tableName: string;
+  jobId: string | undefined;
+  emptyMessage: string | undefined;
   onClose: VoidFunction;
 }) => {
   const prgl = usePrgl();
-  const jobIdMaybe = row[job.columnName];
-  const jobId = typeof jobIdMaybe === "string" ? jobIdMaybe : undefined;
-  const jobTableHandler = prgl.db[job.tableName];
-  const jobTable = prgl.tables.find((table) => table.name === job.tableName);
+  const jobTableHandler = prgl.db[tableName];
+  const jobTable = prgl.tables.find((table) => table.name === tableName);
   return (
     <section aria-label="Job details" className="min-w-0">
       <FlexCol className="gap-p5">
         {!jobId ?
           <InfoRow variant="filled" color="info">
-            Job has not started
+            {emptyMessage ?? "Job has not started"}
           </InfoRow>
         : jobTable && jobTableHandler?.find ?
           <SmartCardList
             {...prgl}
-            tableName={job.tableName}
+            tableName={tableName}
             filter={{ id: jobId }}
             cardMode="summary"
             flat={false}
@@ -45,12 +41,9 @@ export const JobActionDetails = ({
             noDataComponentMode="hide-all"
           />
         : <div>Job details unavailable</div>}
-        <ActionColumnWorkflows
-          invocationId={jobId}
-          row={row}
-          table={table}
-          onOpen={onClose}
-        />
+        {jobId && (
+          <ActionColumnWorkflows invocationId={jobId} onOpen={onClose} />
+        )}
       </FlexCol>
     </section>
   );

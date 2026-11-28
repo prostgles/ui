@@ -1,3 +1,4 @@
+import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import { MonacoCodeInMarkdown } from "@components/Chat/MonacoCodeInMarkdown/MonacoCodeInMarkdown";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
@@ -7,45 +8,68 @@ import { SvgIcon } from "@components/SvgIcon";
 import { Pagination, usePagination } from "@components/Table/Pagination";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { isObject, tryCatchV2 } from "prostgles-types";
-import React, { useMemo } from "react";
+import React, { useMemo, useEffect } from "react";
 import { SmartCard } from "src/dashboard/SmartCard/SmartCard";
 import type { ProstglesMCPToolsProps } from "../ProstglesToolUseMessage";
 import { useToolUseResultString } from "./common/useToolUseResultString";
 
 export const DatabaseToolCall = ({
-  toolUseContent,
+  toolUseContent: { name, input },
   resultContent,
 }: ProstglesMCPToolsProps) => {
   const { db, tables, methods, sql } = usePrgl();
   const resultString = useToolUseResultString(resultContent);
-  const result = useMemo(() => {
+  const isInsert =
+    name === getProstglesMCPFullToolName("db", "insert") ||
+    name === getProstglesMCPFullToolName("db", "insertMany");
+  const insertData = isInsert ? input?.data : undefined;
+
+  const cardData = useMemo(() => {
+    if (insertData) return insertData;
     if (!resultContent) return;
-    return "structuredContent" in resultContent ?
-        resultContent.structuredContent
-      : tryCatchV2(() => JSON.parse(resultString ?? "") as unknown).data;
-  }, [resultContent, resultString]);
+    if (
+      "structuredContent" in resultContent &&
+      resultContent.structuredContent !== undefined
+    ) {
+      return resultContent.structuredContent;
+    }
+    return tryCatchV2(() => JSON.parse(resultString ?? "") as unknown).data;
+  }, [insertData, resultContent, resultString]);
+
   const pagination = usePagination(25);
-  const tableName =
-    typeof toolUseContent.input?.tableName === "string" ?
-      toolUseContent.input.tableName
-    : "";
+  const tableName = typeof input?.tableName === "string" ? input.tableName : "";
   const table = tables.find((table) => table.name === tableName);
 
-  if (!resultContent) return <Loading />;
-  if (resultContent.is_error) {
+  const rows =
+    Array.isArray(cardData) && cardData.every(isObject) ? cardData
+    : isObject(cardData) ? [cardData]
+    : undefined;
+
+  useEffect(() => {
+    if (!rows) return;
+    const lastPage = Math.max(0, Math.ceil(rows.length / pagination.limit) - 1);
+    if (pagination.page > lastPage) {
+      pagination.onPageChange(lastPage);
+    }
+  }, [
+    pagination.limit,
+    pagination.onPageChange,
+    pagination.page,
+    rows?.length,
+  ]);
+
+  if (!resultContent && !insertData) {
+    return <Loading />;
+  }
+  if (resultContent?.is_error) {
     return <ErrorComponent error={resultString || "Tool call failed"} />;
   }
 
-  const returnedRows =
-    Array.isArray(result) && result.every(isObject) ? result
-    : isObject(result) ? [result]
-    : undefined;
-
-  if (!returnedRows) {
-    return result === undefined && !resultString ?
+  if (!rows) {
+    return cardData === undefined && !resultString ?
         <InfoRow color="info">No result returned</InfoRow>
       : <DatabaseToolCallValue
-          value={result === undefined ? resultString : result}
+          value={cardData === undefined ? resultString : cardData}
         />;
   }
 
@@ -53,12 +77,10 @@ export const DatabaseToolCall = ({
     <FlexCol className="DatabaseToolCall gap-p5">
       <FlexRow className="gap-p5">
         {table?.icon && <SvgIcon icon={table.icon} size={24} />}
-        <h4 className="m-0">
-          {`${table?.label ?? tableName} (${returnedRows.length})`}
-        </h4>
+        <h4 className="m-0">{`${table?.label ?? tableName} (${rows.length})`}</h4>
       </FlexRow>
-      {!returnedRows.length && <InfoRow color="info">No records</InfoRow>}
-      {returnedRows
+      {!rows.length && <InfoRow color="info">No records</InfoRow>}
+      {rows
         .slice(pagination.offset, pagination.offset + pagination.limit)
         .map((row, index) => (
           <SmartCard
@@ -70,7 +92,7 @@ export const DatabaseToolCall = ({
             tableName={tableName}
             columns={table?.columns ?? []}
             defaultData={row}
-            fullData={{ rows: returnedRows, index: pagination.offset + index }}
+            fullData={{ rows, index: pagination.offset + index }}
             showViewEditBtn={false}
             fieldConfigs={Object.keys(row).map((name) => ({
               name,
@@ -90,7 +112,7 @@ export const DatabaseToolCall = ({
             }))}
           />
         ))}
-      <Pagination {...pagination} totalRows={returnedRows.length} />
+      <Pagination {...pagination} totalRows={rows.length} />
     </FlexCol>
   );
 };

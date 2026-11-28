@@ -7,7 +7,10 @@ import { getTableCardColumns } from "../../SmartCard/getTableCardColumns";
 import { RenderColumn } from "../../W_Table/RenderColumn/RenderColumn";
 import { getColumnsWithInfo } from "../../W_Table/tableUtils/getColumnsWithInfo";
 import { getTableSelect } from "../../W_Table/tableUtils/getTableSelect";
-import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
+import {
+  MAX_NESTED_JOIN_DEPTH,
+  type ColumnConfig,
+} from "@common/ColumnConfig/ColumnConfig";
 import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
 import { isEmptyColumnValue } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 
@@ -26,6 +29,7 @@ export const getTableCardFieldConfigs = async ({
   hideColumns?: string[];
 }): Promise<FieldConfig[]> => {
   const columns = getColumnsWithInfo(table.name, tables, columnConfig, {
+    maxReferenceDepth: MAX_NESTED_JOIN_DEPTH,
     showAllColumns: cardMode !== "summary" || hasCardFieldLists(table.card),
   });
   const visibleColumns = columns.filter(
@@ -37,10 +41,15 @@ export const getTableCardFieldConfigs = async ({
           name === column.defaultConfig?.nested?.fallbackColumn,
       ),
   );
-  const { avatarColumn, headerColumn, headerColumns, bodyColumns } =
-    getTableCardColumns(table, visibleColumns, cardMode);
+  const {
+    avatarColumn,
+    headerColumn,
+    headerColumns,
+    bodyColumns,
+    headerActionColumns,
+  } = getTableCardColumns(table, visibleColumns, cardMode);
   const displayedColumns = [
-    ...headerColumns.map((column) => ({
+    ...[...headerColumns, ...headerActionColumns].map((column) => ({
       column,
       hideLabel: true,
       style: {},
@@ -48,21 +57,23 @@ export const getTableCardFieldConfigs = async ({
     })),
     ...bodyColumns,
   ];
+  const displayedNames = new Set(
+    displayedColumns.map(({ column }) => column.name),
+  );
   const { select } = await getTableSelect(
-    {
-      table_name: table.name,
-      columns: columns.map((column) => ({
-        ...column,
-        show: displayedColumns.some(
-          ({ column: displayed }) => displayed.name === column.name,
-        ),
-      })),
-    },
+    { table_name: table.name, columns: columnConfig },
     tables,
     db,
     {},
     true,
     methods,
+    {
+      columns: columns.map((column) => ({
+        ...column,
+        show: displayedNames.has(column.name),
+      })),
+      joinDepth: 0,
+    },
   );
   return [
     ...displayedColumns.map(({ column: config, ...field }): FieldConfig => ({
@@ -75,6 +86,7 @@ export const getTableCardFieldConfigs = async ({
         : undefined,
       label: field.hideLabel ? "" : config.label,
       cardSection: field.cardSection,
+      cardHeaderActionOnly: headerActionColumns.includes(config),
       cardHeader:
         headerColumns.includes(config) ?
           {
@@ -97,10 +109,7 @@ export const getTableCardFieldConfigs = async ({
       ),
     })),
     ...Object.entries(select)
-      .filter(
-        ([name]) =>
-          !displayedColumns.some(({ column }) => column.name === name),
-      )
+      .filter(([name]) => !displayedNames.has(name))
       .map(([name, select]) => ({ name, select, hide: true })),
   ];
 };

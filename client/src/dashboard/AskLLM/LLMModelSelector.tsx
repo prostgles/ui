@@ -138,7 +138,7 @@ export const LLMModelSelector = ({
                 onClickPromise={async () => {
                   setRefreshing(true);
                   await dbsMethods
-                    .refreshModels?.()
+                    .fetchModels?.()
                     .finally(() => setRefreshing(false));
                 }}
                 color="action"

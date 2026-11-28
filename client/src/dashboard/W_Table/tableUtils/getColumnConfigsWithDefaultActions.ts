@@ -53,7 +53,7 @@ export const getColumnConfigsWithDefaultActions = (
     new Set(
       functions.flatMap(({ methodName }) => {
         const job = methods[methodName]?.jobControl;
-        return job ? [job.columnName] : [];
+        return job?.triggerRowArgName ? [job.rowJobIdColumn] : [];
       }),
     ),
   );

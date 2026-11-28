@@ -97,10 +97,6 @@ export type TableProps<Sort extends ColumnSortSQL> = {
   rowStyle?: React.CSSProperties;
   className?: string;
   showSubLabel?: boolean;
-  /**
-   * Used to render add row button
-   */
-  afterLastRowContent?: React.ReactNode;
   enableExperimentalVirtualisation?: boolean;
 };
 
@@ -157,7 +153,6 @@ export const Table = <Sort extends ColumnSortSQL>(
           maxRowHeight={props.maxRowHeight}
           maxRowsPerPage={maxRowsPerPage}
           activeRowStyle={props.activeRowStyle}
-          afterLastRowContent={props.afterLastRowContent}
           bodyClass={props.bodyClass}
           rowClass={props.rowClass}
           rowStyle={props.rowStyle}

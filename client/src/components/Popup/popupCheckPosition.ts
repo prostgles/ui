@@ -101,7 +101,7 @@ export const popupCheckPosition = function (this: Popup) {
         positionAnchor: this.cssAnchor.name,
         positionArea: "bottom span-right",
         positionTryFallbacks:
-          "flip-inline, flip-block, flip-inline flip-block, --popup-viewport",
+          "flip-inline, flip-block, flip-inline flip-block, --popup-viewport-left, --popup-viewport",
         width: "max-content",
         height: "max-content",
         margin: 0,

@@ -3,7 +3,7 @@ import {
   getTableFilterFromDetailedGroupFilter,
   type GroupedDetailedFilter,
 } from "./filterUtils";
-import { parsedJoinPathSchema } from "prostgles-types";
+import { getKeys, parsedJoinPathSchema } from "prostgles-types";
 
 export const ACTION_VARIANTS = ["text", "faded", "filled", "outline"] as const;
 export const ACTION_COLORS = [
@@ -17,16 +17,6 @@ export const ACTION_COLORS = [
   "transparent",
   "white",
 ] as const;
-export const ACTION_PROPERTIES = [
-  "text",
-  "icon",
-  "variant",
-  "color",
-  "disabledInfo",
-  "isLoading",
-] as const;
-export type ActionProperty = (typeof ACTION_PROPERTIES)[number];
-
 export const actionButtonStateSchema = {
   text: { type: "string", optional: true },
   icon: { type: "string", optional: true },
@@ -36,9 +26,22 @@ export const actionButtonStateSchema = {
   isLoading: { type: "boolean", optional: true },
 } as const;
 
+const actionDisplayStateSchema = {
+  ...actionButtonStateSchema,
+  cardHeaderIcon: {
+    type: "string",
+    optional: true,
+    nullable: true,
+    description:
+      "Show the action in the card title using this icon. Set to null to keep it in the card body.",
+  },
+} as const;
+
 export type ActionButtonState = JSONB.GetObjectType<
-  typeof actionButtonStateSchema
+  typeof actionDisplayStateSchema
 >;
+export type ActionProperty = keyof ActionButtonState;
+export const ACTION_PROPERTIES = getKeys(actionDisplayStateSchema);
 
 export const actionColumnParamsSchema = {
   methodName: "string",
@@ -63,11 +66,11 @@ export const actionColumnParamsSchema = {
             { $or: { arrayOf: { record: { values: "any" } } } },
           ],
         },
-        value: { type: actionButtonStateSchema },
+        value: { type: actionDisplayStateSchema },
       },
     },
   },
-  defaultValue: { type: actionButtonStateSchema, optional: true },
+  defaultValue: { type: actionDisplayStateSchema, optional: true },
 } as const;
 
 export const actionColumnsParamsSchema = {

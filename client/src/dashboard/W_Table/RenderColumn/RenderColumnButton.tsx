@@ -1,4 +1,4 @@
-import Btn from "@components/Btn";
+import Btn, { type BtnProps } from "@components/Btn";
 import type { DetailedFilterBase } from "@common/filterUtils";
 import React from "react";
 import { _PG_numbers, includes } from "prostgles-types";
@@ -8,7 +8,11 @@ import { ViewMoreSmartCardList } from "../../SmartForm/SmartFormField/ViewMoreSm
 import { LinkedRecordButton } from "../ColumnMenu/ColumnDisplayFormat/LinkedRecordButton";
 import type { LinkedRecordsSearchFilter } from "../ColumnMenu/ColumnDisplayFormat/getLinkedRecordsFilter";
 import type { RenderColumnProps } from "./RenderColumn";
-import { getColumnValueStyle, StyledCell } from "./StyledTableColumn";
+import {
+  getColumnButtonColors,
+  getColumnValueStyle,
+  StyledCell,
+} from "./StyledTableColumn";
 import { getColumnFormat } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 export type RelatedRecordsContext = {
@@ -23,6 +27,7 @@ type Props = Pick<RenderColumnProps, "table" | "tables" | "barchartVals"> & {
     Pick<RenderColumnProps["column"], "udt_name" | "tsDataType">;
   row: Record<string, unknown>;
   children: React.ReactNode;
+  defaultToCard?: boolean;
   relatedRecords?: RelatedRecordsContext;
 };
 
@@ -33,6 +38,7 @@ export const RenderColumnButton = ({
   barchartVals,
   row,
   children,
+  defaultToCard,
   relatedRecords,
 }: Props) => {
   const { db, methods, sql } = usePrgl();
@@ -46,29 +52,26 @@ export const RenderColumnButton = ({
   if (!targetTable || !db[table.name]?.find) {
     return fallback;
   }
+  const recordVariant = defaultToCard ? "card" : "text";
   const variant =
     column.style?.buttonVariant ??
-    (column.nested?.display?.type === "drillable-records" ? "faded" : "text");
+    (relatedRecords?.rowFilter ? recordVariant
+    : column.nested?.display?.type === "drillable-records" ? "faded"
+    : "text");
   const buttonProps = {
     variant,
     className: `max-w-full text-ellipsis ${includes(_PG_numbers, column.udt_name) ? "as-end" : "as-start"}`,
     style: {
       padding: "4px 8px",
-      borderRadius: "12px",
+      borderRadius: variant === "card" ? undefined : "12px",
       minHeight: "unset",
       minWidth: "unset",
       fontSize: "inherit",
       lineHeight: "inherit",
       ...(variant === "text" && !colors?.chipColor && { padding: 0 }),
-      ...(colors?.textColor && { color: colors.textColor }),
-      ...(colors?.chipColor || colors?.cellColor ?
-        {
-          backgroundColor: colors.chipColor ?? colors.cellColor,
-        }
-      : {}),
-      ...(colors?.borderColor && { border: `1px solid ${colors.borderColor}` }),
+      ...getColumnButtonColors(colors),
     },
-  };
+  } satisfies BtnProps;
 
   if (relatedRecords?.rowFilter) {
     return (

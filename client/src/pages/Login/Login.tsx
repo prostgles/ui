@@ -83,6 +83,7 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
         <FormField
           key="username"
           id="username"
+          size="default"
           label="Email"
           value={username}
           type="username"
@@ -97,6 +98,7 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
         <FormField
           key="password"
           id="password"
+          size="default"
           label="Password"
           value={password}
           type="password"
@@ -113,6 +115,7 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
           <FormField
             key="new-password"
             id="new-password"
+            size="default"
             label="Confirm password"
             value={confirmPassword}
             type="password"
@@ -124,6 +127,7 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
           <FormField
             key="email-verification-code"
             id="email-verification-code"
+            size="default"
             label="Email verification code"
             value={formHandlers.emailVerificationCode}
             type="text"

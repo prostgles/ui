@@ -1,8 +1,10 @@
+import { getDetailedFilterOperators } from "./filterOperators";
+
 /**
+ * Keep these declarations self-contained. The dashboard tool distributes this file on its own.
  * IMPORTANT: all table names in this file MUST be after quote_ident() has been applied.
  * For example, MY_Table will appear as '"MY_Table"' in any of the table name related properties below.
  */
-
 export type LayoutItem = {
   /**
    * UUID of the window
@@ -73,7 +75,7 @@ type LinkedDataChart = {
  */
 type LinkedDataTable = {
   limit: number;
-  columns: (Omit<TableColumn, "nested"> & {
+  columns: (TableColumn & {
     /** Render a value as a button opening its contributing records; useful for aggregates. */
     display?: "drillable-records";
   })[];
@@ -84,7 +86,7 @@ type LinkedDataTable = {
         /** Auto hides labels for one column and places them above multiple columns. */
         labels?: "auto" | "none" | "inline" | "above";
       }
-    | { type: "drillable-records" };
+    | { type: "drillable-records"; useFallbackAsLabel?: boolean };
 };
 
 /**
@@ -129,26 +131,35 @@ type LinkedData = {
 
 type Comparator = "$eq" | "$ne" | "$lt" | "$lte" | "$gt" | "$gte";
 
-type BasicFilter = {
+export type BaseFilter = {
+  minimised?: boolean;
+  disabled?: boolean;
+};
+export const JOINED_FILTER_TYPES = [
+  "$existsJoined",
+  "$notExistsJoined",
+] as const;
+
+type BasicFilter = BaseFilter & {
   /**
    * Column name
    */
   fieldName: string;
 } & (
-  | {
-      type: "$in";
-      value: (string | null)[];
-    }
-  | {
-      /** Not in */
-      type: "$nin";
-      value: (string | null)[];
-    }
-  | {
-      type: Comparator;
-      value: string;
-    }
-);
+    | {
+        type: "$in";
+        value: (string | null)[];
+      }
+    | {
+        /** Not in */
+        type: "$nin";
+        value: (string | null)[];
+      }
+    | {
+        type: Comparator;
+        value: string;
+      }
+  );
 
 type ComplexColumnFilterFunction =
   | {
@@ -185,7 +196,7 @@ type ColumnFilter = BasicFilter | ComplexColumnFilter;
  * Filter that matches rows based on existence of related rows in another table
  */
 type JoinedFilter = Record<
-  "$existsJoined" | "$notExistsJoined",
+  (typeof JOINED_FILTER_TYPES)[number],
   {
     path: TableJoin[];
     /**
@@ -206,8 +217,66 @@ export type Filter =
       $or: FilterItem[];
     };
 
+export type ContextValue = {
+  objectName: "user";
+  objectPropertyName: string;
+};
+
+type ComplexFilterDetailed =
+  | {
+      type: "controlled";
+      funcName: string | undefined;
+      argsLeftToRight: boolean;
+      comparator: string;
+      otherField?: string | null;
+    }
+  | {
+      type: "$filter";
+      leftExpression: Record<string, any>;
+    };
+export type DetailedFilterField<SearchExpression> = BaseFilter & {
+  fieldName: string;
+  /** Restrict a term search to configured columns, including joined columns. */
+  searchColumns?: FilterSearchColumn<SearchExpression>[];
+  type?: FilterType;
+  value?: any;
+  contextValue?: ContextValue;
+  ftsFilterOptions?: {
+    lang: string;
+  };
+  complexFilter?: ComplexFilterDetailed;
+};
+export const DETAILED_FILTER_OPERATORS = getDetailedFilterOperators();
+export type FilterType = (typeof DETAILED_FILTER_OPERATORS)[number];
+
+export type FilterSearchColumn<SearchExpression> = {
+  name: string;
+  expression?: SearchExpression;
+  path?: TableJoin[];
+  filter?: DetailedFilter<SearchExpression>[];
+};
+export type DetailedFilter<SearchExpression> =
+  | DetailedFilterField<SearchExpression>
+  | DetailedJoinedFilter<SearchExpression>;
+
+export type DetailedJoinedFilter<
+  SearchExpression = Record<`$${string}`, unknown>,
+> = BaseFilter & {
+  type: (typeof JOINED_FILTER_TYPES)[number];
+  path: (string | (Pick<TableJoin, "table"> & Partial<TableJoin>))[];
+  filter:
+    | DetailedFilterField<SearchExpression>
+    | DetailedFilterGroup<SearchExpression>;
+};
+
+type DetailedFilterGroupItem<SearchExpression> =
+  DetailedFilter<SearchExpression> | DetailedFilterGroup<SearchExpression>;
+export type DetailedFilterGroup<SearchExpression> =
+  | { $and: DetailedFilterGroupItem<SearchExpression>[] }
+  | { $or: DetailedFilterGroupItem<SearchExpression>[] };
+
 type Filtering = {
-  filter?: FilterItem[];
+  filter?: (FilterItem | DetailedJoinedFilter)[];
   /** Defaults to AND */
   filterOperand?: "AND" | "OR";
 
@@ -225,6 +294,14 @@ type Filtering = {
     };
   };
 };
+
+export const COLUMN_BUTTON_VARIANTS = [
+  "text",
+  "faded",
+  "filled",
+  "outline",
+  "card",
+] as const;
 
 export type TableColumn = {
   show?: boolean;
@@ -365,14 +442,26 @@ export type TableColumn = {
       }
   ) & {
     fontWeight?: "normal" | "bold";
-    /** Defaults to faded for drillable records and text for values. */
-    buttonVariant?: "text" | "faded" | "filled" | "outline";
+    /** Multi-field drillable record summaries default to cards. Reference values use text or their configured chip style. */
+    buttonVariant?: (typeof COLUMN_BUTTON_VARIANTS)[number];
   };
 
   /**
    * If set, column value will rendered in a specific way
    */
   format?:
+    | { type: "NONE" }
+    | {
+        type: "Mapped";
+        params: {
+          column?: string;
+          values: Record<
+            string,
+            { title: string } & Pick<ActionButtonState, "icon" | "color">
+          >;
+          defaultIcon?: string;
+        };
+      }
     | { type: "Action"; params: ActionColumnParams }
     | {
         type: "ActionColumns";
@@ -450,7 +539,11 @@ export type TableColumn = {
       }
     | {
         type: "Stopwatch";
-        params: { startColumn: string; endColumn: string };
+        params: {
+          startColumn: string;
+          endColumn: string;
+          showTenths?: boolean;
+        };
       }
     | {
         /**
@@ -508,6 +601,7 @@ type ActionColumnParams = {
 type ActionButtonState = {
   text?: string;
   icon?: string;
+  cardHeaderIcon?: string | null;
   variant?: "text" | "faded" | "filled" | "outline";
   color?:
     | "default"
@@ -523,15 +617,33 @@ type ActionButtonState = {
   isLoading?: boolean;
 };
 
+export type TableViewAs =
+  | { type: "table" }
+  | { type: "json" }
+  | {
+      type: "card";
+      hideCardFieldNames?: boolean;
+      cardRows?: number;
+      hideEmptyCardCells?: boolean;
+      cardCellMinWidth?: string;
+      cardGroupBy?: string;
+      cardOrderBy?: string;
+      maxCardRowHeight?: number;
+      maxCardWidth?: string;
+    };
+
 export type TableWindowInsertModel = Filtering & {
   id: string;
   type: "table";
+  showFilters?: boolean;
   /**
    * Optional title that will be shown in the window header (Defaults to table_name).
    * Supports template variable ${rowCount} which will be replaced with the actual number of rows in the table.
    */
   title?: string;
   table_name: string;
+  /** Display rows as a table, cards or JSON. Defaults to a table. */
+  viewAs?: TableViewAs;
   /** Omitted or empty uses table defaults. Otherwise, only listed columns are shown unless show is false. */
   columns?: TableColumn[];
 
@@ -571,8 +683,17 @@ type LayerDataSource =
 export type MapWindowInsertModel = {
   id: string;
   type: "map";
+  hideLayersBtn?: boolean;
   title?: string;
-  layers: (LayerDataSource & {
+  layers: ((
+    | LayerDataSource
+    | {
+        /** Use an existing table window's rows and filters as the map layer source. */
+        type: "table";
+        windowId: string;
+        joinPath?: TableJoin[];
+      }
+  ) & {
     title?: string;
     /**
      * Column name with GEOGRAPHY/GEOMETRY data

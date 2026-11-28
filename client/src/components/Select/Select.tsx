@@ -135,8 +135,7 @@ export type SelectState = {
   defaultSearch?: string;
 
   /**
-   * To prevent things moving around during multi selection
-   *    we will fire onChange after the popup is closed
+   * With static options, defer onChange until close to keep items from moving.
    */
   multiSelection?: unknown[];
   fixedBtnWidth?: number;
@@ -271,7 +270,8 @@ export class Select<
           return;
         }
 
-        if (Array.isArray(newValue) && this.state.popupAnchor) {
+        /* Remote searches need current selections to retain them in new results. */
+        if (Array.isArray(newValue) && this.state.popupAnchor && !onSearch) {
           this.setState({ multiSelection: newValue });
         } else {
           onChangeFromProps(
@@ -288,9 +288,12 @@ export class Select<
       onChange &&
       ((key: string, e: E) => {
         if (multiSelect) {
-          const selected = fullOptions
-            .filter((d) => d.checked)
-            .map((d) => d.key);
+          const selected =
+            Array.isArray(value) ? value : (
+              fullOptions
+                .filter((option) => option.checked)
+                .map((option) => option.key)
+            );
           if (selected.includes(key)) {
             onChange(
               selected.filter((k) => k !== key) as OptionType,
@@ -395,7 +398,10 @@ export class Select<
       const chipValues =
         multiSelect && popupAnchor ?
           fullOptions.filter((v) => {
-            return this.props.value.includes(v.key);
+            return (
+              Array.isArray(this.props.value) &&
+              this.props.value.includes(v.key)
+            );
           })
         : selectedFullOptions;
       chips = (

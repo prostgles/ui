@@ -1,4 +1,5 @@
 import type { DeckGlLibs } from "./DeckGLWrapped";
+import type { MVTLoaderOptions } from "@loaders.gl/mvt";
 import type { TileLayer, TileLayerProps } from "deck.gl";
 import {
   getLineColor,
@@ -10,11 +11,11 @@ import {
 } from "./MVTRendering/MVTLayerProps";
 import type { Extent } from "@common/ColumnConfig/mapConstants";
 import {
-  MVT_LAYERS,
+  getMVTLayerNames,
   renderMVTSubLayers,
 } from "./MVTRendering/renderMVTSubLayers";
 
-export const DEFAULT_TILE_URLS = [
+export const DEFAULT_PNG_TILE_URLS = [
   // 'http://{s}.tile.stamen.com/watercolor/{z}/{x}/{y}.jpg'
   // http://stamen-tiles-c.a.ssl.fastly.net/watercolor/{z}/{x}/{y}.jpg
 
@@ -23,15 +24,17 @@ export const DEFAULT_TILE_URLS = [
   "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
 
   // "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+];
 
-  // https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt
+export const DEFAULT_VECTOR_TILE_URLS = [
+  "https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt",
 ];
 
 export function makeTileLayer(
   {
     opacity = 1,
     desaturate = 22,
-    tileURLs = DEFAULT_TILE_URLS,
+    tileURLs = DEFAULT_PNG_TILE_URLS,
     onTilesLoad = undefined,
     showBorder = false,
     tileSize = 256, // 256 / devicePixelRatio; // or 512
@@ -43,8 +46,9 @@ export function makeTileLayer(
     !Array.isArray(tileURLs) ||
     !tileURLs.find((url) => typeof url === "string")
   ) {
-    tileURLs = DEFAULT_TILE_URLS;
+    tileURLs = DEFAULT_PNG_TILE_URLS;
   }
+  tileURLs = tileURLs.map((url) => url.trim());
 
   if (tileURLs.some(isVectorTileURL)) {
     return new deckGlLibs.lib.MVTBasemapLayer({
@@ -52,13 +56,16 @@ export function makeTileLayer(
       data: tileURLs,
       loaders: deckGlLibs.mvtLoaders,
       binary: false,
-      loadOptions: {
-        mvt: {
-          // cp node_modules/@loaders.gl/mvt/dist/mvt-worker.js static/mvt-worker.js
-          // Added file to express static
-          workerUrl: "/mvt-worker.js",
-          layers: MVT_LAYERS,
-        },
+      fetch: (url, { loadOptions, signal }) => {
+        const { mvt, core } = loadOptions as MVTLoaderOptions;
+        return deckGlLibs.lib.load(url, deckGlLibs.mvtLoaders, {
+          core: { ...core, fetch: { signal } },
+          mvt: {
+            ...mvt,
+            workerUrl: "/mvt-worker.js",
+            layers: getMVTLayerNames(mvt?.tileIndex?.z ?? 0),
+          },
+        });
       },
       minZoom: 0,
       maxZoom: 14,
@@ -75,7 +82,7 @@ export function makeTileLayer(
       getText,
       getTextColor,
       getTextSize,
-      stroked: true,
+      stroked: false,
       // picking: true
     });
   }
@@ -179,5 +186,7 @@ export function makeImageLayer({
   });
 }
 
-export const isVectorTileURL = (url: string) =>
-  url.endsWith(".pbf") || url.endsWith(".mvt");
+export const isVectorTileURL = (url: string) => {
+  const trimmedURL = url.trim();
+  return trimmedURL.endsWith(".pbf") || trimmedURL.endsWith(".mvt");
+};

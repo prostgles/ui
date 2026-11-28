@@ -62,7 +62,7 @@ cp -R ./client/* ./ui/client/
 rm -rf ./ui/client/node_modules
 
 cp ./docker-compose.yml ./ui/
-cp ./LICENSE ./ui/
+cp ./LICENSE ./LICENSE-EXCEPTION ./ui/
 cp ./README.md ./ui/
 cp ./PRIVACY ./ui/
 cp ./server/.gitignore ./ui/

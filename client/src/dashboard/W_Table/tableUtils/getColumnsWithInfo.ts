@@ -1,7 +1,10 @@
 import { omitKeys, pickKeys, type ValidatedColumnInfo } from "prostgles-types";
 import type { DBSchemaTableWithRenderInfo } from "src/dashboard/Dashboard/getTables";
-import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
-import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
+import {
+  MAX_NESTED_JOIN_DEPTH,
+  type ColumnConfig,
+  type ColumnConfigWithInfo,
+} from "@common/ColumnConfig/ColumnConfig";
 import { resolveTableColumns } from "./resolveTableColumns";
 
 export const getColumnsWithInfo = (
@@ -9,9 +12,14 @@ export const getColumnsWithInfo = (
   tables: DBSchemaTableWithRenderInfo[],
   cols: ColumnConfig[] | null | undefined,
   {
-    allowNestedColumns = true,
+    maxReferenceDepth = 1,
+    joinDepth = 0,
     showAllColumns = false,
-  }: { allowNestedColumns?: boolean; showAllColumns?: boolean } = {},
+  }: {
+    maxReferenceDepth?: number;
+    joinDepth?: number;
+    showAllColumns?: boolean;
+  } = {},
 ): ColumnConfigWithInfo[] => {
   const table = tables.find((t) => t.name === tableName);
   if (!table) return [];
@@ -45,31 +53,43 @@ export const getColumnsWithInfo = (
         )
       );
 
+    const defaultConfig = c.defaultConfig && getColumnWithInfo(c.defaultConfig);
+    const fallbackColumn =
+      nested?.fallbackColumn ?
+        getColumnWithInfo({ name: nested.fallbackColumn })
+      : undefined;
     return {
       ...c,
       ...columnDataType,
       format: c.format ?? tableColumn?.renderAs,
       style: c.style ?? tableColumn?.style,
+      fallbackColumn: fallbackColumn?.info && fallbackColumn,
       nested:
         nested &&
-        ({
-          ...nested,
-          columns: getColumnsWithInfo(
-            nested.path.at(-1)!.table,
-            tables,
-            nested.columns,
-            { allowNestedColumns: false },
-          ),
-        } as ColumnConfigWithInfo["nested"]),
+        (nested === c.defaultConfig?.nested ?
+          defaultConfig?.nested
+        : {
+            ...nested,
+            columns: getColumnsWithInfo(
+              nested.path.at(-1)!.table,
+              tables,
+              nested.columns,
+              {
+                maxReferenceDepth,
+                joinDepth: joinDepth + 1,
+              },
+            ),
+          }),
       info: tableColumn && omitKeys(tableColumn, ["renderAs", "style"]),
-      defaultConfig: c.defaultConfig && getColumnWithInfo(c.defaultConfig),
+      defaultConfig,
     };
   };
   const columns = resolveTableColumns(
     table,
     tables,
     cols,
-    allowNestedColumns,
+    joinDepth < maxReferenceDepth,
+    MAX_NESTED_JOIN_DEPTH - joinDepth,
     showAllColumns,
   )
     .map(getColumnWithInfo)
@@ -83,7 +103,9 @@ export const getColumnsWithInfo = (
       }
       if (
         c.computedConfig?.column &&
-        !tableColumns.some(({ name }) => name === c.computedConfig?.column)
+        !tableColumns.some(
+          ({ name, select }) => select && name === c.computedConfig?.column,
+        )
       ) {
         return false;
       }

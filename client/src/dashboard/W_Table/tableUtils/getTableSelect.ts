@@ -14,15 +14,15 @@ import {
   getFormatColumnSelect,
 } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { getParentTableJoinColumnNames } from "../ColumnMenu/ColumnDisplayFormat/getLinkedRecordsFilter";
-import type {
-  ColumnConfig,
-  ColumnConfigNested,
+import {
+  MAX_NESTED_JOIN_DEPTH,
+  type ColumnConfigNested,
 } from "@common/ColumnConfig/ColumnConfig";
-import type { MinMax } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import {
   fetchChartRangeValues,
   type ChartValues,
+  type ColumnChartRanges,
 } from "./fetchChartRangeValues";
 import { getColumnsWithInfoAndWidth } from "./getColumnsWithInfoAndWidth";
 import { excludeFkeyActions } from "./excludeFkeyActions";
@@ -39,17 +39,19 @@ export const getTableSelect = async (
   filter: AnyObject,
   withoutData = false,
   methods: Prgl["methods"] = {},
-): Promise<{ barchartVals?: ChartValues; select: AnyObject }> => {
+  resolved?: { columns: ColumnConfigWithInfo[]; joinDepth: number },
+): Promise<{ barchartVals: ChartValues; select: AnyObject }> => {
   const select: AnyObject = {};
 
   const barchartVals: ChartValues = new Map();
   const table = tables.find((t) => t.name === w.table_name);
   if (!table) throw "Table not found";
   const fullColumns = excludeFkeyActions(
-    getColumnsWithInfoAndWidth(tables, w),
+    resolved?.columns ?? getColumnsWithInfoAndWidth(tables, w),
     table,
     methods,
   );
+  const joinDepth = resolved?.joinDepth ?? 0;
 
   await Promise.all(
     fullColumns.map(async (c) => {
@@ -66,22 +68,11 @@ export const getTableSelect = async (
           tables,
           withoutData,
           methods,
+          joinDepth + 1,
         );
         if (nestedSel) {
-          if (nestedSel.dateExtent) {
-            /**
-             * TODO: consolidate date/chart min max handling.
-             * ensure ALL nested ChartValues are fetched either in fetchChartRangeValues
-             * or in getNestedColumnSelect
-             */
-            barchartVals.set(c.name, {
-              type: "date",
-              range: {
-                min: +nestedSel.dateExtent.min,
-                max: +nestedSel.dateExtent.max,
-              },
-            });
-          }
+          if (nestedSel.chartRanges)
+            barchartVals.set(c.name, nestedSel.chartRanges);
           select[c.name] = nestedSel.select;
         }
       } else if (
@@ -94,15 +85,13 @@ export const getTableSelect = async (
   );
 
   Object.entries(
-    getRequiredTableSelect(
-      fullColumns,
-      table,
-      tables,
+    getRequiredTableSelect(fullColumns, table, tables, {
       methods,
-      w.options?.viewAs,
-    ),
+      viewAs: w.options?.viewAs,
+      allowJoins: joinDepth < MAX_NESTED_JOIN_DEPTH,
+    }),
   ).forEach(([columnName, requiredColumnSelect]) => {
-    // A raw dependency must not replace an existing computed expression.
+    /* A raw dependency must not replace an existing computed expression. */
     if (requiredColumnSelect === 1 && select[columnName]) return;
     select[columnName] = requiredColumnSelect;
   });
@@ -110,7 +99,7 @@ export const getTableSelect = async (
   await Promise.all(
     fullColumns.map(async (c) => {
       const { findOne } = db[w.table_name] ?? {};
-      if (!findOne) {
+      if (!findOne || (joinDepth && !c.nested)) {
         return;
       }
       const chartValues = await fetchChartRangeValues({
@@ -120,7 +109,15 @@ export const getTableSelect = async (
         filter,
         withoutData,
       });
-      if (chartValues) barchartVals.set(c.name, chartValues);
+      if (!chartValues) return;
+      const nestedRanges = barchartVals.get(c.name);
+      if (nestedRanges?.type === "nested" && chartValues.type === "nested") {
+        chartValues.children.forEach((range, key) =>
+          nestedRanges.children.set(key, range),
+        );
+      } else {
+        barchartVals.set(c.name, chartValues);
+      }
     }),
   );
 
@@ -131,8 +128,15 @@ export const getRequiredTableSelect = (
   columns: ColumnConfigWithInfo[],
   table: DBSchemaTableWJoins,
   tables: DBSchemaTableWJoins[],
-  methods: Prgl["methods"] = {},
-  viewAs?: NonNullable<WindowData<"table">["options"]>["viewAs"],
+  {
+    methods = {},
+    viewAs,
+    allowJoins = true,
+  }: {
+    methods?: Prgl["methods"];
+    viewAs?: NonNullable<WindowData<"table">["options"]>["viewAs"];
+    allowJoins?: boolean;
+  } = {},
 ): Select => {
   const select: AnyObject = {};
   const shownColumns = columns.filter((column) => column.show);
@@ -177,7 +181,7 @@ export const getRequiredTableSelect = (
     if (!column.nested) {
       Object.assign(
         select,
-        getFormatColumnSelect({ column, table, tables, methods }),
+        getFormatColumnSelect({ column, table, tables, methods, allowJoins }),
       );
       addColumn(
         column.style?.type === "Conditional" ? column.style.column : undefined,
@@ -191,14 +195,20 @@ export const getRequiredTableSelect = (
 };
 
 const getNestedColumnSelect = async (
-  parentColumn: Pick<ColumnConfigNested, "nested" | "style" | "width">,
+  parentColumn: Pick<
+    ColumnConfigNested<ColumnConfigWithInfo>,
+    "nested" | "style" | "width"
+  >,
   db: Prgl["db"],
   tables: DBSchemaTableWJoins[],
-  withoutData = false,
-  methods: Prgl["methods"] = {},
-): Promise<{ select: AnyObject; dateExtent?: MinMax<Date> } | undefined> => {
+  withoutData: boolean,
+  methods: Prgl["methods"],
+  joinDepth: number,
+): Promise<
+  { select: AnyObject; chartRanges: ColumnChartRanges | undefined } | undefined
+> => {
   let nestedSelect: AnyObject = {};
-  let dateExtent: MinMax<Date> | undefined;
+  let chartRanges: ColumnChartRanges | undefined;
   const display = parentColumn.nested.display;
 
   const nestedTable = tables.find(
@@ -206,13 +216,23 @@ const getNestedColumnSelect = async (
   );
   if (!nestedTable) throw "Nested table not found";
 
+  const filter = getSmartGroupFilter(
+    parentColumn.nested.detailedFilter,
+    undefined,
+    "and",
+  );
+
   if (display?.type === "timechart") {
     const targetTableHandler = db[nestedTable.name]!;
-    dateExtent =
+    const dateExtent =
       withoutData ?
         { min: new Date(), max: new Date() }
       : await getTimeChartMinMax(targetTableHandler, {}, display.dateCol);
 
+    chartRanges = {
+      type: "date",
+      range: { min: +dateExtent.min, max: +dateExtent.max },
+    };
     const { bin } =
       withoutData ?
         { bin: "day" as const }
@@ -239,16 +259,18 @@ const getNestedColumnSelect = async (
         : undefined,
     }).select;
   } else {
-    nestedSelect = (
-      await getTableSelect(
-        { columns: parentColumn.nested.columns, table_name: nestedTable.name },
-        tables,
-        db,
-        {},
-        true, // Only build the select; ranges depend on the parent query.
-        methods,
-      )
-    ).select;
+    const childQuery = await getTableSelect(
+      { columns: parentColumn.nested.columns, table_name: nestedTable.name },
+      tables,
+      db,
+      filter,
+      withoutData,
+      methods,
+      { columns: parentColumn.nested.columns, joinDepth },
+    );
+    nestedSelect = childQuery.select;
+    if (childQuery.barchartVals.size)
+      chartRanges = { type: "nested", children: childQuery.barchartVals };
   }
 
   const conditionColumn =
@@ -272,18 +294,13 @@ const getNestedColumnSelect = async (
       parentColumn.nested.limit + 1
     : parentColumn.nested.limit;
 
-  const filter = getSmartGroupFilter(
-    parentColumn.nested.detailedFilter,
-    undefined,
-    "and",
-  );
   const having = getSmartGroupFilter(
     parentColumn.nested.detailedHaving,
     undefined,
     "and",
   );
   return {
-    dateExtent,
+    chartRanges,
     select: {
       [parentColumn.nested.joinType === "inner" ? "$innerJoin" : "$leftJoin"]:
         parentColumn.nested.path,

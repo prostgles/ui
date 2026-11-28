@@ -74,7 +74,8 @@ export const SearchListItems = forwardRef<
     setNode(el);
   }, []);
   useImperativeHandle(ref, () => ulNode as HTMLUListElement, [ulNode]);
-  useScrollFade(ulNode);
+  const hasGroupLabels = renderedItems.some((item) => item.parentLabels?.length);
+  useScrollFade(ulNode, hasGroupLabels ? groupedListIgnoredFadeSides : undefined);
 
   const listStyle = useMemo(() => {
     return {
@@ -253,3 +254,5 @@ export const SearchListItems = forwardRef<
     </div>
   );
 });
+
+const groupedListIgnoredFadeSides = new Set<"top">(["top"]);

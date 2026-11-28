@@ -1,3 +1,4 @@
+export { load } from "@loaders.gl/core";
 export {
   BitmapLayer,
   Deck,

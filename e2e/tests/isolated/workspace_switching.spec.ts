@@ -97,16 +97,14 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     );
     await expect(firstView.getByTestId("dashboard.window.menu")).toHaveCount(0);
     await expect(tableHeader.getByTitle("View mode")).toHaveCount(0);
-    await expect(tableHeader.getByRole("button").first()).toHaveAttribute(
-      "data-command",
-      "dashboard.window.toggleFilterBar",
-    );
+    await expect(filterToggle).toBeVisible();
     await expect(tableHeader.locator(".divider")).toHaveCount(0);
     const tableSearch = tableHeader.getByTestId("SearchList.Input");
     await expect(tableSearch).toHaveCount(0);
     await filterToggle.click();
     await expect(tableSearch).toBeVisible();
-    await expect(firstView.getByTitle("Edit filters")).toHaveCount(0);
+    const filterBar = firstView.getByTestId("dashboard.window.filterBar");
+    await expect(filterBar).toHaveCount(0);
     const searchBounds = (await tableSearch.boundingBox())!;
     const filterToggleBounds = (await filterToggle.boundingBox())!;
     expect(searchBounds.width).toBeLessThanOrEqual(240);
@@ -123,9 +121,7 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     await expect(firstView.locator(".SmartFilterBarRightActions")).toHaveCount(
       0,
     );
-    await expect(
-      firstView.getByTitle("Edit filters").locator("input"),
-    ).toHaveCount(0);
+    await expect(filterBar.locator("input")).toHaveCount(0);
     await filterToggle.click();
     await expect(tableSearch).toHaveCount(0);
     await db.workspaces!.update(

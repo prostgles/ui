@@ -24,7 +24,7 @@ import { hygieneRatingsApiScenario } from "./scenarios/hygieneRatingsApi.scenari
 import { receiptImport } from "./scenarios/receiptImport/receiptImport.scenario";
 import { stringify } from "./stringify";
 import { makeToolUse, type Scenario, type ToolUse } from "./utils";
-import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/refreshModels";
+import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 
 export type RequestToolAccess = JSONB.GetType<
   (typeof PROSTGLES_MCP_SERVERS_AND_TOOLS)["prostgles-ui"]["request_tool_access"]["schema"]
@@ -553,7 +553,7 @@ export const setupAskLLMToolUse = async (page: PageWIds) => {
     "UPDATE llm_models SET pricing_info = $1 WHERE provider_id = 'Prostgles' AND name = $2",
     [
       { input: 3, output: 15, cachedInput: 1, cachedOutput: 0.08 },
-      DEFAULT_AGENT_MODEL,
+      `${DEFAULT_AGENT_MODEL}-latest`,
     ],
   );
   const newDefinition = [

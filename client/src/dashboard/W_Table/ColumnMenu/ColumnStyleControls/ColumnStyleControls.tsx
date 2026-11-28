@@ -1,4 +1,5 @@
 import { DEFAULT_CHIP_STYLE } from "@common/ColumnConfig/chipColors";
+import { COLUMN_BUTTON_VARIANTS } from "@common/DashboardTypes";
 import { FlexCol, FlexRowWrap } from "@components/Flex";
 import { Select } from "@components/Select/Select";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
@@ -96,14 +97,14 @@ export const ColumnStyleControls = (props: StyleColumnProps) => {
         column.nested?.display?.type === "drillable-records") && (
         <Select
           label="Button style"
-          options={["text", "faded", "filled", "outline"]}
-          value={
-            style.buttonVariant ??
-            (column.nested?.display?.type === "drillable-records" ?
-              "faded"
-            : "text")
+          options={["default", ...COLUMN_BUTTON_VARIANTS]}
+          value={style.buttonVariant ?? "default"}
+          onChange={(buttonVariant) =>
+            updateStylePart({
+              buttonVariant:
+                buttonVariant === "default" ? undefined : buttonVariant,
+            })
           }
-          onChange={(buttonVariant) => updateStylePart({ buttonVariant })}
         />
       )}
       <Select

@@ -6,6 +6,8 @@ import { IS_GITHUB_WORKER, USERS } from "utils/constants";
 import { createTestDeployment } from "../../server/dist/server/src/testing";
 import { createConfigTestProject } from "./utils/createConfigTestProject";
 import type { SchemaConfig } from "../../server/dist/server/src/schemaConfig";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 test.use({
   viewport: {
@@ -21,17 +23,32 @@ test.use({
 test("Unified search switches commands, views and data", async ({ page }) => {
   const config = {
     id: "unified-search-test",
+    databaseConfig: {
+      file_table_config: {
+        fileTable: "files",
+        annotationsTable: "file_annotations",
+        storageType: { type: "local" },
+        extractText: false,
+        versioning: {},
+      },
+    },
     connection: {
       table_options: {
-        search_records: { label: "Activity log" },
+        search_records: {
+          label: "Activity log",
+          icon: "ClipboardText",
+          card: { headerColumn: "title" },
+        },
         other_records: { label: "Other records" },
         project_records: { label: "Projects" },
         jobs: { label: "Jobs" },
       },
     },
     tableConfig: {
-      search_records: { columns: { id: "serial PRIMARY KEY", name: "text" } },
-      other_records: { columns: { id: "serial PRIMARY KEY", name: "text" } },
+      search_records: {
+        columns: { id: "serial PRIMARY KEY", name: "text", title: "text" },
+      },
+      other_records: { columns: { id: "serial", name: "text" } },
       project_records: { columns: { id: "serial PRIMARY KEY" } },
       jobs: {
         columns: {
@@ -68,13 +85,59 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       { key: "admin", type: "admin" },
       { key: "reader", type: "default" },
     ],
-    seed: async ({ projectDatabase }) => {
+    seed: async ({ projectDatabase, stateDatabase }) => {
       await projectDatabase.query(
-        "INSERT INTO search_records (name) VALUES ('Acme search result')",
+        `INSERT INTO search_records (name, title) VALUES
+          ('Acme search result', 'Configured search title'),
+          ('Acme untitled result', NULL)`,
+      );
+      await projectDatabase.query(
+        "INSERT INTO other_records (name) VALUES ('Acme fallback result')",
+      );
+      await stateDatabase.query(
+        `INSERT INTO llm_credentials (provider_id, user_id, api_key)
+        SELECT 'OpenRouter', id, 'workflow-search-test' FROM users WHERE username = 'admin'`,
+      );
+      await stateDatabase.query(
+        `WITH workflows AS (
+          INSERT INTO agentic_workflows
+            (connection_id, user_id, name, saved, definition_summary, definition_data, definition)
+          SELECT connections.id, users.id, workflow.name, workflow.saved, workflow.summary,
+            '{"containerConfiguration":{"timeout":60000}}'::jsonb, 'export {}'
+          FROM connections CROSS JOIN users CROSS JOIN (VALUES
+            ('admin', 'Search workflow', true, 'Automate reviews'),
+            ('admin', 'Running workflow', false, 'Active automation'),
+            ('admin', 'Draft workflow', false, 'Unfinished automation'),
+            ('reader', 'Reader workflow', true, 'Read records')
+          ) AS workflow(username, name, saved, summary)
+          WHERE connections.name = $1 AND users.username = workflow.username
+          RETURNING id, user_id, name
+        )
+        INSERT INTO agentic_workflow_runs (workflow_id, user_id, state, log, user_input_value)
+        SELECT id, user_id, '{"status":"running"}'::jsonb, '[]'::jsonb, '{}'::jsonb
+        FROM workflows WHERE name = 'Running workflow'`,
+        [config.id],
       );
     },
   });
   try {
+    const project = await deployment.connectProjectAs("admin");
+    const file = await project.db.files!.insert!(
+      {
+        original_name: "search-document.pdf",
+        data: readFileSync(join(__dirname, "testAskLLM/sample.pdf")),
+      },
+      { returning: { id: 1 } },
+    );
+    await project.sql!(
+      "INSERT INTO file_pages (file_id, page_number, page_text) VALUES ($1, 1, $2)",
+      [file.id, "Hello, PDF! This is a sample PDF"],
+    );
+    await project.db.files!.update!(
+      { id: file.id },
+      { original_name: "replacement.txt", data: Buffer.from("replacement") },
+    );
+    project.disconnect();
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
     await page.goto(deployment.dashboardUrl);
     const trigger = page.getByTestId("dashboard.menu.quickSearch");
@@ -121,6 +184,10 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       popup.getByRole("button", { name: "Commands", exact: true }),
     ).toBeVisible();
     await expect(popup.locator("footer")).toHaveCount(0);
+    await expect(popup.getByTestId("Popup.content")).toHaveCSS(
+      "padding",
+      "8px",
+    );
 
     /* Leading prefixes switch modes, strip the prefix and preserve input focus. */
     const searchInput = popup.locator("input[type='text']");
@@ -143,7 +210,9 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       await expect(searchInput).toHaveValue(expectedQuery);
       await expect(searchInput).toBeFocused();
       if (expectedQuery === "Acme search result") {
-        await expect(popup.getByText("name: Acme search result")).toBeVisible();
+        await expect(
+          popup.getByText("Acme search result", { exact: true }),
+        ).toBeVisible();
       }
       /* Popup width and position stay fixed as result counts change. */
       await expect
@@ -203,9 +272,9 @@ test("Unified search switches commands, views and data", async ({ page }) => {
     await expect(popup.getByTestId("SearchAll")).toHaveValue("Theme Selector");
     const resultTypeFilter = popup
       .locator("footer")
-      .getByRole("button", { name: "Filter result types", exact: true });
+      .getByTitle("Filter result types", { exact: true });
     await expect(resultTypeFilter).toBeVisible();
-    await expect(resultTypeFilter).toHaveText("");
+    await expect(resultTypeFilter).toHaveText("All types");
     /* Table labels and raw names rank ahead of column-only matches. */
     const searchResults = popup
       .getByTestId("SearchList.List")
@@ -235,19 +304,105 @@ test("Unified search switches commands, views and data", async ({ page }) => {
     await expect(popup.getByTestId("SearchList.List")).toContainText(
       "Activity log",
     );
+    await expect(searchResults.first().locator("svg path")).toHaveAttribute(
+      "d",
+      /.+/,
+    );
+    const configuredTableIcon = await searchResults
+      .first()
+      .locator("svg path")
+      .getAttribute("d");
     await popup.getByTestId("SearchAll").press("Enter");
     await expect(popup).toBeHidden();
     await expect(
       page.locator('[data-table-name="search_records"]'),
     ).toBeVisible();
 
+    /* Saved and running workflows match names and summaries; drafts stay hidden. */
+    await page.keyboard.press("Control+KeyP");
+    await popup.getByTestId("SearchAll").fill("workflow");
+    await expect(searchResults).toHaveCount(2);
+    await expect(
+      popup.getByText("Search workflow", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      popup.getByText("Running workflow", { exact: true }),
+    ).toBeVisible();
+    await resultTypeFilter.click();
+    await page
+      .getByTestId("SearchList.List")
+      .last()
+      .getByText("workflows", { exact: true })
+      .click();
+    await page.keyboard.press("Escape");
+    await expect(searchResults).toHaveCount(0);
+    await expect(resultTypeFilter).toHaveText("3 types");
+    await resultTypeFilter.click();
+    await page
+      .getByTestId("SearchList.List")
+      .last()
+      .getByText("workflows", { exact: true })
+      .click();
+    await page.keyboard.press("Escape");
+    await expect(searchResults).toHaveCount(2);
+    await expect(resultTypeFilter).toHaveText("All types");
+    await popup.getByTestId("SearchAll").fill("automate reviews");
+    await expect(searchResults).toHaveCount(1);
+    await popup.getByTestId("SearchList.MatchCase").click();
+    await expect(searchResults).toHaveCount(0);
+    await popup.getByTestId("SearchAll").fill("Automate reviews");
+    await expect(searchResults).toHaveCount(1);
+    await popup.getByTestId("SearchAll").press("Enter");
+    await expect(popup).toBeHidden();
+    await expect(
+      page.getByTestId("AgenticWorkflowDetails.description"),
+    ).toHaveText("Search workflowAutomate reviews");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("AgenticWorkflow")).toBeHidden();
+
     /* Data search retains its table selection and query across mode changes. */
     await page.keyboard.press("Control+Shift+KeyF");
     await expect(
       popup.getByRole("button", { name: "Data", exact: true }),
     ).toBeVisible();
-    await expect(popup.locator("footer")).toContainText("Tables");
-    await popup.locator("footer").getByRole("button").click();
+    const tableFilter = popup
+      .locator("footer")
+      .getByTitle("Filter tables", { exact: true });
+    await expect(tableFilter).toHaveText("All tables");
+    /* Table groups contain row titles, configured icons and right-aligned match columns. */
+    await popup.getByTestId("SearchAll").fill("Acme");
+    await expect(searchResults).toHaveCount(3);
+    const tableGroups = popup.locator(".SearchList_GroupHeader");
+    await expect(tableGroups).toHaveCount(2);
+    await expect(
+      tableGroups.getByText("Activity log", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      tableGroups.getByText("Other records", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      searchResults.filter({ hasText: "Configured search title" }),
+    ).toHaveCount(1);
+    await expect(
+      searchResults.filter({ hasText: "Acme untitled result" }),
+    ).toHaveCount(1);
+    await expect(
+      searchResults.filter({ hasText: "Acme fallback result" }),
+    ).toHaveCount(1);
+    /* Tables without a primary key still open the matching record. */
+    const detailedCard = page.locator(".DetailedCardPopup");
+    await searchResults.filter({ hasText: "Acme fallback result" }).click();
+    await expect(detailedCard).toContainText("Acme fallback result");
+    await expect(detailedCard.locator(".SmartCard")).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(detailedCard).toBeHidden();
+    await expect(popup.getByText(/^Searching /)).not.toBeVisible();
+    await tableFilter.click();
+    const tableCount = await page
+      .getByTestId("SearchList.List")
+      .last()
+      .getByRole("option")
+      .count();
     await page
       .getByTestId("SearchList.List")
       .last()
@@ -255,22 +410,112 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       .click();
     await page.keyboard.press("Escape");
     await expect(popup).toBeVisible();
+    await expect(tableFilter).toHaveText(`${tableCount - 1} tables`);
     await popup.getByTestId("SearchAll").fill("Acme search result");
-    await expect(popup.getByText("name: Acme search result")).toBeVisible();
+    await expect(searchResults).toHaveCount(1);
+    await expect(searchResults.first()).toHaveAttribute(
+      "data-label",
+      "Acme search result",
+    );
+    await expect(searchResults.first().locator(".SubLabel")).toHaveText(
+      "Configured search title",
+    );
+    await expect(searchResults.first().locator("svg path")).toHaveAttribute(
+      "d",
+      configuredTableIcon!,
+    );
+    await expect(
+      searchResults.first().getByText("Acme search result", { exact: true }),
+    ).toBeVisible();
+    const matchedColumn = searchResults
+      .first()
+      .getByText("name", { exact: true });
+    await expect(matchedColumn).toBeVisible();
+    const titleBounds = await searchResults
+      .first()
+      .getByText("Configured search title", { exact: true })
+      .boundingBox();
+    const columnBounds = await matchedColumn.boundingBox();
+    expect(columnBounds!.x).toBeGreaterThan(
+      titleBounds!.x + titleBounds!.width,
+    );
     await expect(popup.getByTestId("SearchList.List")).toContainText(
       "Activity log",
     );
+    /* Both click and Enter open only this record's detailed card. */
+    await searchResults.first().click();
+    await expect(detailedCard).toContainText("Configured search title");
+    await expect(detailedCard).not.toContainText("Acme untitled result");
+    await page.keyboard.press("Escape");
+    await popup.getByTestId("SearchAll").press("Enter");
+    await expect(detailedCard).toContainText("Configured search title");
+    await page.keyboard.press("Escape");
+    await expect(detailedCard).toBeHidden();
     await switchMode("Data", "Views");
     await expect(popup.getByTestId("SearchAll")).toHaveValue(
       "Acme search result",
     );
     await switchMode("Views", "Data");
-    await expect(popup.locator("footer")).toContainText("Activity log");
-    await expect(popup.locator("footer")).not.toContainText("Other records");
-    await expect(popup.getByText("name: Acme search result")).toBeVisible();
+    await expect(tableFilter).toHaveText(`${tableCount - 1} tables`);
+    await expect(
+      popup.getByText("Acme search result", { exact: true }),
+    ).toBeVisible();
     await page.screenshot({
       path: test.info().outputPath("unified-search-data.png"),
     });
+    /* Hover actions stay separate from opening a record, including keyboard activation. */
+    await popup.getByTestId("SearchAll").hover();
+    const resultActions = searchResults
+      .first()
+      .locator(".show-on-trigger-hover");
+    await expect(resultActions).toHaveCSS("opacity", "0");
+    await searchResults.first().hover();
+    await expect(resultActions).toHaveCSS("opacity", "1");
+    await searchResults
+      .first()
+      .getByRole("button", { name: "Open table", exact: true })
+      .focus();
+    await page.keyboard.press("Enter");
+    await expect(popup).toBeHidden();
+    await expect(detailedCard).toBeHidden();
+    const openedTable = page
+      .locator('[data-table-name="search_records"]')
+      .last();
+    await expect(openedTable).toContainText("Acme search result");
+    await expect(openedTable).not.toContainText("Acme untitled result");
+
+    /* File content matches open the existing PDF viewer with the query and highlights. */
+    await page.keyboard.press("Control+Shift+KeyF");
+    await popup.getByTestId("SearchAll").fill("search-document.pdf");
+    await expect(searchResults).toHaveCount(1);
+    await expect(
+      searchResults.getByRole("button", { name: "Open file", exact: true }),
+    ).toHaveCount(0);
+    await popup.getByTestId("SearchAll").fill("sample PDF");
+    await expect(searchResults).toHaveCount(1);
+    await expect(searchResults.first().locator(".SubLabel")).toHaveText(
+      "search-document.pdf · Revision 1 · Page 1",
+    );
+    await searchResults.first().hover();
+    await searchResults
+      .first()
+      .getByRole("button", { name: "Open file", exact: true })
+      .click();
+    await expect(page.locator(".pdf-viewer-search__input")).toHaveValue(
+      "sample PDF",
+    );
+    await expect(page.locator(".pdf-viewer-search__count")).toHaveText("1/1");
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () => (CSS as any).highlights.get("pdf-viewer-search")?.size,
+        ),
+      )
+      .toBeGreaterThan(0);
+    await expect(detailedCard).toBeHidden();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("PdfViewer.toolbar")).toBeHidden();
+    await popup.getByTestId("SearchAll").fill("Acme search result");
     /* Commands hide the data footer and execute the selected command. */
     await switchMode("Data", "Commands");
     await expect(popup.getByTestId("SearchList.Input")).toHaveValue(
@@ -377,6 +622,16 @@ test("Unified search switches commands, views and data", async ({ page }) => {
           expectedResult,
         );
         await popup.getByTestId("SearchAll").press("Enter");
+        if (shortcut === "Control+Shift+KeyF") {
+          await expect(detailedCard).toContainText("Configured search title");
+          await expect(detailedCard).not.toContainText("Acme untitled result");
+          await page.keyboard.press("Escape");
+          await searchResults.first().hover();
+          await searchResults
+            .first()
+            .getByRole("button", { name: "Open table", exact: true })
+            .click();
+        }
         const alert = page.getByTestId("Alert");
         await expect(alert).toHaveText(
           "You do not have permission to add views to this workspace.OK",
@@ -384,6 +639,10 @@ test("Unified search switches commands, views and data", async ({ page }) => {
         await alert.getByRole("button", { name: "OK", exact: true }).click();
       }
       expect(await admin.db.windows!.count()).toBe(windowCount);
+      await page.keyboard.press("Control+KeyP");
+      await popup.getByTestId("SearchAll").fill("workflow");
+      await expect(searchResults).toHaveCount(1);
+      await expect(searchResults.first()).toContainText("Reader workflow");
       expect(pageErrors).toEqual([]);
     } finally {
       admin.disconnect();

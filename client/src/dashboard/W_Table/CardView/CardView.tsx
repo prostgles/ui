@@ -20,7 +20,6 @@ export type CardViewProps = {
   w?: WindowSyncItem<"table">;
   tableHandler: Partial<TableHandlerClientForColumns<AnyObject>>;
   paginationProps: PaginationProps;
-  afterLastRowContent: React.ReactNode;
   style?: React.CSSProperties;
   className?: string;
   onEditClickRow: OnClickEditRow;
@@ -87,7 +86,6 @@ export const CardView = (_props: CardViewProps) => {
           allIndexedRows={allIndexedRows}
         />
       }
-      {_props.afterLastRowContent}
       <Pagination {...paginationProps} />
     </div>
   );

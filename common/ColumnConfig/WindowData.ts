@@ -10,6 +10,11 @@ import type {
 import type { Extent, MapExtentBehaviorOptions } from "./mapConstants";
 import type { DetailedFilter } from "../filterUtils";
 import type { ColumnConfig, ColumnSort } from "./ColumnConfig";
+import type {
+  MapWindowInsertModel,
+  TableViewAs,
+  TableWindowInsertModel,
+} from "../DashboardTypes";
 
 export type RefreshOptions = {
   readonly refresh?: {
@@ -29,23 +34,10 @@ export type ChartOptions<CType extends ChartType = "table"> =
       maxRowHeight?: number;
       maxCellChars?: number;
       quickFilterGroups?: QuickFilterGroups;
-      viewAs?:
-        | { type: "table" }
-        | { type: "json" }
-        | {
-            type: "card";
-            hideCardFieldNames?: boolean;
-            cardRows?: number;
-            hideEmptyCardCells?: boolean;
-            cardCellMinWidth?: string;
-            cardGroupBy?: string;
-            cardOrderBy?: string;
-            maxCardRowHeight?: number;
-            maxCardWidth?: string;
-          };
+      viewAs?: TableViewAs;
       hideEditRow?: boolean;
       hideInsertButton?: boolean;
-      showFilters?: boolean;
+      showFilters?: TableWindowInsertModel["showFilters"];
       showSubLabel?: boolean;
       filterOperand?: "AND" | "OR";
       havingOperand?: "AND" | "OR";
@@ -77,7 +69,7 @@ export type ChartOptions<CType extends ChartType = "table"> =
       tileSize?: number;
       basemapZoomOffset?: number;
       showAddShapeBtn?: boolean;
-      hideLayersBtn?: boolean;
+      hideLayersBtn?: MapWindowInsertModel["hideLayersBtn"];
       showCardOnClick?: boolean;
       enableCollisionFilter?: boolean;
       tileAttribution?: {

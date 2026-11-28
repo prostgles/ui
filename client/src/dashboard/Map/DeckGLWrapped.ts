@@ -48,7 +48,6 @@ type DeckWrappedOpts = (
       row: Record<string, any> | undefined,
       coords: HoverCoords,
     ) => void;
-    onClickQuick?: (info: PickingInfo) => void;
   };
 
 export class DeckWrapped {
@@ -79,12 +78,11 @@ export class DeckWrapped {
         "type",
         "onHoverItem",
         "onHover",
-        "onClickQuick",
         "onViewStateChange",
         "initialViewState",
       ]),
       onHover:
-        opts.onHover || opts.onHoverItem || opts.onClickQuick ?
+        opts.onHover || opts.onHoverItem ?
           (info: PickingInfo, event) => {
             this.currHover = info;
             this.currHoverRState.set(info);
@@ -108,23 +106,6 @@ export class DeckWrapped {
         this.onViewStateChangeDebounced(viewState);
       },
     });
-
-    if (opts.onClickQuick) {
-      node.addEventListener("pointerdown", (ev) => {
-        if (!ev.target) return;
-        const bbox = (ev.target as HTMLDivElement).getBoundingClientRect(),
-          x = ev.clientX - bbox.x,
-          y = ev.clientY - bbox.y,
-          maxDist = 4;
-        if (
-          this.currHover &&
-          this.currHover.x - x < maxDist &&
-          this.currHover.y - y < maxDist
-        ) {
-          opts.onClickQuick?.(this.currHover);
-        }
-      });
-    }
 
     this.onViewStateChangeDebounced = debounce(
       this.onViewStateChangeDebounced.bind(this),

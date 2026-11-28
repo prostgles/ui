@@ -1,7 +1,10 @@
 import type { AnyObject } from "prostgles-types";
 import type { DBSchemaTableWithRenderInfo } from "src/dashboard/Dashboard/getTables";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
-import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
+import {
+  MAX_NESTED_JOIN_DEPTH,
+  type ColumnConfigWithInfo,
+} from "@common/ColumnConfig/ColumnConfig";
 import { getColumnsWithInfo } from "./getColumnsWithInfo";
 import { getColWidth } from "./getColWidth";
 import { getColumnActions } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
@@ -22,15 +25,16 @@ export const getColumnsWithInfoAndWidth = (
     const useCardFields =
       w.options?.viewAs?.type === "card" && hasCardFieldLists(table?.card);
     let columnsWithInfo = getColumnsWithInfo(table_name, tables, w.columns, {
+      maxReferenceDepth:
+        w.options?.viewAs?.type === "card" ? MAX_NESTED_JOIN_DEPTH : undefined,
       showAllColumns: useCardFields,
     });
     if (useCardFields && table) {
-      const { headerColumns, bodyColumns } = getTableCardColumns(
-        table,
-        columnsWithInfo,
-      );
+      const { headerColumns, bodyColumns, headerActionColumns } =
+        getTableCardColumns(table, columnsWithInfo);
       const summaryColumns = new Set([
         ...headerColumns,
+        ...headerActionColumns,
         ...bodyColumns.map(({ column }) => column),
       ]);
       columnsWithInfo = columnsWithInfo.map((column) => ({

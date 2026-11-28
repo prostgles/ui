@@ -8,6 +8,7 @@ import type { DefineAgenticWorkflow } from "../runtimeSdk/defineAgenticWorkflow"
 import { createQueue } from "../runtimeSdk/defineAgenticWorkflowHandlers";
 import { getAgentConfigWithDefaults } from "./getAgentConfigWithDefaults";
 import { setupOrchestrationToolPermissions } from "./setupOrchestrationToolPermissions";
+import { omitKeys } from "prostgles-types";
 
 export const createWorkflowExecutionHandlers = async <
   P extends DefineAgenticWorkflow,
@@ -72,6 +73,8 @@ export const createWorkflowExecutionHandlers = async <
   }
 
   const { enqueueAgentExecution } = createQueue();
+  const databaseAccess =
+    definition_override?.databaseAccessDefinitions ?? databaseAccessDefinitions;
 
   const agentConfigsWithDefaults: Record<
     string,
@@ -101,6 +104,10 @@ export const createWorkflowExecutionHandlers = async <
             configWithDefaults,
             autoApproveAllTools,
             requestTimestamp,
+            databaseAccess:
+              databaseAccess?.mode === "custom" ?
+                omitKeys(databaseAccess, ["ddlStatements"])
+              : databaseAccess,
           },
           {
             dbs,

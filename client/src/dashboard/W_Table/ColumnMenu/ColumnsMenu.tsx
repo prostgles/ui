@@ -50,14 +50,16 @@ export class ColumnsMenu extends RTComp<P, S> {
 
   wSub?: SingleSyncHandles<Required<WindowData<"table">>, true>;
 
+  onUnmount = () => {
+    this.wSub?.$unsync();
+  };
+
   onDelta = () => {
     const w = this.props.w;
 
-    if (!this.wSub) {
-      this.wSub = w.$cloneSync((w) => {
-        this.setState({ w });
-      });
-    }
+    this.wSub ??= w.$cloneSync((w) => {
+      this.setState({ w });
+    });
   };
 
   get tableName() {

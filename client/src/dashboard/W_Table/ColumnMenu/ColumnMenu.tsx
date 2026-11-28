@@ -25,9 +25,12 @@ import Popup from "@components/Popup/Popup";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { useIsMounted } from "prostgles-client";
 import {
+  _PG_date,
+  _PG_numbers,
   includes,
   isEqual,
   pickKeys,
+  type TableInfo,
   type ValidatedColumnInfo,
 } from "prostgles-types";
 import { useReactiveState } from "../../../appUtils";
@@ -443,7 +446,13 @@ export const ColumnMenu = (props: P) => {
             // onClose();
           } else if (v === "Filter") {
             if (!defaultFilterColumn) return;
-            const filter = getDefaultFilter(defaultFilterColumn);
+            const filter: DetailedFilterBase = {
+              fieldName: defaultFilterColumn.name,
+              type: getDefaultFilterType(
+                defaultFilterColumn,
+                (column.nested ? nestedTable : table)?.uniqueColumnGroups,
+              ),
+            };
             const newFilter: DetailedFilter =
               column.nested ?
                 { type: "$existsJoined", path: column.nested.path, filter }
@@ -509,16 +518,17 @@ export const ColumnMenu = (props: P) => {
   );
 };
 
-/** undefined value means filter is disabled (gray col name text) */
-const getDefaultFilter = (col: ValidatedColumnInfo): DetailedFilterBase => {
-  const isNumeric = includes(["number", "Date"], col.tsDataType);
-  const detailedFilter: DetailedFilterBase = {
-    fieldName: col.name,
-    type:
-      col.is_pkey || col.references?.length ? "="
-      : isNumeric ? "$between"
-      : "$in",
-  };
-
-  return detailedFilter;
+const getDefaultFilterType = (
+  column: ValidatedColumnInfo,
+  uniqueColumnGroups: TableInfo["uniqueColumnGroups"],
+): DetailedFilterBase["type"] => {
+  if (includes(_PG_date, column.udt_name)) return "$in";
+  if (includes(_PG_numbers, column.udt_name)) {
+    const isUnique =
+      uniqueColumnGroups?.some(
+        (group) => group.length === 1 && group[0] === column.name,
+      ) ?? column.is_pkey;
+    return isUnique ? "=" : "$between";
+  }
+  return column.is_pkey || column.references?.length ? "=" : "$in";
 };

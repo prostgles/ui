@@ -1,58 +1,90 @@
-import type { MapWindowInsertModel } from "@common/DashboardTypes";
-import type { LinkOption, WindowInsertModel } from "./loadGeneratedWorkspaces";
 import { getPaletteRGBColor } from "@common/ColumnConfig/COLOR_PALETTE";
+import type {
+  MapWindowInsertModel,
+  WorkspaceInsertModel,
+} from "@common/DashboardTypes";
+import type { LinkOption, WindowInsertModel } from "./loadGeneratedWorkspaces";
 
 export const loadGeneratedMap = (
   generatedWindow: MapWindowInsertModel,
-): { window: WindowInsertModel; linkOptions: LinkOption[] } => {
-  const { title, layers } = generatedWindow;
-
-  const tableLayer = layers.find(
-    (l): l is Exclude<typeof l, { sql: string }> => "table_name" in l,
-  );
-  const window: WindowInsertModel = {
-    type: "map",
-    title,
-    table_name: tableLayer?.table_name || "",
-  };
-
-  const linkOptions: LinkOption[] = layers.map((layer, i) => {
-    const columns = [
-      {
-        name: layer.geoColumn,
-        colorArr: [...getPaletteRGBColor(i), 200],
-      },
-    ];
-    if ("table_name" in layer) {
-      const { filter, table_name, filterOperand, quickFilterGroups } = layer;
-      const smartGroupFilter =
-        filter ?
-          filterOperand === "OR" ?
-            { $or: filter }
-          : { $and: filter }
-        : undefined;
-      if (quickFilterGroups) {
-        console.warn("Map with quickFilterGroups is not supported yet");
+  workspace: WorkspaceInsertModel,
+) => {
+  const links = generatedWindow.layers.map((layer, index) => {
+    const options = {
+      type: "map" as const,
+      title: layer.title,
+      columns: [
+        {
+          name: layer.geoColumn,
+          colorArr: [...getPaletteRGBColor(index), 200],
+        },
+      ],
+    };
+    if (layer.type === "table") {
+      const source = workspace.windows.find(({ id }) => id === layer.windowId);
+      if (source?.type !== "table") {
+        throw new Error(
+          `Unknown source table window "${layer.windowId}" for map "${generatedWindow.id}"`,
+        );
       }
       return {
-        type: "map",
-        columns: columns,
+        sourceWindowId: source.id,
+        options: {
+          ...options,
+          dataSource: {
+            type: "table",
+            tableName: source.table_name,
+            joinPath: layer.joinPath,
+          },
+        } satisfies LinkOption,
+      };
+    }
+    /* Older generated SQL layers omit the type discriminator. */
+    if ("sql" in layer) {
+      return {
+        options: {
+          ...options,
+          dataSource: { type: "sql", sql: layer.sql, withStatement: "" },
+        } satisfies LinkOption,
+      };
+    }
+
+    const { filter, table_name, filterOperand, quickFilterGroups } = layer;
+    const smartGroupFilter =
+      filter ?
+        filterOperand === "OR" ?
+          { $or: filter }
+        : { $and: filter }
+      : undefined;
+    if (quickFilterGroups) {
+      console.warn("Map with quickFilterGroups is not supported yet");
+    }
+    return {
+      options: {
+        ...options,
         dataSource: {
           type: "local-table",
           localTableName: table_name,
           smartGroupFilter,
         },
-      } satisfies LinkOption;
-    }
-
-    return {
-      type: "map",
-      columns,
-      dataSource: { type: "sql", sql: layer.sql, withStatement: "" },
-    } satisfies LinkOption;
+      } satisfies LinkOption,
+    };
   });
+  const tableSource = links
+    .map(({ options }) => options.dataSource)
+    .find((source) => source.type === "local-table" || source.type === "table");
   return {
-    window,
-    linkOptions,
+    window: {
+      type: "map",
+      title: generatedWindow.title,
+      ...(generatedWindow.hideLayersBtn && {
+        options: { hideLayersBtn: true },
+      }),
+      table_name:
+        tableSource?.type === "table" ?
+          tableSource.tableName
+        : (tableSource?.localTableName ?? ""),
+    } satisfies WindowInsertModel,
+    links,
   };
 };

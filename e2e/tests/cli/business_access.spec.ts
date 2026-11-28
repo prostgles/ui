@@ -370,6 +370,25 @@ test("business admins manage global users, types and rules without state adminis
       await owner.db.user_types!.delete({ id: customType });
     });
 
+    await test.step("only admins and connection admins can create workflows", async () => {
+      for (const allowedUser of [admin, owner]) {
+        const workflow = await allowedUser.db.agentic_workflows!.insert(
+          {
+            connection_id: connection.id,
+            user_id: readerId,
+            name: "Role-restricted workflow",
+            definition: "export {}",
+            definition_data: { containerConfiguration: { timeout: 60_000 } },
+          },
+          { returning: "*" },
+        );
+        expect(workflow.user_id).toBe(allowedUser.auth.user!.id);
+      }
+      for (const ordinaryUser of [readerState, outsider]) {
+        expect(ordinaryUser.db.agentic_workflows).not.toHaveProperty("insert");
+      }
+    });
+
     await test.step("business admins delegate only granted AI resources", async () => {
       expect(await owner.db.llm_credentials!.find()).toEqual([
         {
@@ -965,6 +984,7 @@ test("business admins manage global users, types and rules without state adminis
       expect(demoted.db.user_types).not.toHaveProperty("insert");
       expect(demoted.db.users).not.toHaveProperty("insert");
       expect(demoted.db.access_control ?? {}).not.toHaveProperty("insert");
+      expect(demoted.db.agentic_workflows).not.toHaveProperty("insert");
     });
   } finally {
     await deployment.dispose();

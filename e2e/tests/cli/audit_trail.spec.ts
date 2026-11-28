@@ -202,18 +202,22 @@ test("history is scoped to the row, newest first, live, and read-only", async ({
     "Time",
     "Action",
     "User",
+    "Execution context",
     "Changes",
   ]);
   /* Change details receive more width than the time and action columns. */
   const headers = history.getByRole("columnheader");
   const timeWidth = (await headers.nth(0).boundingBox())!.width;
   const actionWidth = (await headers.nth(1).boundingBox())!.width;
-  const changesWidth = (await headers.nth(3).boundingBox())!.width;
+  const changesWidth = (await headers
+    .filter({ hasText: "Changes" })
+    .boundingBox())!.width;
   expect(changesWidth).toBeGreaterThan(timeWidth);
   expect(changesWidth).toBeGreaterThan(actionWidth);
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("UPDATE");
   await expect(rows.nth(1)).toContainText("INSERT");
+  await expect(rows.nth(1).getByRole("cell").nth(3)).toBeEmpty();
   await expect(rows.first().locator('span[title*="seconds"]')).toHaveCount(1);
   await expect(rows.first().locator("time")).toHaveText(
     /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/,
@@ -436,7 +440,14 @@ test("card view opens history without opening the row editor", async ({
       page
         .locator('[data-table-name="audit_events"] .table-column-label')
         .filter({ hasText: /\S/ }),
-    ).toHaveText(["Time", "Action", "Table", "User", "Changes"]);
+    ).toHaveText([
+      "Time",
+      "Action",
+      "Table",
+      "User",
+      "Execution context",
+      "Changes",
+    ]);
     const auditRows = page
       .locator('[data-table-name="audit_events"]')
       .getByTestId("TableBody")
@@ -839,9 +850,15 @@ test("audit diffs render and search changed values while preserving full snapsho
       .getByText("UPDATE", { exact: true })
       .click();
     await expect(rows).toHaveCount(1);
-    const removeLastFilter = async () => {
-      await history.getByTitle("Click to expand/collapse").last().click();
-      await history.getByTestId("FilterWrapper.deleteFilter").click();
+    const collapsedFilter = (label: string) =>
+      history.locator(".FilterWrapper_MinimisedRoot").filter({
+        has: page.getByText(label, { exact: true }),
+      });
+    const removeFilter = async (label: string) => {
+      await collapsedFilter(label).click();
+      const deleteFilter = history.getByTestId("FilterWrapper.deleteFilter");
+      await deleteFilter.click();
+      await expect(deleteFilter).toHaveCount(0);
     };
 
     await search.fill("beforemarker");
@@ -863,7 +880,7 @@ test("audit diffs render and search changed values while preserving full snapsho
     );
     await search.press("Enter");
     await expect(rows).toHaveCount(0);
-    await removeLastFilter();
+    await removeFilter("*");
     await expect(rows).toHaveCount(1);
 
     /* Computed suggestions preserve casing, highlight keys and both snapshots, and filter by the diff. */
@@ -881,16 +898,12 @@ test("audit diffs render and search changed values while preserving full snapsho
         JSON.parse((await suggestion.getAttribute("title")) ?? "null"),
       ).toEqual(audit?.changes);
       await suggestion.click();
-      await expect(rows).toHaveCount(1);
-      await expect(rows).toContainText("UPDATE");
       /* Long JSON filters truncate visually while retaining the full tooltip. */
       /* Computed equality filters store JSON text, which the tooltip quotes. */
-      const filterValue = history
-        .locator(".FilterWrapper_MinimisedRoot")
-        .last()
-        .getByTitle(JSON.stringify(JSON.stringify(audit?.changes)), {
-          exact: true,
-        });
+      const filterValue = collapsedFilter("Changes").getByTitle(
+        JSON.stringify(JSON.stringify(audit?.changes)),
+        { exact: true },
+      );
       await expect(filterValue).toHaveCSS("text-overflow", "ellipsis");
       expect(
         await filterValue.evaluate(
@@ -899,15 +912,18 @@ test("audit diffs render and search changed values while preserving full snapsho
             element.scrollWidth > element.clientWidth,
         ),
       ).toBe(true);
-      await removeLastFilter();
+      await expect(rows).toHaveCount(1);
+      await expect(rows).toContainText("UPDATE");
+      await removeFilter("Changes");
       await search.fill(term);
       await expect(suggestion).toBeVisible();
       await search.press("Enter");
+      await expect(collapsedFilter("*")).toContainText(term);
       await expect(rows).toHaveCount(1);
       await expect(rows).toContainText("UPDATE");
-      await removeLastFilter();
+      await removeFilter("*");
     }
-    await removeLastFilter();
+    await removeFilter("Action");
     await client.db.other_records!.delete!(recordId);
     await expect(rows).toHaveCount(3);
     await search.fill("aftermarker");

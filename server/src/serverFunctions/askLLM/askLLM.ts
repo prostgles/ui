@@ -35,17 +35,22 @@ import { runApprovedTools } from "./runApprovedTools/runApprovedTools";
 import { applyCreateAgentDefaultsToMessage } from "./applyCreateAgentDefaultsToMessage";
 import { getPendingToolUseMessages } from "./getPendingToolUseMessages";
 import { saveToolUseResults } from "./saveToolUseResults";
+import { fetchModelsForCredentials } from "./fetchModels";
+import type { OpenAIResponse } from "./openAIResponses";
 
 export const getBestLLMChatModel = async (
   dbs: DBS,
   filter: Parameters<DBS["llm_models"]["findOne"]>[0],
 ) => {
-  const preferredChatModel = await dbs.llm_models.findOne(filter, {
-    orderBy: [{ key: "chat_suitability_rank", asc: true, nulls: "last" }],
-  });
-  if (!preferredChatModel)
-    throw "No LLM models found for " + JSON.stringify(filter);
-  return preferredChatModel;
+  const findPreferredChatModel = () =>
+    dbs.llm_models.findOne(filter, {
+      orderBy: [{ key: "chat_suitability_rank", asc: true, nulls: "last" }],
+    });
+  const preferredChatModel =
+    (await findPreferredChatModel()) ??
+    (await fetchModelsForCredentials(dbs, findPreferredChatModel));
+  if (preferredChatModel) return preferredChatModel;
+  throw "No LLM models found for " + JSON.stringify(filter);
 };
 
 export type LLMMessage = DBSSchema["llm_messages"]["message"];
@@ -393,6 +398,14 @@ export const askLLM = async (args: AskLLMArgs) => {
                   : gemini25BreakingChanges ? "model"
                   : "assistant",
                 content: m.message,
+                ...(!m.user_id &&
+                  m.llm_model_id === chat.model && {
+                    openAIOutput: (
+                      m.meta as {
+                        openAIOutput?: OpenAIResponse["output"];
+                      } | null
+                    )?.openAIOutput,
+                  }),
               }) satisfies LLMMessageWithRole,
           ),
       ],

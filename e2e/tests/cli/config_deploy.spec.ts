@@ -27,6 +27,10 @@ import { getDataKey } from "Testing";
 import { sidKeyName } from "../../../common/authTypesAndConstants";
 import { CONFIG_TEST } from "../configTest/constants";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
+import type {
+  SchemaConfig,
+  SchemaConfigDatabase,
+} from "../../../server/dist/server/src/schemaConfig";
 import { CHANNELS } from "prostgles-types";
 import type {
   DetailedFilter,
@@ -731,6 +735,87 @@ test("checkFilterDetailed works with grouped existsJoined", async ({
   }
 });
 
+test("CLI sync applies shared login settings and saves the project diagram layout", async ({
+  request,
+}) => {
+  const sharedLogin = {
+    login_rate_limit_enabled: false,
+    login_rate_limit: { maxAttemptsPerHour: 9, groupBy: "ip" },
+  } satisfies SchemaConfigDatabase;
+  const diagramLayout = {
+    table_schema_positions: { records: { x: 20, y: 30 } },
+    table_schema_transform: { scale: 2, translate: { x: 5, y: 10 } },
+  } satisfies SchemaConfigDatabase;
+  const config = {
+    id: "database-config-sync-e2e",
+    databaseConfig: { ...sharedLogin, ...diagramLayout },
+    tableConfig: { records: { columns: { id: "serial PRIMARY KEY" } } },
+    accessControl: [
+      {
+        userTypes: ["default"],
+        dbPermissions: {
+          type: "Custom",
+          customTables: [{ tableName: "records", select: { fields: "*" } }],
+        },
+      },
+    ],
+  } satisfies SchemaConfig;
+  const configPath = createConfigTestProject(
+    config,
+    test.info().outputPath("config"),
+  );
+  const deployment = await createTestDeployment({
+    configPath,
+    configId: config.id,
+    users: [
+      { key: "admin", type: "admin" },
+      { key: "reader", type: "default" },
+    ],
+  });
+  try {
+    const admin = await deployment.connectStateAs("admin");
+    const databaseConfigs = admin.db.database_configs!;
+    expect(
+      await databaseConfigs.findOne({ db_name: deployment.stateDatabaseName }),
+    ).toMatchObject({
+      ...sharedLogin,
+      table_schema_positions: null,
+      table_schema_transform: null,
+    });
+    const login = await request.post(`${deployment.endpoint}/auth/login`, {
+      data: { username: "admin", password: "admin" },
+      maxRedirects: 0,
+    });
+    expect(login.status()).toBe(302);
+    expect(login.headers()["set-cookie"]).toContain("sid_token=");
+
+    const projectFilter = { db_name: deployment.projectDatabaseName };
+    const reader = await deployment.connectStateAs("reader");
+    expect(await reader.db.database_configs!.find({})).toEqual([
+      { id: expect.any(Number), ...diagramLayout },
+    ]);
+    const editedPositions = { records: { x: 100, y: 200 } };
+    await databaseConfigs.update(projectFilter, {
+      table_schema_positions: editedPositions,
+    });
+    const updatedConfig = {
+      ...config,
+      databaseConfig: { table_schema_transform: null },
+    } satisfies SchemaConfig;
+    writeFileSync(
+      join(configPath, "index.js"),
+      `module.exports = ${JSON.stringify(updatedConfig)};`,
+    );
+    await deployment.syncSchema();
+    expect(await databaseConfigs.findOne(projectFilter)).toMatchObject({
+      table_schema_positions: editedPositions,
+      table_schema_transform: null,
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
+
 test("CLI readiness waits for file table configuration before seeding", async () => {
   const configPath = createConfigTestProject(
     {
@@ -1165,7 +1250,8 @@ test("CLI permission sync preserves shared connections, workspaces and source fu
     `
 module.exports.functions = {
   members: { userFilter: { type: "default" }, functions: {
-    sourceFunction: { input: {}, run: () => 42 }
+    sourceFunction: { input: {}, run: () => 42 },
+    attemptSharedDashboardReset: { input: {}, run: (_input, { context }) => context.resetSharedWorkspaces() }
   } },
   admins: { userFilter: { type: "admin" }, functions: {
     syncSampleSchema: { input: { connectionId: "string" }, run: ({ connectionId }) => {
@@ -1351,6 +1437,7 @@ module.exports.functions = {
     expect(window.columns[2].nested.columns[1].computedConfig.funcDef.key).toBe(
       "$countAll",
     );
+    const mapSql = "SELECT NULL AS geom";
     const generatedWindows = [
       { id: "query", type: "sql", name: "Generated query", sql: "SELECT 1" },
       { id: "method", type: "method", method_name: "sourceFunction" },
@@ -1371,7 +1458,7 @@ module.exports.functions = {
       {
         id: "map",
         type: "map",
-        layers: [{ sql: "SELECT NULL AS geom", geoColumn: "geom" }],
+        layers: [{ sql: mapSql, geoColumn: "geom" }],
       },
       {
         id: "time",
@@ -1445,6 +1532,11 @@ module.exports.functions = {
     ).toBe("$sum");
     const links = await state.db.links!.find({ workspace_id: loaded.id });
     expect(links).toHaveLength(2);
+    expect(
+      links.find(({ options }) => options.type === "map")?.options,
+    ).toMatchObject({
+      dataSource: { type: "sql", sql: mapSql, withStatement: "" },
+    });
     for (const link of links) {
       expect(link.w1_id).toBe(link.w2_id);
       expect(link.user_id).toBe(admin.id);
@@ -1668,6 +1760,11 @@ module.exports.functions = {
     ).toBe(1);
     const member = await deployment.connectProjectAs("default");
     expect(await member.methods!.sourceFunction!({})).toBe(42);
+    await expect(
+      member.methods!.attemptSharedDashboardReset!({}),
+    ).rejects.toMatchObject({
+      message: "Only admins can reset shared dashboards",
+    });
     let schemaUpdates = 0;
     member.socket.on(CHANNELS.SCHEMA, () => {
       schemaUpdates++;
@@ -2338,7 +2435,7 @@ export default prostgles({
     }
   });
 
-  test("never includes runtime data in the npm package", () => {
+  test("the npm package includes licenses and excludes runtime data", () => {
     const runtimeDirectories = [
       "prostgles_media",
       "prostgles_storage",
@@ -2370,6 +2467,8 @@ export default prostgles({
       );
 
       expect(packedPaths).toContain("dist/server/src/cli/cli.js");
+      expect(packedPaths).toContain("LICENSE");
+      expect(packedPaths).toContain("LICENSE-EXCEPTION");
       expect(packedPaths).toContain("dist/server/src/schemaConfig.js");
       expect(packedPaths).toContain("dist/server/src/schemaConfig.d.ts");
 

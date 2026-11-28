@@ -7,7 +7,7 @@ import type { ServerFunctionHandler } from "prostgles-client/dist/prostgles";
 import React, { createContext, useContext, useMemo } from "react";
 import type { Prgl, PrglReadyState, Theme } from "src/App";
 import { MCPServerConfigProvider } from "../pages/ServerSettings/MCPServers/MCPServerConfig/MCPServerConfigProvider";
-import { JobActionPopupProvider } from "../dashboard/ActionPopup/JobActionPopupProvider";
+import { RowActionPopupProvider } from "../dashboard/ActionPopup/RowActionPopupProvider";
 
 const PrglCoreContext = createContext<PrglReadyState | undefined>(undefined);
 
@@ -64,7 +64,7 @@ export const PrglCoreProvider = ({
     <PrglCoreContext.Provider value={prglCore}>
       <PrglContext.Provider value={prglFromCore}>
         <MCPServerConfigProvider>
-          <JobActionPopupProvider>{children}</JobActionPopupProvider>
+          <RowActionPopupProvider>{children}</RowActionPopupProvider>
         </MCPServerConfigProvider>
       </PrglContext.Provider>
     </PrglCoreContext.Provider>

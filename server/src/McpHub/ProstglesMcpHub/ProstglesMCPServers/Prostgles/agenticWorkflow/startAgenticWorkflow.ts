@@ -5,10 +5,16 @@ import { getSerialisableError, omitKeys } from "prostgles-types";
 import { startAgenticWorkflowContainer } from "./execution/startAgenticWorkflowContainer";
 import { createWorkflowExecutionHandlers } from "./proxyHandlers/createWorkflowExecutionHandlers";
 import { validateUserInput } from "./definitionValidation/validateUserInput";
+import { assertWorkflowSqlAllowed } from "./assertWorkflowSqlAllowed";
 
 const runningWorkflows = new Map<
   number,
-  { userId: string; aborter: AbortController }
+  {
+    userId: string;
+    connectionId: string;
+    jobRunId: string | undefined;
+    aborter: AbortController;
+  }
 >();
 
 export const stopAgenticWorkflow = async ({
@@ -51,6 +57,7 @@ export const startAgenticWorkflow = async ({
   signal,
   invocationId,
   relatedRecords,
+  jobRunId,
 }: {
   workflow: DBSSchema["agentic_workflows"];
   user: Pick<DBSSchema["users"], "id">;
@@ -63,6 +70,7 @@ export const startAgenticWorkflow = async ({
   connection_id: string;
   signal?: AbortSignal;
   invocationId?: string;
+  jobRunId: string | undefined;
   relatedRecords?: DBSSchema["agentic_workflow_runs"]["related_records"];
 }) => {
   signal?.throwIfAborted();
@@ -75,8 +83,13 @@ export const startAgenticWorkflow = async ({
   const databaseAccessDefinitions =
     definition_override?.databaseAccessDefinitions ??
     definition_data.databaseAccessDefinitions;
+  assertWorkflowSqlAllowed(connection_id, databaseAccessDefinitions?.mode);
   const validatedInput =
-    userInput && validateUserInput(userInputValue, userInput);
+    userInput &&
+    (await validateUserInput(userInputValue, userInput, {
+      connectionId: connection_id,
+      userId: user.id,
+    }));
   if (validatedInput?.isValid === false) throw new Error(validatedInput.error);
   const workflowRun = await dbs.agentic_workflow_runs.insert(
     {
@@ -96,7 +109,12 @@ export const startAgenticWorkflow = async ({
   const abort = () => aborter.abort();
   signal?.addEventListener("abort", abort, { once: true });
   if (signal?.aborted) abort();
-  runningWorkflows.set(workflowRun.id, { userId: user.id, aborter });
+  runningWorkflows.set(workflowRun.id, {
+    userId: user.id,
+    connectionId: connection_id,
+    jobRunId,
+    aborter,
+  });
   try {
     aborter.signal.throwIfAborted();
     const { agentHandlers, orchestratorChat } =
@@ -132,6 +150,7 @@ export const startAgenticWorkflow = async ({
     const result = await startAgenticWorkflowContainer(
       dbs,
       {
+        jobRunId,
         user_id: user.id,
         workflow_function_definition: workflow.definition,
         package_dependencies: workflow.package_dependencies ?? undefined,
@@ -190,4 +209,23 @@ export const startAgenticWorkflow = async ({
     signal?.removeEventListener("abort", abort);
     runningWorkflows.delete(workflowRun.id);
   }
+};
+
+export const getWorkflowJobRunId = (
+  chat: Pick<
+    DBSSchema["llm_chats"],
+    "parent_agentic_workflow_run_id" | "user_id" | "connection_id"
+  >,
+) => {
+  if (!chat.parent_agentic_workflow_run_id) return undefined;
+  const running = runningWorkflows.get(chat.parent_agentic_workflow_run_id);
+  if (!running) throw new Error("Workflow is no longer running");
+  if (
+    running.userId !== chat.user_id ||
+    running.connectionId !== chat.connection_id
+  ) {
+    throw new Error("Workflow chat does not match its execution");
+  }
+  running.aborter.signal.throwIfAborted();
+  return running.jobRunId;
 };

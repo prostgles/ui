@@ -3,7 +3,6 @@ import type {
   DetailedFilterBase,
   GroupedDetailedFilter,
 } from "@common/filterUtils";
-import { auditActorJoinName } from "@common/managedTableSchema";
 import { reverseParsedPath } from "prostgles-types";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { getComputedColumnSelect } from "../../tableUtils/getTableSelect";
@@ -11,7 +10,10 @@ import type {
   ColumnConfig,
   ColumnConfigNested,
 } from "@common/ColumnConfig/ColumnConfig";
-import { getTableIdentityColumns } from "./getTableIdentityColumns";
+import {
+  getTableIdentityColumns,
+  getTableRowIdentityColumns,
+} from "./getTableIdentityColumns";
 
 export type LinkedRecordsSearchFilter = DetailedFilter | GroupedDetailedFilter;
 
@@ -46,21 +48,14 @@ export const getLinkedRecordsFilter = ({
     (child) => child.show && child.computedConfig?.funcDef.isAggregate,
   );
   const [firstJoin] = nested.path;
-  const isAuditActorJoin =
-    !hasAggregates &&
-    nested.path.length === 1 &&
-    firstJoin?.table === "users" &&
-    firstJoin.on === auditActorJoinName;
-  /* Hidden keys must not narrow a non-unique displayed value to one record. */
-  const identityColumns = getTableIdentityColumns(
-    table,
-    nested.columns.map((child) =>
-      /* The built-in actor join fixes users.id; its uniqueness is checked below. */
-      isAuditActorJoin && child.name === "id" ?
-        { ...child, show: true }
-      : child,
-    ),
-  );
+  /* Non-aggregated rows include hidden keys from getRequiredTableSelect. */
+  const identityColumns =
+    hasAggregates ?
+      getTableIdentityColumns(table, nested.columns)
+    : getTableRowIdentityColumns(
+        table,
+        nested.columns.map((child) => ({ ...child, show: true })),
+      );
   if (
     nestedRow &&
     identityColumns.length &&
@@ -146,7 +141,10 @@ export const getLinkedRecordsFilter = ({
   const nonAggregateNestedColumns =
     nestedRow ?
       nested.columns.filter(
-        (child) => child.show && !child.computedConfig?.funcDef.isAggregate,
+        (child) =>
+          child.show &&
+          !child.nested &&
+          !child.computedConfig?.funcDef.isAggregate,
       )
     : [];
   if (

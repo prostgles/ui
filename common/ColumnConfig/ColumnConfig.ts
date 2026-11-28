@@ -1,4 +1,5 @@
 import type { UserColumnFormat } from "../columnDisplayFormat.schema";
+import type { COLUMN_BUTTON_VARIANTS } from "../DashboardTypes";
 import type { DetailedFilter, GroupedDetailedFilter } from "../filterUtils";
 import type { InternalColumnFormat } from "../managedTableSchema";
 import type { ParsedJoinPath, ValidatedColumnInfo } from "prostgles-types";
@@ -48,18 +49,21 @@ export type ColumnStyle = (
 ) & {
   fontWeight?: "normal" | "bold";
   /** Colours come from the same fixed/conditional style as plain values. */
-  buttonVariant?: "text" | "faded" | "filled" | "outline";
+  buttonVariant?: (typeof COLUMN_BUTTON_VARIANTS)[number];
 };
 
 export type NestedDisplay =
   | { type: "values"; labels?: "auto" | "none" | "inline" | "above" }
   /** Each linked row is a button that opens its record. */
-  | { type: "drillable-records" }
+  | { type: "drillable-records"; useFallbackAsLabel?: boolean }
   | ColumnConfigChart;
+
+/* Matches the Prostgles Server default for joined selects per branch. */
+export const MAX_NESTED_JOIN_DEPTH = 4;
 
 export type NestedColumnConfig = {
   path: ParsedJoinPath[];
-  columns: NestedColumn<ColumnConfig>[];
+  columns: ColumnConfig[];
   /** Parent-table column to display when the join returns no rows. */
   fallbackColumn?: string;
   /** Also use the fallback when all displayed values are null or empty strings. */
@@ -122,13 +126,16 @@ export type AggregateOptions = {
 };
 
 export type ColumnConfigWithInfo = Omit<ColumnConfig, "nested"> & {
+  defaultRenderAs?: InternalColumnFormat;
   /** Resolved table defaults, used to persist only dashboard overrides. */
   defaultConfig?: ColumnConfig;
   /** Defined for plain columns and for computed columns that target a specific table column */
   info?: ValidatedColumnInfo & {
     defaultRenderAs?: InternalColumnFormat;
   };
+  /** Selectable parent field used for the linked column's fallback value. */
+  fallbackColumn?: ColumnConfigWithInfo;
   nested?: Omit<NonNullable<ColumnConfig["nested"]>, "columns"> & {
-    columns: NestedColumn<ColumnConfigWithInfo>[];
+    columns: ColumnConfigWithInfo[];
   };
 } & Pick<ValidatedColumnInfo, "udt_name" | "tsDataType">;

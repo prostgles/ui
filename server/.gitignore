@@ -15,4 +15,6 @@ prostgles_certificates/
 sample_schemas/**/dist/
 
 client/
+/LICENSE
+/LICENSE-EXCEPTION
 !src/testing/ui/

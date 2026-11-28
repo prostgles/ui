@@ -12,7 +12,13 @@ import { mdiChevronDown, mdiPlay } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { SyncDataItem } from "prostgles-client/dist/SyncedTable/SyncedTable";
 import type { AnyObject, ClientServerFunction, JSONB } from "prostgles-types";
-import { getProperty, isEmpty, omitKeys } from "prostgles-types";
+import {
+  getCommonFunctionInputFields,
+  getFunctionInputSchema,
+  getProperty,
+  isEmpty,
+  omitKeys,
+} from "prostgles-types";
 import React, { useState } from "react";
 import { type Prgl } from "../../App";
 import { MethodDefinition } from "../AccessControl/Methods/MethodDefinition";
@@ -75,34 +81,34 @@ export const W_MethodControls = ({
   const argDefaults: Record<string, ColumnValue> = {};
   const optionalArgNames: string[] = [];
   if (methodFromSchema) {
-    getEntries(methodFromSchema.input ?? {}).forEach(
-      ([argName, stringOrObj]) => {
-        const arg =
-          typeof stringOrObj === "string" ? { type: stringOrObj } : stringOrObj;
-        const isRowLookup = arg.type === "RowLookup";
-        const isValueLookup = arg.type === "ValueLookup";
-        if (arg.optional) {
-          optionalArgNames.push(argName);
-        }
-        if (fixedRowArgument?.argName === argName) {
-          argDefaults[argName] =
-            isRowLookup ? fixedRowArgument.row
-            : isValueLookup ? fixedRowArgument.row[arg.column]
-            : undefined;
-        } else if (!isRowLookup) {
-          const defaultValue =
-            (
-              functionOptions?.defaultArgs &&
-              argName in functionOptions.defaultArgs
-            ) ?
-              functionOptions.defaultArgs[argName]
-            : "defaultValue" in arg ? arg.defaultValue
-            : undefined;
-          if (defaultValue !== undefined)
-            argDefaults[argName] = defaultValue as ColumnValue;
-        }
-      },
-    );
+    getEntries(
+      getCommonFunctionInputFields(methodFromSchema.input ?? {}),
+    ).forEach(([argName, stringOrObj]) => {
+      const arg =
+        typeof stringOrObj === "string" ? { type: stringOrObj } : stringOrObj;
+      const isRowLookup = arg.type === "RowLookup";
+      const isValueLookup = arg.type === "ValueLookup";
+      if (arg.optional) {
+        optionalArgNames.push(argName);
+      }
+      if (fixedRowArgument?.argName === argName) {
+        argDefaults[argName] =
+          isRowLookup ? fixedRowArgument.row
+          : isValueLookup ? fixedRowArgument.row[arg.column]
+          : undefined;
+      } else if (!isRowLookup) {
+        const defaultValue =
+          (
+            functionOptions?.defaultArgs &&
+            argName in functionOptions.defaultArgs
+          ) ?
+            functionOptions.defaultArgs[argName]
+          : "defaultValue" in arg ? arg.defaultValue
+          : undefined;
+        if (defaultValue !== undefined)
+          argDefaults[argName] = defaultValue as ColumnValue;
+      }
+    });
   }
 
   const args = otherProps.state.args ?? argDefaults;
@@ -117,9 +123,7 @@ export const W_MethodControls = ({
 
   const inputSchema = methodFromSchema?.input ?? {};
   const argSchema: JSONB.JSONBSchema = {
-    type: {
-      ...omitKeys(inputSchema, hiddenArgs),
-    },
+    ...getFunctionInputSchema(inputSchema, hiddenArgs),
     defaultValue: argDefaults,
   };
 
@@ -204,7 +208,7 @@ export const W_MethodControls = ({
                   setLoading(true);
                   setError(undefined);
                   const res = await methodFromSchema.run(
-                    isEmpty(inputSchema) ? undefined : params,
+                    methodFromSchema.input ? params : undefined,
                   );
                   if (outputTableInfo) {
                     void w?.$update({

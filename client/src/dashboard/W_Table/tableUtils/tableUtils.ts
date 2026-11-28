@@ -11,7 +11,6 @@ import type {
   ColumnConfig,
   ColumnConfigNested,
   ColumnSortSQL,
-  NestedColumn,
 } from "@common/ColumnConfig/ColumnConfig";
 import { SORTABLE_CHART_COLUMNS } from "../ColumnMenu/NestedTimechartControls";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
@@ -82,18 +81,11 @@ export const updateWCols = (
       columns: getMinimalColumnInfo(
         currCols.map((c) => {
           if (c.name === nestedColumn.name) {
-            /** Prevent hiding all nested cols */
-            // const noColsSelected = !newMinimalCols.some(nc => nc.show)
             return {
               ...nestedColumn,
               nested: {
                 ...nestedColumn.nested,
-                columns: newMinimalCols.map((c) => {
-                  if (c.nested) {
-                    throw "Nested columns within nested columns are not supported";
-                  }
-                  return c as NestedColumn<ColumnConfig>;
-                }),
+                columns: newMinimalCols,
               },
             };
           }
@@ -145,7 +137,9 @@ export const getSort = (
   const cols = table?.columns;
   if (!cols) return [];
 
-  const windowColumns = w.columns && getColumnsWithInfoAndWidth(tables, w);
+  const windowColumns =
+    (w.columns || sort.some(({ key }) => !cols.some((c) => c.name === key))) &&
+    getColumnsWithInfoAndWidth(tables, w);
   _sort = _sort.filter((s) => {
     if (!windowColumns) {
       /** Sort key must match a valid table column */

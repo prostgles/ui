@@ -1,3 +1,4 @@
+import { canManageBusinessAccess } from "@common/authTypesAndConstants";
 import type { DBSSchema } from "@common/publishUtils";
 import { sliceText } from "@common/utils";
 import { useAlert } from "@components/AlertProvider";
@@ -5,27 +6,22 @@ import Btn from "@components/Btn";
 import Chip from "@components/Chip";
 import { Icon } from "@components/Icon/Icon";
 import Loading from "@components/Loader/Loading";
-import Popup from "@components/Popup/Popup";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import {
   SearchList,
   type SearchListItem,
 } from "@components/SearchList/SearchList";
-import { mdiChat, mdiCubeOutline, mdiPlus } from "@mdi/js";
+import { mdiCubeOutline, mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { defineJoin, type FilterItem, type Select } from "prostgles-types";
 import React, { useMemo, useState } from "react";
-import { AgenticWorkflow } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/AgenticWorkflow/AgenticWorkflow";
-import { useAgenticWorkflowChat } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/AgenticWorkflow/hooks/useAgenticWorkflowChat";
-import { useLLMSetup } from "../AskLLM/Setup/LLMSetupProvider";
+import { AgenticWorkflowPopup } from "./AgenticWorkflowPopup";
 import { DashboardMenuSection } from "./DashboardMenuSection";
 
 export const SavedAgenticWorkflowsAndContainers = () => {
-  const { dbs, connectionId, sql } = usePrgl();
+  const { dbs, connectionId, sql, user } = usePrgl();
   const { addAlert } = useAlert();
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<number>();
-
-  const state = useLLMSetup();
 
   const { data: agenticWorkflows } = dbs.agentic_workflows.useSubscribe(
     {
@@ -106,15 +102,14 @@ export const SavedAgenticWorkflowsAndContainers = () => {
   const selectedWorkflow = useMemo(() => {
     return agenticWorkflows?.find((w) => w.id === selectedWorkflowId);
   }, [agenticWorkflows, selectedWorkflowId]);
-  const { chatId: selectedWorkflowChatId } =
-    useAgenticWorkflowChat(selectedWorkflow);
   return (
     <>
       <DashboardMenuSection
         title="Agentic workflows"
         itemCount={searchListProps.items.length}
         addButton={
-          sql && (
+          sql &&
+          canManageBusinessAccess(user?.type) && (
             <Btn
               title="Create Agentic Workflow"
               iconPath={mdiPlus}
@@ -147,37 +142,10 @@ export const SavedAgenticWorkflowsAndContainers = () => {
         />
       </DashboardMenuSection>
       {selectedWorkflow && (
-        <Popup
-          positioning="fullscreen"
-          title={selectedWorkflow.name}
-          headerRightContent={
-            selectedWorkflowChatId ?
-              <Btn
-                onClick={() => {
-                  state.setShowChat({
-                    selectedChatId: selectedWorkflowChatId,
-                  });
-                  setSelectedWorkflowId(undefined);
-                }}
-                iconPath={mdiChat}
-                variant="faded"
-                color="action"
-              >
-                Show chat
-              </Btn>
-            : undefined
-          }
+        <AgenticWorkflowPopup
+          workflow={selectedWorkflow}
           onClose={() => setSelectedWorkflowId(undefined)}
-        >
-          <AgenticWorkflow
-            workflow_id={selectedWorkflowId}
-            validatedWorkflowDataIsValid={true}
-            chatId={undefined}
-            inputData={undefined}
-            tool_use_id={selectedWorkflow.tool_use_id ?? undefined}
-            workflowValidationError={undefined}
-          />
-        </Popup>
+        />
       )}
     </>
   );

@@ -9,7 +9,7 @@ import { Select } from "@components/Select/Select";
 import { mdiComment, mdiFileDocumentOutline, mdiSearchWeb } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { TableHandlerClient } from "prostgles-client";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import { SmartForm } from "src/dashboard/SmartForm/SmartForm";
 import type { DBManagedTableSchema } from "../MediaViewer/managedTableUtils";
@@ -67,7 +67,6 @@ const PdfViewerWithAnnotations = ({
         id: 1,
         original_name: 1,
         original_last_modified: 1,
-        text_content: 1,
         docling_metadata: 1,
       },
     },
@@ -83,6 +82,25 @@ const PdfViewerWithAnnotations = ({
   const [hoveredAnnotationId, setHoveredAnnotationId] = useState<number>();
   const [scrollToAnnotation, setScrollToAnnotation] =
     useState<SmartCardListProps["scrollToRow"]>();
+  const revealAnnotation = useCallback(
+    (annotationIdToReveal: number) => {
+      const annotationIndex = annotations
+        ?.toSorted(
+          (first, second) => first.page - second.page || first.id - second.id,
+        )
+        .findIndex(({ id }) => id === annotationIdToReveal);
+      if (annotationIndex === undefined || annotationIndex < 0) return;
+      setScrollToAnnotation({
+        key: String(annotationIdToReveal),
+        index: annotationIndex,
+      });
+    },
+    [annotations],
+  );
+  useEffect(() => {
+    if (annotationId === undefined || scrollToAnnotation) return;
+    revealAnnotation(annotationId);
+  }, [annotationId, scrollToAnnotation, revealAnnotation]);
   const handleHoverHighlight = useCallback(
     (highlightId: PdfViewerProps["hoveredHighlightId"]) => {
       setHoveredAnnotationId(
@@ -123,17 +141,7 @@ const PdfViewerWithAnnotations = ({
         onSelectHighlight={(highlightId) => {
           if (typeof highlightId === "number") {
             setSelectedAnnotationId(highlightId);
-            const annotationIndex = annotations
-              ?.toSorted(
-                (first, second) =>
-                  first.page - second.page || first.id - second.id,
-              )
-              .findIndex(({ id }) => id === highlightId);
-            if (annotationIndex === undefined || annotationIndex < 0) return;
-            setScrollToAnnotation({
-              key: String(highlightId),
-              index: annotationIndex,
-            });
+            revealAnnotation(highlightId);
           }
         }}
         onClearHighlight={() => setSelectedAnnotationId(undefined)}

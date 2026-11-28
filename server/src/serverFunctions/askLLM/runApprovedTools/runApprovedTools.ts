@@ -354,6 +354,7 @@ const runPendingTools = async ({
         toolUseId: toolUseRequest.id,
         mcp_tool_approval_requests_id: toolUseRequest.userApprovalResponse?.id,
         messageId,
+        jobRunId: undefined,
       }).catch((e) => ({
         content: e instanceof Error ? e.message : JSON.stringify(e),
         isError: true,

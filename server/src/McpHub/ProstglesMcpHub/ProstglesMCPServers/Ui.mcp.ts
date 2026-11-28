@@ -157,6 +157,7 @@ const handler = {
                 timeout,
                 chatId: chat.id,
                 messageId,
+                workflowRunId: chat.parent_agentic_workflow_run_id ?? undefined,
               },
             );
             const res = rawRes as {

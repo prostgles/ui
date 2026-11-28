@@ -1,4 +1,4 @@
-import { mdiAlertOutline, mdiPlus, mdiRefresh } from "@mdi/js";
+import { mdiAlertOutline, mdiRefresh } from "@mdi/js";
 import type { AnyObject, ValidatedColumnInfo } from "prostgles-types";
 import { pickKeys } from "prostgles-types";
 import React, { useRef, useState } from "react";
@@ -8,7 +8,7 @@ import { Table } from "@components/Table/Table";
 import Btn from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
 import { ClickCatchOverlayZIndex } from "@components/ClickCatchOverlay";
-import { FlexCol, FlexRow } from "@components/Flex";
+import { FlexCol } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import type { ColumnSort } from "@common/ColumnConfig/ColumnConfig";
 import { matchObj } from "@common/utils";
@@ -20,14 +20,12 @@ import type { CommonWindowProps } from "../Dashboard/Dashboard";
 import type { ProstglesQuickMenuProps } from "../W_QuickMenu";
 import type { ChartValues } from "./tableUtils/fetchChartRangeValues";
 import { createReactiveState } from "../../appUtils";
-import { t } from "../../i18n/i18nUtils";
 import { CodeEditor } from "../CodeEditor/CodeEditor";
 import { SmartFilterBar } from "../SmartFilterBar/SmartFilterBar";
 import Window from "../Window/Window";
 import { CardView } from "./CardView/CardView";
 import { ColumnMenu, type ColumnMenuState } from "./ColumnMenu/ColumnMenu";
 import { getTableRowIdentityColumns } from "./ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
-import { NodeCountChecker } from "./NodeCountChecker";
 import { QuickFilterGroupsControl } from "./QuickFilterGroupsControl";
 import { RowCard, type RowPanelProps } from "./RowCard";
 import { W_TableMenu } from "./TableMenu/W_TableMenu";
@@ -76,7 +74,6 @@ const W_Table = (props: W_TableProps) => {
   const [columnMenuState] = useState<ColumnMenuState>(() =>
     createReactiveState<ReturnType<ColumnMenuState["get"]>>(undefined),
   );
-  const rowsLoaded = React.useMemo(() => rows && Date.now(), [rows]);
 
   const onClickEditRow: OnClickEditRow = (
     filter,
@@ -164,6 +161,12 @@ const W_Table = (props: W_TableProps) => {
   );
 
   const isFixedLayout = workspace.layout_mode === "fixed";
+  const showInsertButton =
+    rows &&
+    tableHandler?.insert &&
+    !w.options.hideInsertButton &&
+    !childWindow &&
+    w.options.viewAs?.type !== "json";
   const wrapInWindow = (content: React.ReactNode) => {
     return (
       <Window
@@ -179,6 +182,10 @@ const W_Table = (props: W_TableProps) => {
           childWindows: props.childWindows,
           getLinksAndWindows: props.getLinksAndWindows,
           show: isFixedLayout ? { filter: true } : undefined,
+          onInsertRow:
+            showInsertButton ?
+              () => rowPanelState.set({ type: "insert" })
+            : undefined,
           headerSearch:
             isFixedLayout ? { extraFilters: props.externalFilters } : undefined,
         }}
@@ -224,37 +231,6 @@ const W_Table = (props: W_TableProps) => {
       activeRowIndex = rows.findIndex((r) => matchObj(activeRow.row_filter, r));
     }
 
-    const canInsert = Boolean(tableHandler?.insert);
-    const showInsertButton = canInsert && w.options.hideInsertButton !== true;
-    const insertRowControls = showInsertButton && !childWindow && (
-      <FlexRow
-        className="p-1"
-        style={{
-          position: "sticky",
-          left: 0,
-          bottom: 0,
-          /** Below the filter search clickcatch */
-          zIndex: ClickCatchOverlayZIndex - 1,
-        }}
-      >
-        <Btn
-          iconPath={mdiPlus}
-          data-command="dashboard.window.rowInsert"
-          data-key={tableName}
-          title={t.W_Table["Insert row"]}
-          className="shadow w-fit h-fit"
-          color="action"
-          variant={w.options.showFilters ? "outline" : "filled"}
-          onClick={() => {
-            rowPanelState.set({ type: "insert" });
-          }}
-        />
-        <NodeCountChecker
-          parentNode={tableRef.current ?? undefined}
-          dataAge={rowsLoaded}
-        />
-      </FlexRow>
-    );
     const table = tables.find(({ name }) => name === tableName);
     const rowKeys =
       table ?
@@ -300,7 +276,7 @@ const W_Table = (props: W_TableProps) => {
                  * */
                 zIndex: ClickCatchOverlayZIndex - (isFixedLayout ? 1 : 0),
               }}
-              title="Edit filters"
+              data-command="dashboard.window.filterBar"
             >
               <SmartFilterBar
                 {...prgl}
@@ -342,7 +318,6 @@ const W_Table = (props: W_TableProps) => {
                 cardOpts={cardOpts}
                 tableHandler={tableHandler!}
                 paginationProps={pagination}
-                afterLastRowContent={insertRowControls}
                 onEditClickRow={onClickEditRow}
                 onDataChanged={refresh}
               />
@@ -382,7 +357,6 @@ const W_Table = (props: W_TableProps) => {
                 activeRowStyle={activeRowStyle}
                 activeRowIndex={activeRowIndex}
                 onRowClick={props.onClickRow ? onRowClick : undefined}
-                afterLastRowContent={insertRowControls}
               />
             }
           </W_Table_Content>

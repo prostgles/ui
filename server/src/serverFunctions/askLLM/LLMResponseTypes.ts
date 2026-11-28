@@ -77,6 +77,7 @@ type PromptTokensDetails = {
    * Cached tokens present in the prompt.
    */
   cached_tokens?: number;
+  cache_write_tokens?: number;
 };
 
 /**

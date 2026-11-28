@@ -331,3 +331,11 @@ export const getColumnValueStyle = ({
     chartValues?.type !== "nested" ? chartValues?.range : undefined,
   );
 };
+
+export const getColumnButtonColors = (
+  colors: ChipStyle | undefined,
+): React.CSSProperties => ({
+  color: colors?.textColor,
+  backgroundColor: colors?.chipColor ?? colors?.cellColor,
+  border: colors?.borderColor ? `1px solid ${colors.borderColor}` : undefined,
+});

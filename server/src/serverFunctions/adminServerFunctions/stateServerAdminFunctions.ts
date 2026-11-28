@@ -34,7 +34,7 @@ import { getFileStorageKey } from "prostgles-server/dist/StorageClient/getFileSt
 import { isEmpty, type SQLHandler } from "prostgles-types";
 import { getSampleSchemas } from "../applySampleSchema";
 import { getTemplateUserConnection } from "../askLLM/prostglesLLMTools/getTemplateUserConnection";
-import { refreshModels } from "../askLLM/refreshModels";
+import { fetchModelsForCredentials } from "../askLLM/fetchModels";
 import { defineFunctionGroup } from "../defineFunctionGroup";
 import { deleteConnection } from "../deleteConnection";
 import { getConnectionAndDatabaseConfig } from "../getConnectionAndDatabaseConfig";
@@ -440,9 +440,11 @@ export const stateServerAdminFunctions = {
           });
         },
       }),
-      refreshModels: defineFunction({
+      fetchModels: defineFunction({
         unrestrictedDbAccess: true,
-        run: (_, { dbo: dbs }) => refreshModels(dbs),
+        run: async (_, { dbo: dbs }) => {
+          await fetchModelsForCredentials(dbs);
+        },
       }),
       reloadSchema: defineFunction({
         input: { conId: "string" },

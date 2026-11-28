@@ -4,9 +4,21 @@ import { documentsServiceInputSchemaMcpOptions } from "@common/mcp/documentsServ
 import { DUMP_OPTIONS_SCHEMA } from "./tableConfigBackups";
 import { OAuthProviderOptions } from "@common/OAuthUtils";
 import { MANAGED_USER_TYPES } from "@common/authTypesAndConstants";
+import type { DBSSchema } from "@common/publishUtils";
 
 export const UNIQUE_DB_COLS = ["db_name", "db_host", "db_port"] as const;
 const UNIQUE_DB_FIELDLIST = UNIQUE_DB_COLS.join(", ");
+
+export const SHARED_LOGIN_FIELDS = [
+  "auth_providers",
+  "login_rate_limit",
+  "login_rate_limit_enabled",
+] as const satisfies readonly (keyof DBSSchema["database_configs"])[];
+
+export const SCHEMA_DIAGRAM_LAYOUT_FIELDS = [
+  "table_schema_positions",
+  "table_schema_transform",
+] as const satisfies readonly (keyof DBSSchema["database_configs"])[];
 
 const commonAuthSchema = {
   enabled: { type: "boolean", optional: true },
@@ -16,7 +28,7 @@ const commonAuthSchema = {
 
 const EmailTemplateConfig = {
   title:
-    "Email template used for sending auth emails. Must contain placeholders for the url: ${url}",
+    "The email body must include {{url}}. Password verification also requires {{code}} in the body.",
   type: {
     from: "string",
     subject: "string",

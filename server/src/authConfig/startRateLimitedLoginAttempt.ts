@@ -28,10 +28,9 @@ export const getFailedTooManyTimes = async (
 ): Promise<FailedAttemptsInfo | AuthResponse.AuthFailure> => {
   const lastHour = new Date(Date.now() - 1 * HOUR).toISOString();
   const database_config = await waitForDatabaseConfig();
-  const { ip, ipFromMatchByFilterKey, matchByFilterKey } = getIPsFromClientInfo(
-    clientInfo,
-    database_config,
-  );
+  const loginIPs = getIPsFromClientInfo(clientInfo, database_config);
+  if (loginIPs.disabled) return loginIPs;
+  const { ip, ipFromMatchByFilterKey, matchByFilterKey } = loginIPs;
   if (!ipFromMatchByFilterKey) {
     return {
       success: false,
@@ -191,7 +190,7 @@ export const getIPsFromClientInfo = (
         "",
       failedTooManyTimes: false,
       disabled: true,
-    };
+    } satisfies FailedAttemptsInfo;
   }
   const matchByFilterKey = (
     {

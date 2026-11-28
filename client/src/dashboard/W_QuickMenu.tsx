@@ -3,6 +3,7 @@ import {
   mdiCodeJson,
   mdiCogOutline,
   mdiMagnify,
+  mdiPlus,
   mdiSetLeftCenter,
   mdiTableLarge,
   mdiViewAgendaOutline,
@@ -45,6 +46,7 @@ export type ProstglesQuickMenuProps = Pick<
    */
   show?: { filter?: boolean; link?: boolean };
   headerSearch?: { extraFilters: AnyObject[] };
+  onInsertRow?: VoidFunction;
   chartableSQL: ChartableSQL | undefined;
 };
 
@@ -156,6 +158,18 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
             className="f-0 flex-row gap-p5"
             methods={methods}
             tableName={w.table_name}
+          />
+        )}
+        {w.type === "table" && props.onInsertRow && (
+          <Btn
+            title={t.W_Table["Insert row"]}
+            data-command="dashboard.window.rowInsert"
+            data-key={w.table_name}
+            size="small"
+            variant="icon"
+            iconPath={mdiPlus}
+            color="action"
+            onClick={props.onInsertRow}
           />
         )}
         {filterButton}

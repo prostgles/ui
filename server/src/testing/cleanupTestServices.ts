@@ -1,29 +1,24 @@
 import { execFile } from "node:child_process";
+import { setTimeout } from "node:timers/promises";
 import { promisify } from "node:util";
 import { getServiceDockerPrefix } from "../dockerRuntime";
 
 export const cleanupTestServices = async (instanceId: string) => {
   const servicePrefix = getServiceDockerPrefix(instanceId);
-  // Remove containers before their named volumes and image tags.
-  const containers = await listResources([
-    "container",
-    "ls",
-    "--all",
-    "--quiet",
-    "--filter",
-    `name=^/${servicePrefix}`,
-  ]);
-  if (containers.length) {
-    await docker(["container", "rm", "--force", "--volumes", ...containers]);
-  }
-  const volumes = await listResources([
-    "volume",
-    "ls",
-    "--quiet",
-    "--filter",
-    `name=^${servicePrefix}`,
-  ]);
-  if (volumes.length) await docker(["volume", "rm", ...volumes]);
+  /* Auto-removal can race with listing and removing containers. */
+  await removeResourcesWithRetry({
+    resourceType: "container",
+    listArgs: ["--all", "--filter", `name=^/${servicePrefix}`],
+    removeArgs: ["--force", "--volumes"],
+    retryableErrors: ["is already in progress", "No such container"],
+  });
+  /* Docker can stop listing a container before releasing its named volumes. */
+  await removeResourcesWithRetry({
+    resourceType: "volume",
+    listArgs: ["--filter", `name=^${servicePrefix}`],
+    removeArgs: [],
+    retryableErrors: ["volume is in use"],
+  });
   const images = await listResources([
     "image",
     "ls",
@@ -34,6 +29,42 @@ export const cleanupTestServices = async (instanceId: string) => {
   ]);
   // Delete only this deployment's tags: image layers may be shared with other apps.
   if (images.length) await docker(["image", "rm", ...images]);
+};
+
+const removeResourcesWithRetry = async ({
+  resourceType,
+  listArgs,
+  removeArgs,
+  retryableErrors,
+}: {
+  resourceType: "container" | "volume";
+  listArgs: string[];
+  removeArgs: string[];
+  retryableErrors: string[];
+}) => {
+  const deadline = Date.now() + 30_000;
+  while (true) {
+    const resources = await listResources([
+      resourceType,
+      "ls",
+      "--quiet",
+      ...listArgs,
+    ]);
+    if (!resources.length) return;
+    try {
+      await docker([resourceType, "rm", ...removeArgs, ...resources]);
+      return;
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        Date.now() >= deadline ||
+        !retryableErrors.some((message) => error.message.includes(message))
+      ) {
+        throw error;
+      }
+      await setTimeout(100);
+    }
+  }
 };
 
 const execFileAsync = promisify(execFile);

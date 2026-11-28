@@ -19,6 +19,7 @@ import type {
 import type { ProxyDbCallData } from "./Prostgles/agenticWorkflow/runtimeSdk/defineAgenticWorkflowHandlers.types";
 import { getClientDBHandlersForChat } from "./getClientDBHandlersForChat";
 import { getExistingTablesSchema } from "./getExistingTablesSchema";
+import { assertWorkflowSqlAllowed } from "./Prostgles/agenticWorkflow/assertWorkflowSqlAllowed";
 
 const serverName = "db" as const;
 const definition = {
@@ -39,6 +40,7 @@ const handler = {
             toolName: "execute_readonly_sql",
             connectionId: context.connection_id,
             chat: context.chat,
+            jobRunId: context.jobRunId,
           });
           const ROW_LIMIT = 4000;
           if (rows.length > ROW_LIMIT) {
@@ -53,6 +55,7 @@ const handler = {
             toolName: "execute_sql",
             connectionId: context.connection_id,
             chat: context.chat,
+            jobRunId: context.jobRunId,
           });
         },
         get_existing_tables_schema: async (
@@ -204,11 +207,12 @@ const handler = {
 
 const getTableHandlerWithScope = async (
   tableName: string,
-  { chat, user_id, connection_id }: McpCallContext,
+  { chat, user_id, connection_id, jobRunId }: McpCallContext,
 ) => {
   const { clientDb } = await getClientDBHandlersForChat(
     { ...chat, connection_id },
     user_id,
+    jobRunId,
   );
   const tableHandler = clientDb[tableName] as TableHandler | undefined;
   if (!tableHandler) {
@@ -226,10 +230,12 @@ const runSqlTool = async (
     toolName,
     connectionId,
     chat,
+    jobRunId,
   }: {
     toolName: "execute_sql" | "execute_readonly_sql";
     connectionId: string;
     chat: DBSSchema["llm_chats"];
+    jobRunId: string | undefined;
   },
 ) => {
   const { sql, query_timeout = 30, query_params } = args;
@@ -239,6 +245,9 @@ const runSqlTool = async (
 
   const dbAccess = chat.db_data_permissions;
   const mode = dbAccess?.mode;
+  if (jobRunId || chat.parent_agentic_workflow_run_id) {
+    assertWorkflowSqlAllowed(connectionId, mode);
+  }
   if (!mode || mode === "custom") {
     throw new Error(
       `Chat does not have permissions to run SQL queries. Please check the chat's database permissions.`,

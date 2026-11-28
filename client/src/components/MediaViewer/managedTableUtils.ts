@@ -1,5 +1,6 @@
 import type {
   annotationsTableColumns,
+  filePageColumns,
   fileTableExtractionColumns,
 } from "@common/managedTableSchema";
 import type { FileTableRow, TableRowFromTableConfig } from "prostgles-types";
@@ -19,7 +20,6 @@ export type FilesTableRow = Pick<
 > &
   Partial<Pick<FileTableRow, "url" | "id" | "original_last_modified">> & {
     docling_metadata: null | DoclingDocument;
-    text_content: null | string[];
   } & FileTableRowExtraction;
 
 export const FILE_TABLE_SELECT = {
@@ -30,6 +30,9 @@ export const FILE_TABLE_SELECT = {
 } satisfies Partial<Record<keyof FilesTableRow, 1>>;
 
 export type DBManagedTableSchema = {
+  file_pages: {
+    columns: TableRowFromTableConfig<{ columns: typeof filePageColumns }>;
+  };
   files: {
     columns: FilesTableRow;
   };

@@ -1,9 +1,12 @@
+import { alertScheduleSchema } from "@common/managedTableSchema";
 import type { DBHandlerServer, TableConfig } from "prostgles-server";
 import type { DBTableHandlersFromSchema } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
 import type { TableInsertRowFromTableConfig } from "prostgles-server/dist/TableConfig/TableRowFromColumnDefinitions";
 import { asName, pickKeys } from "prostgles-types";
 import type { AlertsOptions } from "./AlertTypes";
 import { alertQuerySchema } from "./alertQuerySchema";
+
+export const alertChannelsJoinName = "prostgles_alert_channels";
 
 export const getAlertTables = (
   options: AlertsOptions,
@@ -18,7 +21,6 @@ export const getAlertTables = (
     syncUsers ? "UUID NOT NULL REFERENCES users(id)" : "UUID NOT NULL";
   return {
     alerts: {
-      info: { label: "Alerts" },
       columns: {
         id,
         config_key: "TEXT",
@@ -45,7 +47,7 @@ export const getAlertTables = (
         },
         schedule: {
           nullable: false,
-          jsonbSchema: { type: { cron: "string", timezone: "string" } },
+          jsonbSchema: alertScheduleSchema,
         },
         revision: "INTEGER NOT NULL DEFAULT 1",
         created_at: "TIMESTAMPTZ NOT NULL DEFAULT now()",
@@ -85,12 +87,11 @@ export const getAlertTables = (
       },
     },
     deliveries: {
-      info: { label: "Alert deliveries" },
       columns: {
         id,
         alert_id: alertReference,
         user_id: userReference,
-        channel: "TEXT NOT NULL",
+        channel: `TEXT NOT NULL REFERENCES ${asName(names.channels)}(id)`,
         is_test: "BOOLEAN NOT NULL DEFAULT FALSE",
         occurrence: "TIMESTAMPTZ NOT NULL",
         definition: {

@@ -1,6 +1,7 @@
 import {
   annotationsTableColumns,
   fileTableExtractionColumns,
+  getFilePagesTableName,
 } from "@common/managedTableSchema";
 import { getFileServePath } from "@common/utils";
 import type { SUser } from "@src/authConfig/sessionUtils";
@@ -20,6 +21,8 @@ import { getCloudClient } from "../cloudClients/cloudClients";
 import { getAnnotationsTableHook } from "../FileStorage/getAnnotationsTableHook";
 import { getFilesTableTextExtractionHook } from "../FileStorage/getFilesTableHook";
 import { getFilesTableJobs } from "../FileStorage/getFilesTableJobs";
+import { getFilePagesTable } from "./getFilePagesTable";
+import { getFileTableOptions } from "./getFileTableOptions";
 
 type FileTableConfigWithReferencedTables = NonNullable<
   SchemaConfigDatabase["file_table_config"]
@@ -31,8 +34,6 @@ export const getFilesPlugin = async ({
   conMgr,
   app,
   dbs,
-  type,
-  newTableConfig,
   databaseConfig,
   jobsTableName,
 }: ParseTableConfigArgs & { jobsTableName: string }): Promise<
@@ -40,7 +41,7 @@ export const getFilesPlugin = async ({
 > => {
   const connectionId = con.id;
   const fileTableConfig: FileTableConfigWithReferencedTables | null =
-    type === "saved" ? databaseConfig.file_table_config : newTableConfig;
+    databaseConfig.file_table_config;
 
   if (!fileTableConfig?.fileTable) return;
 
@@ -72,17 +73,39 @@ export const getFilesPlugin = async ({
 
   if (!storageClient) return;
 
-  const fileTable = {
+  const fileTable: FileTableConfig = {
     expressApp: app,
     tableName: fileTableConfig.fileTable,
     fileServePath: getFileServePath({ connectionId, fileId: undefined }),
     storageClient,
     referencedTables: fileTableConfig.referencedTables,
     versioning: fileTableConfig.versioning,
-  } satisfies FileTableConfig;
+  };
 
   const { extractText, extractTextOptions, annotationsTable } = fileTableConfig;
 
+  const versionsTable =
+    fileTable.versioning ? getFileVersionTableName(fileTable) : undefined;
+  const pagesTable = getFilePagesTableName(fileTable.tableName);
+  fileTable.derivedTables = [
+    {
+      tableName: pagesTable,
+      joinPath:
+        versionsTable ?
+          [
+            {
+              table: versionsTable,
+              on: [{ file_id: "file_id", file_version: "version" }],
+            },
+          ]
+        : [{ table: fileTable.tableName, on: [{ file_id: "id" }] }],
+    },
+  ];
+  if ([annotationsTable, versionsTable, jobsTableName].includes(pagesTable)) {
+    throw new Error(
+      `File pages table name "${pagesTable}" conflicts with another managed table`,
+    );
+  }
   const tableConfig: TableConfig = {
     [fileTable.tableName]: {
       ...fileTableExtractionColumns,
@@ -99,6 +122,7 @@ export const getFilesPlugin = async ({
           }
         : undefined,
     },
+    [pagesTable]: getFilePagesTable(fileTable.tableName, versionsTable),
   };
 
   if (annotationsTable) {
@@ -114,22 +138,20 @@ export const getFilesPlugin = async ({
           "FOREIGN KEY (file_id) REFERENCES " +
           asName(fileTableConfig.fileTable) +
           "(id) ON DELETE CASCADE",
-        ...(fileTable.versioning && {
-          references_file_version: `FOREIGN KEY (file_id, file_version) REFERENCES ${asName(getFileVersionTableName(fileTable))}(file_id, version)`,
+        ...(versionsTable && {
+          references_file_version: `FOREIGN KEY (file_id, file_version) REFERENCES ${asName(versionsTable)}(file_id, version)`,
         }),
       },
     };
   }
 
   const tableHooks: TableHooks<void, ProstglesContext> | undefined = {
-    ...(extractText ?
-      getFilesTableTextExtractionHook(fileTable.tableName)
-    : undefined),
+    ...getFilesTableTextExtractionHook(fileTable.tableName, !!extractText),
     ...(annotationsTable ?
       (getAnnotationsTableHook(
         annotationsTable,
         fileTable.tableName,
-        fileTable.versioning ? getFileVersionTableName(fileTable) : undefined,
+        versionsTable,
       ) as TableHooks<void, ProstglesContext>)
     : undefined),
   };
@@ -147,6 +169,7 @@ export const getFilesPlugin = async ({
   return {
     fileTable,
     tableConfig,
+    tableOptions: getFileTableOptions(fileTable, annotationsTable),
     tableHooks,
     jobDefinitions,
     functions:

@@ -1,31 +1,35 @@
 import React from "react";
+import { CardBodyActions } from "./CardBodyActions";
 import type { CardFieldSection } from "./getSectionedCardColumns";
 import "./SmartCardSections.css";
 
-export const SmartCardSections = ({
-  fields,
-}: {
-  fields: { section: CardFieldSection | undefined; node: React.ReactNode }[];
-}) => {
+type SmartCardField = {
+  section: CardFieldSection | undefined;
+  isAction: boolean;
+  node: React.ReactNode;
+};
+
+export const SmartCardSections = ({ fields }: { fields: SmartCardField[] }) => {
   const summaryFields = fields.filter(({ section }) => !section);
   const sections = new Map<
     number,
-    { section: CardFieldSection; nodes: React.ReactNode[] }
+    { section: CardFieldSection; fields: SmartCardField[] }
   >();
-  fields.forEach(({ section, node }) => {
+  fields.forEach((field) => {
+    const { section } = field;
     if (!section) return;
-    const group = sections.get(section.index) ?? { section, nodes: [] };
-    group.nodes.push(node);
+    const group = sections.get(section.index) ?? { section, fields: [] };
+    group.fields.push(field);
     sections.set(section.index, group);
   });
   return (
     <div className="SmartCardBody SmartCardSections w-full min-w-0 flex-col gap-1">
       {!!summaryFields.length && (
         <div className="SmartCardSummaryFields flex-row-wrap gap-1">
-          {summaryFields.map(({ node }) => node)}
+          {renderSmartCardFields(summaryFields)}
         </div>
       )}
-      {Array.from(sections.values()).map(({ section, nodes }) => {
+      {Array.from(sections.values()).map(({ section, fields }) => {
         const style: React.CSSProperties & {
           "--card-section-columns": number;
         } = {
@@ -43,7 +47,7 @@ export const SmartCardSections = ({
               className={`SmartCardSectionFields gap-1 ${section.layout === "inline" ? "SmartCardSectionFields--inline" : ""}`}
               style={style}
             >
-              {nodes}
+              {renderSmartCardFields(fields)}
             </div>
           </section>
         );
@@ -51,3 +55,12 @@ export const SmartCardSections = ({
     </div>
   );
 };
+
+export const renderSmartCardFields = (fields: SmartCardField[]) => (
+  <>
+    {fields.flatMap(({ isAction, node }) => (isAction ? [] : [node]))}
+    <CardBodyActions
+      actions={fields.flatMap(({ isAction, node }) => (isAction ? [node] : []))}
+    />
+  </>
+);

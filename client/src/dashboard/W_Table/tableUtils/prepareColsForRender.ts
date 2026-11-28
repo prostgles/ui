@@ -2,6 +2,7 @@ import type { WindowSyncItem } from "../../Dashboard/dashboardUtils";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import type { ProstglesTableColumn } from "./getTableCols";
 import { isNumericTableColumn } from "./isNumericTableColumn";
+import { updateWCols } from "./tableUtils";
 
 export const prepareColsForRender = (
   cols: ProstglesTableColumn[],
@@ -37,22 +38,12 @@ export const prepareColsForRender = (
         : isNumericTableColumn(c) ? " jc-end  "
         : " ",
       onResize: (width: number) => {
-        const wcols = getWCols();
-        const currentCols = wcols;
-
-        const newCols = currentCols.map((_c) => {
-          if (_c.name === c.key) {
-            try {
-              _c.width = width;
-            } catch (e) {
-              console.error(e);
-            }
-          }
-          return { ..._c };
-        });
-        void w.$update({
-          columns: JSON.parse(JSON.stringify(newCols)) as typeof newCols,
-        });
+        void updateWCols(
+          w,
+          getWCols().map((column) =>
+            column.name === c.key ? { ...column, width } : column,
+          ),
+        );
       },
     }));
 };

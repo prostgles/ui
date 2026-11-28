@@ -92,8 +92,8 @@ export const getHotReloadConfigs = async ({
     tableOptions,
     functions,
     functionOptions: pluginFunctionOptions,
+    jobDisplays,
   } = await parsePlugins({
-    type: "saved",
     dbs,
     con: configuredConnection,
     conMgr: connectionManager,
@@ -170,6 +170,7 @@ export const getHotReloadConfigs = async ({
       modifyClientFunctionSchema: modifyClientFunctionSchema(
         configuredConnection.function_options,
         { ...pluginFunctionOptions, ...functionOptions },
+        jobDisplays,
       ),
       modifyClientSchema: (table, tableConfig, userData, auditConfig) =>
         modifyClientSchema({
@@ -179,6 +180,7 @@ export const getHotReloadConfigs = async ({
           tableConfig,
           userData,
           auditConfig,
+          jobsTableName: jobs?.tableName,
           pluginTableOptions: tableOptions,
         }),
     } satisfies HotReloadConfigOptions,

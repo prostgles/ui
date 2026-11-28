@@ -18,6 +18,7 @@ import {
 import { goTo } from "utils/goTo";
 import { isPortFree } from "utils/isPortFree";
 import { startMockSMTPServer } from "./mockSMTPServer";
+import { startMockLLMProvider } from "./testAskLLM/startMockLLMProvider";
 import { setupAskLLMToolUse, testAskLLMCode } from "./testAskLLM/testAskLLM";
 import {
   getCommandElemSelector,
@@ -77,7 +78,7 @@ import {
 } from "./utils/utils";
 
 import { MINUTE } from "common/utils";
-import { DEFAULT_AGENT_MODEL } from "../../server/dist/server/src/serverFunctions/askLLM/refreshModels";
+import { prostglesSignupModel } from "../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 import type { SchemaShape } from "../../client/src/dashboard/SchemaGraph/ERDSchema/useSchemaShapes";
 
 const schemaGraphTestDbName = "financial.sql";
@@ -102,6 +103,7 @@ test.describe("Main test", () => {
     test.skip();
   }
   let smtp: Awaited<ReturnType<typeof startMockSMTPServer>> | undefined;
+  let llmProvider: Awaited<ReturnType<typeof startMockLLMProvider>> | undefined;
   const getSMTPServer = () => {
     if (!smtp) throw new Error("SMTP server has not started");
     return smtp;
@@ -111,10 +113,12 @@ test.describe("Main test", () => {
     smtp = await startMockSMTPServer({
       disabledCommands: ["AUTH", "STARTTLS"],
     });
+    llmProvider = await startMockLLMProvider();
   });
 
   test.afterAll(async () => {
     await smtp?.close();
+    await llmProvider?.close();
   });
 
   test.beforeEach(async ({ page, browser }, testInfo) => {
@@ -639,10 +643,14 @@ test.describe("Main test", () => {
     ).toHaveText("Your email has been confirmed. You can now sign in");
     await newPage.getByRole("button", { name: "OK", exact: true }).click();
     await expect(newPage).toHaveURL("http://localhost:3004/auth/login");
+    /* The registration form stays mounted briefly after the URL changes. */
+    await expect(newPage.locator("#username")).toHaveValue("");
 
     await fillLoginFormAndSubmit(newPage, USERS.new_user);
 
-    await newPage.getByTestId("App.colorScheme").waitFor({ state: "visible" });
+    await expect(
+      newPage.getByRole("link", { name: USERS.new_user, exact: true }),
+    ).toBeVisible();
   });
 
   test("Enable email magic link registrations & Translations", async ({
@@ -1973,12 +1981,24 @@ test.describe("Main test", () => {
       await expect(page.getByTestId("UserInput")).toBeVisible();
     };
 
+    const openInputSelect = async (inputKey: string) => {
+      await page
+        .getByTestId("UserInput")
+        .locator(getDataKey(inputKey))
+        .getByRole("button")
+        .click();
+      return page.getByTestId("Popup.content").last();
+    };
+    const selectInputOption = async (inputKey: string, optionLabel: string) => {
+      const popup = await openInputSelect(inputKey);
+      await popup.locator(getDataLabel(optionLabel)).click();
+    };
+
     /** Fill user input form */
     await startWorkFlowAndExpectError(
       `Missing required user input: "Enum value"`,
     );
-    await page.locator(getDataKey("enum")).click();
-    await page.locator(`[data-key="value1"]`).last().click();
+    await selectInputOption("enum", "value1");
 
     await startWorkFlowAndExpectError(
       `Missing required user input: "Sort column"`,
@@ -2025,8 +2045,7 @@ test.describe("Main test", () => {
     await startWorkFlowAndExpectError(
       `Missing required user input: "Table name"`,
     );
-    await page.locator(getDataKey("table-name")).click();
-    await page.locator(`[data-key="example_table"]`).last().click();
+    await selectInputOption("table-name", "example_table");
 
     await selectFileOrFolderPath("folder-path");
     await selectFileOrFolderPath("folder-paths");
@@ -2034,8 +2053,7 @@ test.describe("Main test", () => {
     await startWorkFlowAndExpectError(
       `Missing required user input: "Table column"`,
     );
-    await page.locator(getDataKey("table-column")).click();
-    await page.locator(`[data-key="id"]`).last().click();
+    await selectInputOption("table-column", "users.id");
 
     await startWorkFlowAndExpectError(
       `Missing required user input: "Users filter"`,
@@ -2050,23 +2068,20 @@ test.describe("Main test", () => {
     await startWorkFlowAndExpectError(
       `Missing required user input: "Table and column"`,
     );
-    await page.locator(getDataKey("table-and-column")).click();
-    await page.locator(`[data-label="receipts.amount"]`).click();
+    await selectInputOption("table-and-column", "receipts.amount");
 
     await startWorkFlowAndExpectError(
       `Missing required user input: "Table column value"`,
     );
-    await page.locator(getDataKey("table-column-value")).click();
-    await page.locator(`[data-key="regular"]`).last().click();
+    await selectInputOption("table-column-value", "regular");
 
     await selectFileOrFolderPath("file-or-folder-path");
 
     await startWorkFlowAndExpectError(
       `Missing required user input: "Table column values"`,
     );
-    await page.locator(getDataKey("table-column-values")).click();
+    const multiSelectPopup = await openInputSelect("table-column-values");
     /* Multiselects share compact filter rows and keep the popup's focus corners. */
-    const multiSelectPopup = page.getByTestId("Popup.content").last();
     const multiSelectSearch = multiSelectPopup.locator(
       ".SearchList_InputWrapper",
     );
@@ -2339,7 +2354,7 @@ test.describe("Main test", () => {
     await sendAskLLMMessage(page, " create_agent ", false);
     const agent = page.getByTestId("AskLLM.popup").getByTestId("Agent");
     await expect(agent.getByTestId("LLMChatOptions.Model")).toContainText(
-      DEFAULT_AGENT_MODEL,
+      prostglesSignupModel.name,
       TWENTY_SECONDS_OR_MORE,
     );
     await expect(agent.getByTestId("McpToolAccess.configure")).toContainText(
@@ -2367,7 +2382,7 @@ test.describe("Main test", () => {
       { returnType: "row" },
     );
     expect(agentConfig).toEqual({
-      modelName: DEFAULT_AGENT_MODEL,
+      modelName: prostglesSignupModel.name,
       configId: chatConfig.id,
     });
   });
@@ -2907,6 +2922,7 @@ test.describe("Main test", () => {
     await page.getByTestId("config.files").click();
     await page.getByTestId("config.files.toggle").click();
     await page.getByTestId("config.files.toggle.confirm").click();
+    await expect(page.getByTestId("config.files.toggle")).toHaveText("Enabled");
     await page.getByTestId("config.goToConnDashboard").click();
 
     /** Create table */
@@ -3007,11 +3023,13 @@ test.describe("Main test", () => {
 
     /** SearchAll for that row as well */
     await page.keyboard.press("Control+Shift+KeyF");
-    await page.getByTestId("SearchAll").fill(deletedRowName);
-    await page.waitForTimeout(1100);
-    await page
-      .getByText(`name: ${deletedRowName}`)
-      .waitFor({ state: "visible", timeout: 15e3 });
+    const searchPopup = page.getByTestId("SearchAll.Popup");
+    await searchPopup.getByTestId("SearchAll").fill(deletedRowName);
+    await expect(
+      searchPopup
+        .locator(getDataLabel(deletedRowName))
+        .getByText("name", { exact: true }),
+    ).toBeVisible({ timeout: 15e3 });
     await page.keyboard.press("Escape");
 
     /** Test Access control */
@@ -3070,7 +3088,8 @@ test.describe("Main test", () => {
     await page.getByTestId("Popup.close").click();
 
     /** Setup LLM */
-    await enableAskLLM(page, 0);
+    if (!llmProvider) throw new Error("Mock LLM provider has not started");
+    await enableAskLLM(page, 0, llmProvider.apiUrl);
 
     /** Expect LLM to work */
     const [response] = await getLLMResponses(page, ["hehhehey"]);
@@ -3130,7 +3149,9 @@ test.describe("Main test", () => {
 
     /* The filter bar picker opens with the selected file and resets on close. */
     const filesTableWindow = getTableWindow(page, "files");
-    const filesFilterBar = filesTableWindow.getByTitle("Edit filters");
+    const filesFilterBar = filesTableWindow.getByTestId(
+      "dashboard.window.filterBar",
+    );
     if (!(await filesFilterBar.isVisible())) {
       await filesTableWindow
         .getByTestId("dashboard.window.toggleFilterBar")
@@ -3381,7 +3402,7 @@ test.describe("Main test", () => {
       { select: {}, update: {}, insert: {}, delete: {} },
       true,
     );
-    await enableAskLLM(page, 4, true);
+    await enableAskLLM(page, 4, undefined);
     await page.getByTestId("config.ac.save").click();
     await page.waitForTimeout(2e3);
   });

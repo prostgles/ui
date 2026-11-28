@@ -1,28 +1,34 @@
 import { getFunctionOptions } from "@common/functionOptions";
 import { isCompleteJSONB } from "@components/JSONBSchema/isCompleteJSONB";
-import type { AnyObject, ClientServerFunction, JSONB } from "prostgles-types";
-import { omitKeys } from "prostgles-types";
+import type { AnyObject, ClientServerFunction } from "prostgles-types";
+import {
+  getCommonFunctionInputFields,
+  getFunctionInputSchema,
+  getFunctionInputVariants,
+  omitKeys,
+} from "prostgles-types";
 import { useState } from "react";
 
 export const useFunctionExecution = (
   method: ClientServerFunction,
   fixedArgs: AnyObject,
+  onExecuted?: (result: unknown) => void,
 ) => {
   const [args, setArgs] = useState<AnyObject>(() =>
     omitKeys(getDefaultFunctionArgs(method), Object.keys(fixedArgs)),
   );
   const [showErrors, setShowErrors] = useState(false);
   const [execution, setExecution] = useState<Execution>({ status: "idle" });
-  const inputSchema = method.input ?? {};
-  const editableInputs = omitKeys(inputSchema, Object.keys(fixedArgs));
-  const editableSchema: JSONB.JSONBSchema = {
-    type: editableInputs,
-  };
+  const input = method.input ?? {};
+  const fixedNames = Object.keys(fixedArgs);
+  const editableSchema = getFunctionInputSchema(input, fixedNames);
   const isRunning = execution.status === "running";
-  const hasErrors = !isCompleteJSONB(
-    { ...args, ...fixedArgs },
-    { type: inputSchema },
+  const params = Object.fromEntries(
+    Object.entries({ ...args, ...fixedArgs }).filter(
+      ([, value]) => value !== undefined,
+    ),
   );
+  const hasErrors = !isCompleteJSONB(params, getFunctionInputSchema(input));
 
   const run = async () => {
     if (isRunning) return;
@@ -33,15 +39,9 @@ export const useFunctionExecution = (
     setShowErrors(false);
     setExecution({ status: "running" });
     try {
-      const params = Object.fromEntries(
-        Object.entries({ ...args, ...fixedArgs }).filter(
-          ([, value]) => value !== undefined,
-        ),
-      );
-      const result = await method.run(
-        Object.keys(inputSchema).length ? params : undefined,
-      );
+      const result = await method.run(method.input ? params : undefined);
       setExecution({ status: "success", result });
+      onExecuted?.(result);
     } catch (error) {
       setExecution({ status: "error", error });
     }
@@ -55,7 +55,9 @@ export const useFunctionExecution = (
       setExecution({ status: "idle" });
     },
     editableSchema,
-    editableArgNames: Object.keys(editableInputs),
+    editableArgNames: [
+      ...new Set(getFunctionInputVariants(input).flatMap(Object.keys)),
+    ].filter((name) => !fixedNames.includes(name)),
     showErrors,
     hasErrors,
     isRunning,
@@ -72,13 +74,15 @@ type Execution =
 const getDefaultFunctionArgs = (method: ClientServerFunction): AnyObject => {
   const defaults = getFunctionOptions(method)?.defaultArgs ?? {};
   return Object.fromEntries(
-    Object.entries(method.input ?? {}).flatMap(([name, input]) => {
-      const value =
-        name in defaults ? defaults[name]
-        : typeof input !== "string" && "defaultValue" in input ?
-          input.defaultValue
-        : undefined;
-      return value === undefined ? [] : [[name, value]];
-    }),
+    Object.entries(getCommonFunctionInputFields(method.input ?? {})).flatMap(
+      ([name, input]) => {
+        const value =
+          name in defaults ? defaults[name]
+          : typeof input !== "string" && "defaultValue" in input ?
+            input.defaultValue
+          : undefined;
+        return value === undefined ? [] : [[name, value]];
+      },
+    ),
   );
 };

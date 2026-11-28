@@ -2,7 +2,12 @@ import {
   getFunctionActionValue,
   getFunctionOptions,
 } from "@common/functionOptions";
-import { getJobActionValue, getJobControlMethods } from "@common/jobAction";
+import {
+  getJobActionValue,
+  getJobControlMethods,
+  getJobRunActionValue,
+  getSingleJobOperation,
+} from "@common/jobAction";
 import { getActionFunctionArgs } from "@common/resolveActionFunction";
 import Btn from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
@@ -24,6 +29,7 @@ import React from "react";
 import SmartTable from "../SmartTable";
 import { getTableRowIdentityColumns } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import { useFunctionExecution } from "./useFunctionExecution";
+import { useManualJobRun } from "./useManualJobRun";
 import { JobActionDetails } from "./JobActionDetails";
 import { getJobActionFunctions } from "./getJobActionFunctions";
 
@@ -57,22 +63,31 @@ export const ActionPopup = ({
 }) => {
   const { db, tables, methods, sql } = usePrgl();
   const controls = getJobControlMethods(publishedMethod);
+  const manual = useManualJobRun(publishedMethod);
+  const manualStatus = manual?.run?.status;
   const method =
-    controls.find(
-      ({ jobControl }) => jobControl?.operation === "startOrRetry",
+    controls.find(({ jobControl }) =>
+      manualStatus ?
+        jobControl &&
+        Object.values(jobControl.operations).some((statuses) =>
+          statuses.includes(manualStatus),
+        )
+      : jobControl?.operations.startOrRetry,
     ) ??
     controls[0] ??
     publishedMethod;
+  const operation = getSingleJobOperation(method.jobControl);
   const functionOptions = getFunctionOptions(method);
-  const jobActionValue = getJobActionValue(
-    functionOptions?.action.job,
-    record?.queryRow ?? {},
-  );
+  const jobActionValue =
+    manual ?
+      getJobRunActionValue(functionOptions?.action.job, manual.run)
+    : getJobActionValue(functionOptions?.action.job, record?.queryRow ?? {});
   const buttonStyle = functionOptions?.action.defaultValue;
   const actionButtonText =
     jobActionValue.text ?? buttonText ?? buttonStyle?.text ?? "Run";
   const fixedArgs =
-    record ?
+    manual ? manual.getFixedArgs(method)
+    : record ?
       getActionFunctionArgs(method, record.argName, record.row, record.table)
     : {};
   const {
@@ -85,20 +100,26 @@ export const ActionPopup = ({
     isRunning,
     execution,
     run,
-  } = useFunctionExecution(method, fixedArgs);
-  const markdownResult =
-    (
-      functionOptions?.renderOutputAsMarkdown &&
-      execution.status === "success" &&
-      typeof execution.result === "string"
-    ) ?
+  } = useFunctionExecution(method, fixedArgs, manual?.onExecuted);
+  const result =
+    execution.status === "success" && !method.jobControl ?
       execution.result
     : undefined;
-  const isComplete = markdownResult !== undefined;
+  const showMarkdownResult =
+    functionOptions?.renderOutputAsMarkdown && typeof result === "string";
+  const runDisabledInfo =
+    disabledInfo ||
+    manual?.disabledInfo ||
+    (manual && jobActionValue.disabledInfo);
   const showActionButton =
-    !isComplete && (!jobActionValue.disabledInfo || jobActionValue.isLoading);
+    !showMarkdownResult &&
+    (!jobActionValue.disabledInfo || jobActionValue.isLoading);
   const description = details ?? method.description;
   const { row = {}, queryRow = {}, table } = record ?? {};
+  const jobId =
+    method.jobControl?.triggerRowArgName ?
+      row[method.jobControl.rowJobIdColumn]
+    : manual?.run?.id;
   const tableInfo = tables.find(({ name }) => name === table?.name);
   const recordTitleColumn = tableInfo?.card?.headerColumn;
   const recordTitle = recordTitleColumn ? row[recordTitleColumn] : undefined;
@@ -151,11 +172,13 @@ export const ActionPopup = ({
             : "Cancel"}
           </Btn>
           {jobActions.map(({ methodName, argName, method: controlMethod }) => {
+            const controlOperation = getSingleJobOperation(
+              controlMethod.jobControl,
+            );
             if (
               !table ||
               (methods[methodName] === publishedMethod &&
-                controlMethod.jobControl?.operation ===
-                  method.jobControl?.operation)
+                controlOperation === operation)
             )
               return null;
             const values = getFunctionActionValue(
@@ -166,12 +189,10 @@ export const ActionPopup = ({
             if (values.disabledInfo) return null;
             return (
               <Btn
-                key={`${methodName}-${controlMethod.jobControl?.operation}`}
+                key={`${methodName}-${controlOperation}`}
                 color={
                   values.color ??
-                  (controlMethod.jobControl?.operation === "cancel" ?
-                    "danger"
-                  : "action")
+                  (controlOperation === "cancel" ? "danger" : "action")
                 }
                 variant={values.variant ?? "filled"}
                 loading={values.isLoading}
@@ -193,11 +214,15 @@ export const ActionPopup = ({
                   <SvgIcon icon={buttonStyle.icon} size={16} />
                 : undefined
               }
-              color={jobActionValue.color ?? buttonStyle?.color ?? "action"}
+              color={
+                jobActionValue.color ??
+                buttonStyle?.color ??
+                (operation === "cancel" ? "danger" : "action")
+              }
               variant={buttonStyle?.variant ?? "filled"}
               loading={isRunning || jobActionValue.isLoading}
               disabledInfo={
-                disabledInfo ? disabledInfo
+                runDisabledInfo ? runDisabledInfo
                 : hasErrors && showErrors ?
                   "Complete the required fields"
                 : undefined
@@ -211,19 +236,20 @@ export const ActionPopup = ({
       }
     >
       <FlexCol className="gap-1 min-w-0">
-        <ErrorComponent error={error} findMsg={true} />
-        {!isComplete && description && (
+        <ErrorComponent error={error ?? manual?.error} findMsg={true} />
+        {!showMarkdownResult && description && (
           <MarkdownWithPlugins content={description} />
         )}
-        {method.jobControl && table && (
+        {manual?.selectRun}
+        {method.jobControl && (table || manual) && (
           <JobActionDetails
-            job={method.jobControl}
-            row={row}
-            table={table}
+            tableName={method.jobControl.jobsTableName}
+            jobId={typeof jobId === "string" ? jobId : undefined}
+            emptyMessage={manual?.emptyMessage}
             onClose={onClose}
           />
         )}
-        {!isComplete && !!editableArgNames.length && (
+        {!showMarkdownResult && !!editableArgNames.length && (
           <fieldset
             className="b-unset m-0 p-0 min-w-0"
             disabled={isRunning}
@@ -248,14 +274,14 @@ export const ActionPopup = ({
         {execution.status === "error" && (
           <ErrorComponent error={execution.error} findMsg={true} />
         )}
-        {isComplete && (
+        {showMarkdownResult && (
           <MarkdownWithPlugins
             role="status"
             aria-label="Action result"
-            content={markdownResult}
+            content={result}
           />
         )}
-        {execution.status === "success" && !isComplete && (
+        {execution.status === "success" && !showMarkdownResult && !manual && (
           <>
             <FlexRow role="status" className="text-green">
               <Icon path={mdiCheck} />
@@ -278,7 +304,7 @@ export const ActionPopup = ({
                   realtime={{}}
                 />
               </div>
-            : execution.result != null && (
+            : result != null && (
                 <details open>
                   <summary className="pointer">Result</summary>
                   <pre
@@ -290,7 +316,7 @@ export const ActionPopup = ({
                       overflowWrap: "anywhere",
                     }}
                   >
-                    {JSON.stringify(execution.result, null, 2)}
+                    {JSON.stringify(result, null, 2)}
                   </pre>
                 </details>
               )

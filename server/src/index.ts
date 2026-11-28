@@ -1,6 +1,7 @@
 process.on("unhandledRejection", (reason, p) => {
   console.trace("Unhandled Rejection at: Promise", p, "reason:", reason);
 });
+
 /** Prevent "node --watch" waiting for process graceful exit  */
 import inspector from "inspector";
 process.on("SIGTERM", () => {
@@ -19,7 +20,10 @@ import { tout } from "@src/utils/tout";
 import { spawn } from "child_process";
 import type { NextFunction, Request, Response } from "express";
 import path from "path";
-import type { DBOFullyTyped, DBOFullyTypedClient } from "prostgles-server";
+import type {
+  DBHandlerServer,
+  DBHandlerServerRestricted,
+} from "prostgles-server";
 import type { VoidFunction } from "prostgles-server/dist/SchemaWatch/SchemaWatch";
 import {
   getKeys,
@@ -225,8 +229,8 @@ export type BareConnectionDetails = Pick<
   | "db_ssl"
   | "ssl_certificate"
 >;
-export type DBS = DBOFullyTyped<DBGeneratedSchema>;
-export type DBSClient = DBOFullyTypedClient<DBGeneratedSchema>;
+export type DBS = DBHandlerServer<DBGeneratedSchema>;
+export type DBSClient = DBHandlerServerRestricted<DBGeneratedSchema>;
 export type Users = DBSSchema["users"];
 export type Connections = Required<DBGeneratedSchema["connections"]["columns"]>;
 export type DatabaseConfigs = DBSSchema["database_configs"];

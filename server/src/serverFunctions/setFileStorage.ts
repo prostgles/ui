@@ -1,3 +1,4 @@
+import { getFilePagesTableName } from "@common/managedTableSchema";
 import type { ConnectionTableConfig } from "@src/ConnectionManager/ConnectionManager";
 import { pickKeys } from "prostgles-types";
 import { connectionManager, type DBS } from "..";
@@ -9,7 +10,7 @@ export const setFileStorage = async (
   fileTableConfig?: ConnectionTableConfig,
   opts?: { keepS3Data?: boolean; keepFileTable?: boolean },
 ) => {
-  const { db, dbConf } = await getConnectionAndDatabaseConfig(dbs, connId);
+  const { c, db, dbConf } = await getConnectionAndDatabaseConfig(dbs, connId);
 
   let newTableConfig: ConnectionTableConfig | null =
     fileTableConfig ?
@@ -71,7 +72,7 @@ export const setFileStorage = async (
 
         await fileTableHandler.delete({});
       }
-      if (!opts?.keepFileTable) {
+      if (!opts?.keepFileTable === false) {
         const { annotationsTable } = existingFileTableConfig;
         if (annotationsTable) {
           await connectionManager.withActiveConnection(connId, (c) =>
@@ -81,21 +82,24 @@ export const setFileStorage = async (
         await t.any(
           (existingFileTableConfig.annotationsTable ?
             "DROP TABLE ${annotationsTable:name} CASCADE;"
-          : "") + "DROP TABLE ${fileTable:name} CASCADE",
+          : "") +
+            "DROP TABLE IF EXISTS ${pagesTable:name} CASCADE; DROP TABLE ${fileTable:name} CASCADE",
           {
             fileTable,
             annotationsTable: existingFileTableConfig.annotationsTable,
+            pagesTable: getFilePagesTableName(fileTable),
           },
         );
       }
     });
     newTableConfig = null;
   }
-  const con = await dbs.connections.findOne({ id: connId });
-  if (!con) throw "Connection not found";
   await dbs
     .tx(async (t) => {
-      await connectionManager.setFileTable(con, newTableConfig);
+      await connectionManager.setFileTable(c, {
+        ...dbConf,
+        file_table_config: newTableConfig,
+      });
       await t.database_configs.update(
         { id: dbConf.id },
         { file_table_config: newTableConfig },

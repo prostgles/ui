@@ -24,12 +24,7 @@ export const Account = () => {
     is_state_db: true,
   });
 
-  const notAllowedBanner = (
-    <InfoRow>
-      <h2>Not allowed</h2>
-      <p>You are not allowed to access</p>
-    </InfoRow>
-  );
+  const notAllowedBanner = <InfoRow>Not allowed to access this page.</InfoRow>;
   if (!user || user.type === USER_TYPES.PUBLIC) {
     return notAllowedBanner;
   }

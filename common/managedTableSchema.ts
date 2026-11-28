@@ -1,10 +1,26 @@
-import type { AuditTableRow } from "prostgles-types";
+import type { AuditTableRow, JSONB } from "prostgles-types";
 import type { ActionColumnsParams } from "./actionColumn";
 import type { ColumnConfig } from "./ColumnConfig/ColumnConfig";
+import type { UserColumnFormat } from "./columnDisplayFormat.schema";
 import type { DBSSchema } from "./publishUtils";
 import type { RequiredKeepUndefined } from "./utils";
 
+export const DEFAULT_JOB_ICON = "BriefcaseClockOutline";
+export type JobDisplay = Extract<
+  UserColumnFormat,
+  { type: "Mapped" }
+>["params"]["values"][string];
+
 export const auditActorJoinName = "prostgles_audit_actor";
+
+export const auditTrailColumns = [
+  "created_at",
+  "operation",
+  "table_name",
+  "actor",
+  "execution_context",
+  "new_row",
+] satisfies (keyof AuditTableRow)[];
 
 export const auditTrailFilterColumns = [
   "schema_name",
@@ -36,7 +52,13 @@ export type TableOptions = RequiredKeepUndefined<
     >;
     label: string;
     managedTableType?:
-      "files" | "file-annotations" | "alerts" | "alert-deliveries" | "audit";
+      | "files"
+      | "file-pages"
+      | "file-annotations"
+      | "alerts"
+      | "alert-deliveries"
+      | "audit"
+      | "jobs";
   }
 > & {
   audit?: ClientTableAuditConfig;
@@ -57,6 +79,7 @@ export type InternalColumnFormat = {
         dataKey: string;
       }
     | { component: "Alert"; field: AlertFieldName }
+    | { component: "AuditExecutionName" }
     | ({ component: "ActionColumns"; dataKey: string } & ActionColumnsParams);
 };
 
@@ -67,6 +90,11 @@ export const alertFieldNames = [
   "channels",
 ] as const;
 export type AlertFieldName = (typeof alertFieldNames)[number];
+
+export const alertScheduleSchema = {
+  type: { cron: "string", timezone: "string" },
+} as const satisfies JSONB.FieldType;
+export type AlertSchedule = JSONB.GetType<typeof alertScheduleSchema>;
 
 export type ColumnOptions = RequiredKeepUndefined<
   Pick<
@@ -128,8 +156,32 @@ export const annotationsTableColumns = {
 
 export const fileTableExtractionColumns = {
   columns: {
-    text_content: `TEXT[]`,
     docling_metadata: `JSONB`,
     text_extraction_job_id: `UUID`,
   },
+} as const;
+
+export const getFilePagesTableName = (fileTable: string) =>
+  fileTable === "files" ? "file_pages" : `${fileTable}_pages`;
+
+export const filePageColumns = {
+  file_id: "UUID NOT NULL",
+  file_version: "INTEGER NOT NULL DEFAULT 1 CHECK (file_version >= 1)",
+  page_number: "INTEGER NOT NULL CHECK (page_number >= 1)",
+  page_text: "TEXT NOT NULL",
+  text_format: { enum: ["text", "markdown"], defaultValue: "text" },
+  segments: {
+    nullable: true,
+    jsonbSchema: {
+      arrayOfType: {
+        start: "integer",
+        end: "integer",
+        bounds: {
+          type: { x: "number", y: "number", width: "number", height: "number" },
+        },
+      },
+    },
+  },
+  search_vector:
+    "TSVECTOR GENERATED ALWAYS AS (to_tsvector('english', page_text)) STORED",
 } as const;

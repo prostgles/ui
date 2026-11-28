@@ -19,7 +19,15 @@ export const stopContainer = (containerId: number) => {
 
 export const runCodeInSandboxContainer = async (
   args: CreateContainerParams,
-  { user_id, chat, dbs, toolUseId, messageId, connection_id }: McpCallContext,
+  {
+    user_id,
+    chat,
+    dbs,
+    toolUseId,
+    messageId,
+    connection_id,
+    jobRunId,
+  }: McpCallContext,
 ) => {
   if (!toolUseId) {
     throw new Error("toolUseId is required");
@@ -34,7 +42,13 @@ export const runCodeInSandboxContainer = async (
 
   const userInputValidation =
     args.userInput &&
-    validateUserInput(args.userInputValue ?? {}, args.userInput);
+    (await validateUserInput(args.userInputValue ?? {}, args.userInput, {
+      connectionId: connection_id,
+      userId: user_id,
+    }));
+  if (userInputValidation?.isValid === false) {
+    throw new Error(userInputValidation.error);
+  }
 
   await dbs.docker_containers.delete({
     chat_id: chat.id,
@@ -66,6 +80,7 @@ export const runCodeInSandboxContainer = async (
         messageId,
         chat,
       },
+      jobRunId,
     },
     {
       ...args,

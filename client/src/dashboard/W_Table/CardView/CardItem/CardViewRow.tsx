@@ -9,6 +9,10 @@ import { CardHeader } from "./CardItemHeader";
 import { CARD_ITEM_PADDING } from "../constants";
 import "./CardViewRow.css";
 import type { CardViewFields } from "../getCardViewFields";
+import {
+  CardActionColumnsContext,
+  getCardActionColumns,
+} from "../../ColumnMenu/ColumnDisplayFormat/ActionColumns";
 
 const marginTop = ".5em";
 
@@ -46,7 +50,6 @@ export const CardViewRow = (props: CardViewRowProps) => {
     cardOpts,
     indexedRows,
     rowIndex,
-    cols,
     draggedRow,
     summaryRow,
     cardFields,
@@ -106,9 +109,9 @@ export const CardViewRow = (props: CardViewRowProps) => {
     summaryRow,
   ]);
 
-  const visibleCols = useMemo(
+  const bodyColumns = useMemo(
     () =>
-      cols.filter((c) => {
+      cardFields.bodyColumns.filter(({ column: c }) => {
         const value =
           (
             c.nested?.fallbackColumn &&
@@ -125,7 +128,16 @@ export const CardViewRow = (props: CardViewRowProps) => {
           )
         );
       }),
-    [cols, hideEmptyCardCells, row],
+    [cardFields.bodyColumns, hideEmptyCardCells, row],
+  );
+  const cardActions = getCardActionColumns(
+    [
+      ...bodyColumns.map(({ column }) => column),
+      ...cardFields.headerActionColumns,
+    ],
+    row,
+    props.table,
+    props.props.prgl.methods,
   );
 
   return (
@@ -144,20 +156,22 @@ export const CardViewRow = (props: CardViewRowProps) => {
         onClickRow?.(row, e);
       }}
     >
-      <div className="CardView_content flex-col gap-0 min-w-0">
-        <CardHeader {...props} />
-        <CardBody
-          bodyColumns={cardFields.bodyColumns}
-          visibleCols={visibleCols}
-          cardCellMinWidth={cardCellMinWidth}
-          cardRows={cardRows}
-          row={row}
-          hideCardFieldNames={hideCardFieldNames}
-          maxCardRowHeight={maxCardRowHeight}
-          rowIndex={rowIndex}
-          indexedRows={indexedRows}
-        />
-      </div>
+      <CardActionColumnsContext.Provider value={cardActions}>
+        <div className="CardView_content flex-col gap-0 min-w-0">
+          <CardHeader {...props} headerButtons={cardActions.headerButtons} />
+          <CardBody
+            bodyColumns={bodyColumns}
+            bodyByColumn={cardActions.bodyByColumn}
+            cardCellMinWidth={cardCellMinWidth}
+            cardRows={cardRows}
+            row={row}
+            hideCardFieldNames={hideCardFieldNames}
+            maxCardRowHeight={maxCardRowHeight}
+            rowIndex={rowIndex}
+            indexedRows={indexedRows}
+          />
+        </div>
+      </CardActionColumnsContext.Provider>
     </FlexCol>
   );
 };

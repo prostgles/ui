@@ -204,6 +204,7 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
     }
   }
   onUnmount() {
+    clearInterval(this.autoRefreshInterval);
     this.state.wSync?.$unsync();
     this.layerSubs.map((s) => {
       s.sub.unsubscribe();

@@ -14,39 +14,149 @@ import { join, resolve } from "node:path";
 import ts from "../../../server/node_modules/typescript";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
+import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
+
+test("MCP proxy starts lazily without retaining the initiating execution", async () => {
+  const configPath = createConfigTestProject({
+    id: "workflow-proxy-context-test",
+  });
+  const proxyPath = resolve(
+    __dirname,
+    "../../../server/dist/server/src/McpHub/DockerSandbox/dockerMCPServerProxy",
+  );
+  appendFileSync(
+    join(configPath, "index.js"),
+    `
+    const { AsyncLocalStorage } = require("node:async_hooks");
+    const { randomUUID } = require("node:crypto");
+    const { getOrCreateDockerMCPServerProxy, getDockerMCPServerProxy } = require(${JSON.stringify(join(proxyPath, "dockerMCPServerProxy"))});
+    const { dockerContainerAuthRegistry } = require(${JSON.stringify(join(proxyPath, "dockerContainerAuthRegistry"))});
+    const executionStorage = new AsyncLocalStorage();
+    module.exports.functions = {
+      admin: { userFilter: { type: "admin" }, functions: {
+        inspectProxy: {
+          input: { execution: "string" },
+          run: ({ execution }, { user }) => executionStorage.run(execution, async () => {
+            const wasStarted = !!getDockerMCPServerProxy();
+            const proxy = await getOrCreateDockerMCPServerProxy();
+            const secret = randomUUID();
+            const requestExecution = await dockerContainerAuthRegistry.runContainerWithAuth({
+              user, secret, sid_token: "test", timestamp: new Date(), jobRunId: undefined, mcpToolsScope: undefined,
+              requestHandlers: {
+                "/execution": { method: "GET", handler: (_context, _request, response) => response.json({ execution: executionStorage.getStore() ?? null }) },
+              },
+            }, async () => {
+              const response = await fetch(proxy.getBaseUrl("bridge") + "/mcp-proxy/" + secret + "/execution");
+              if (!response.ok) throw new Error(await response.text());
+              return (await response.json()).execution;
+            });
+            return { wasStarted, requestExecution, callerExecution: executionStorage.getStore() };
+          }),
+        },
+      } },
+    };
+  `,
+  );
+  const deployment = await createTestDeployment({
+    configPath,
+    configId: "workflow-proxy-context-test",
+    logPath: test.info().outputPath("proxy-context.log"),
+  });
+  try {
+    const project = await deployment.connectProjectAs("admin");
+    expect(
+      await project.methods!.inspectProxy!({ execution: "first" }),
+    ).toEqual({
+      wasStarted: false,
+      requestExecution: null,
+      callerExecution: "first",
+    });
+    expect(
+      await project.methods!.inspectProxy!({ execution: "second" }),
+    ).toEqual({
+      wasStarted: true,
+      requestExecution: null,
+      callerExecution: "second",
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
 
 test("CLI workflows persist before execution, isolate runs and save validated TypeScript source", async ({
   page,
 }) => {
   test.setTimeout(360_000);
   let requestCount = 0;
+  const modelListKeys: (string | undefined)[] = [];
+  const requests: { input: { type: string; call_id?: string }[] }[] = [];
   const provider = createServer((request, response) => {
-    request.resume();
-    response.writeHead(200, { "Content-Type": "application/json" });
-    response.end(
-      JSON.stringify({
-        choices: [
-          {
-            message: {
-              role: "assistant",
-              content: null,
-              tool_calls: [
-                {
-                  id: `goal-${++requestCount}`,
-                  type: "function",
-                  function: {
-                    name: "agent_goal_reached",
-                    arguments: '{"done":true}',
-                  },
-                },
-              ],
+    if (request.method === "GET" && request.url === "/v1/models") {
+      modelListKeys.push(request.headers.authorization);
+      response.end(JSON.stringify({ data: [{ id: workflowModelName }] }));
+      return;
+    }
+    if (request.url !== "/v1/responses") {
+      request.resume();
+      response.writeHead(400);
+      response.end("Expected the direct OpenAI endpoint");
+      return;
+    }
+    let body = "";
+    request.setEncoding("utf8");
+    request.on("data", (chunk: string) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      const requestData = JSON.parse(body) as (typeof requests)[number];
+      requests.push(requestData);
+      const toolCompleted = requestData.input.some(
+        (item) => item.type === "function_call_output",
+      );
+      const callId = `call-${++requestCount}`;
+      const insertArguments = {
+        tableName: "agent_results",
+        data: { value: "agent write" },
+        returning: { id: 1 },
+      };
+      response.writeHead(200, { "Content-Type": "application/json" });
+      response.end(
+        JSON.stringify({
+          id: `response-${callId}`,
+          status: "completed",
+          error: null,
+          output: [
+            {
+              type: "reasoning",
+              id: `rs-${callId}`,
+              summary: [],
+              encrypted_content: `encrypted-${callId}`,
             },
-            finish_reason: "tool_calls",
-          },
-        ],
-        usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-      }),
-    );
+            {
+              type: "message",
+              role: "assistant",
+              phase: "commentary",
+              content: [{ type: "output_text", text: "Recording the result." }],
+            },
+            {
+              type: "function_call",
+              id: `fc-${callId}`,
+              call_id: callId,
+              name:
+                toolCompleted ? "agent_goal_reached" : (
+                  getProstglesMCPFullToolName("db", "insert")
+                ),
+              arguments: JSON.stringify(
+                toolCompleted ? { done: true } : insertArguments,
+                null,
+                2,
+              ),
+            },
+          ],
+          usage: { input_tokens: 3, output_tokens: 5, total_tokens: 8 },
+        }),
+      );
+    });
   });
   await new Promise<void>((resolve) =>
     provider.listen(0, "127.0.0.1", resolve),
@@ -56,23 +166,55 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     throw new Error("Missing provider port");
   const config = {
     id: "configured-workflows-test",
+    connection: {
+      table_options: {
+        prostgles_jobs: {
+          referenceDisplay: { columns: [{ name: "id" }] },
+        },
+      },
+      function_options: {
+        runWorkflow: { title: "Run notice workflow" },
+        manageNotice: { action: { defaultValue: { text: "Process notice" } } },
+      },
+    },
     llmCredential: {
       provider_id: {
-        id: "Prostgles",
-        api_url: `http://127.0.0.1:${address.port}/completions`,
+        id: "OpenAI",
+        api_url: `http://127.0.0.1:${address.port}/v1/responses`,
+        extra_body: { max_tokens: 9000 },
+        llm_models: [
+          {
+            name: workflowModelName,
+            mcp_tool_support: true,
+            chat_suitability_rank: 0,
+          },
+        ],
       },
       api_key: "unused-test-key",
+      extra_body: {
+        max_completion_tokens: 8000,
+        reasoning: { effort: "high" as const },
+      },
     },
     workflows: {
       updateNotice: { source: "src/workflows/updateNotice/src/index.ts" },
     },
+    audit: {
+      tableName: "audit_history",
+      tables: { notices: 1, agent_results: 1 } as const,
+    },
     tableConfig: {
+      agent_results: {
+        columns: { id: "serial PRIMARY KEY", value: "text NOT NULL" },
+      },
       notices: {
         columns: {
           id: "integer PRIMARY KEY",
           /* Sorts before the primary key used by workflow invocations. */
           external_id: "text UNIQUE NOT NULL",
           title: "text NOT NULL",
+          requested_title: "text",
+          job_id: "uuid REFERENCES prostgles_jobs(id)",
           action: createActionColumn("runWorkflow", { text: "Update notice" }),
         },
       },
@@ -110,6 +252,20 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         },
       } },
     };
+    module.exports.jobs = { definitions: {
+      updateNotice: {
+        display: { title: "Update notice" },
+        trigger: { type: "row", table: "notices", on: ["update"], columns: ["requested_title"], jobIdColumn: "job_id" },
+        runAs: "user",
+        run: ({ row, context, signal }) => context.startAgenticWorkflow("updateNotice", {
+          id: row.id, title: row.requested_title, delay: 0,
+        }, { signal, autoApproveAllTools: false }),
+      },
+    } };
+    module.exports.functions.admin.functions.manageNotice =
+      require("prostgles-server").createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
+        jobName: "updateNotice", operation: ["startOrRetry", "rerun"],
+      });
   `,
   );
   let deployment: Awaited<ReturnType<typeof createTestDeployment>> | undefined;
@@ -143,7 +299,25 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         await projectDatabase.query(
           "INSERT INTO notices (id, external_id, title) VALUES (1, 'notice-1', 'original'), (2, 'notice-2', 'original')",
         );
-        requestCount = 0;
+        expect(modelListKeys).toEqual([
+          `Bearer ${config.llmCredential.api_key}`,
+        ]);
+        expect(requests).toHaveLength(0);
+        /* A prefixed model with credentials must not take precedence over the exact OpenAI name. */
+        await stateDatabase.query(
+          "UPDATE llm_providers SET api_url = $1 WHERE id = 'OpenRouter'",
+          [`http://127.0.0.1:${address.port}/openrouter/completions`],
+        );
+        await stateDatabase.query(
+          `INSERT INTO llm_models (provider_id, name, mcp_tool_support)
+           VALUES ('OpenRouter', $1, true)`,
+          [`openai/${workflowModelName}`],
+        );
+        await stateDatabase.query(
+          `INSERT INTO llm_credentials (provider_id, user_id, api_key)
+           SELECT 'OpenRouter', user_id, 'unused-openrouter-key'
+           FROM llm_credentials WHERE provider_id = 'OpenAI'`,
+        );
       },
     });
     const project = await deployment.connectProjectAs("admin");
@@ -283,7 +457,58 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       { id: 1, title: "first" },
       { id: 2, title: "second" },
     ]);
-    expect(requestCount).toBe(2);
+    expect(requestCount).toBe(4);
+    for (const request of requests) {
+      expect(request).toMatchObject({
+        model: workflowModelName,
+        max_output_tokens: 6000,
+        reasoning: { effort: "high" },
+        store: false,
+        include: ["reasoning.encrypted_content"],
+        tools: expect.arrayContaining([
+          expect.objectContaining({
+            type: "function",
+            name: "agent_goal_reached",
+            strict: false,
+          }),
+        ]),
+      });
+      const result = request.input.find(
+        (item) => item.type === "function_call_output",
+      );
+      if (result) {
+        expect(request.input.slice(-4)).toEqual([
+          {
+            type: "reasoning",
+            id: `rs-${result.call_id}`,
+            encrypted_content: `encrypted-${result.call_id}`,
+            summary: [],
+          },
+          {
+            type: "message",
+            role: "assistant",
+            phase: "commentary",
+            content: [{ type: "output_text", text: "Recording the result." }],
+          },
+          expect.objectContaining({
+            type: "function_call",
+            call_id: result.call_id,
+            name: getProstglesMCPFullToolName("db", "insert"),
+            id: `fc-${result.call_id}`,
+            arguments: expect.stringContaining('\n  "tableName"'),
+          }),
+          expect.objectContaining({
+            type: "function_call_output",
+            output: expect.anything(),
+          }),
+        ]);
+      }
+      expect(request).not.toHaveProperty("messages");
+      expect(request).not.toHaveProperty("max_completion_tokens");
+      expect(request).not.toHaveProperty("temperature");
+      expect(request).not.toHaveProperty("max_tokens");
+      expect(request).not.toHaveProperty("reasoning_effort");
+    }
     expect(
       await db.agentic_workflows!.count({ source_key: "updateNotice" }),
     ).toBe(1);
@@ -304,10 +529,33 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       });
       expect(storedRun).not.toHaveProperty("chat_id");
       expect(storedRun).not.toHaveProperty("message_id");
+      if (run === first) {
+        const history = await project.db.audit_history!.find!({
+          execution_context: {
+            "@>": { invocations: [{ id: storedRun!.invocation_id }] },
+          },
+        });
+        expect(history.map(({ table_name }) => table_name).sort()).toEqual([
+          "agent_results",
+          "notices",
+        ]);
+        expect(
+          new Set(
+            history.map(({ execution_context }) => execution_context.runId),
+          ).size,
+        ).toBe(1);
+        expect(
+          history.every(({ actor }) => actor.id === storedRun!.user_id),
+        ).toBe(true);
+      }
       const chats = await db.llm_chats!.find({
         parent_agentic_workflow_run_id: run.runId,
       });
       expect(chats).toHaveLength(2);
+      const agent = chats.find((chat) => chat.agent_info?.type === "agent")!;
+      expect(
+        await db.llm_messages!.count({ chat_id: agent.id, total_tokens: 8 }),
+      ).toBe(2);
       expect(chats.map((chat) => chat.agent_info?.type).sort()).toEqual([
         "agent",
         "orchestrator",
@@ -505,13 +753,94 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
 
     /* Direct disk edits are loaded by the next CLI invocation. */
     writeFileSync(sourcePath, workflowSource);
+    const modelFilter = { name: workflowModelName, provider_id: "OpenAI" };
+    await db.llm_models!.update(modelFilter, {
+      supported_parameters: ["tools", "temperature"],
+    });
     await runWorkflow(1, "from disk");
+    expect(requests.at(-1)).toHaveProperty("temperature", 0);
     expect(
       (await db.agentic_workflows!.findOne({ id: workflow!.id }))!.name,
     ).toBe("Update notice");
     expect((await project.db.notices!.findOne!({ id: 1 }))!.title).toBe(
       "from disk",
     );
+
+    /* Job-triggered workflows attribute both container writes and agent tool calls to the job. */
+    await db.llm_models!.update(modelFilter, {
+      supported_parameters: ["tools"],
+      extra_body: { temperature: 0.4 },
+    });
+    await project.db.notices!.update!(
+      { id: 1 },
+      { requested_title: "from job" },
+    );
+    const jobRow = await project.db.notices!.findOne!({ id: 1 });
+    const jobId = jobRow!.job_id;
+    expect(jobId).toEqual(expect.any(String));
+    let approvedAgentTool = false;
+    await expect
+      .poll(
+        async () => {
+          const approvals = await db.mcp_tool_approval_requests!.find({
+            response: null,
+          });
+          for (const approval of approvals) {
+            approvedAgentTool ||= approval.source.type === "chat";
+            await methods!.approveToolUse!({
+              id: approval.id,
+              response: "auto-approve",
+              schema: "public",
+            });
+          }
+          return (await project.db.prostgles_jobs!.findOne!({ id: jobId }))
+            ?.status;
+        },
+        { timeout: 60_000 },
+      )
+      .toBe("succeeded");
+    expect(approvedAgentTool).toBe(true);
+    expect(requests.at(-1)).not.toHaveProperty("temperature");
+    const jobHistory = await project.db.audit_history!.find!({
+      execution_context: { "@>": { invocations: [{ id: jobId }] } },
+    });
+    expect(jobHistory.map(({ table_name }) => table_name).sort()).toEqual([
+      "agent_results",
+      "notices",
+    ]);
+    expect(
+      new Set(
+        jobHistory.map(({ execution_context }) => execution_context.runId),
+      ).size,
+    ).toBe(1);
+    expect((await project.db.notices!.findOne!({ id: 1 }))!.title).toBe(
+      "from job",
+    );
+    await openTable(page, "audit_history", true);
+    const auditTable = page.locator('[data-table-name="audit_history"]');
+    const functionCell = auditTable
+      .getByRole("cell", { name: "Run notice workflow", exact: true })
+      .first();
+    await expect(functionCell).toBeVisible();
+    await expect(functionCell.getByRole("button")).toHaveCount(0);
+    const jobReference = auditTable
+      .getByTestId("LinkedColumn.OpenRecord")
+      .filter({ hasText: "Process notice" })
+      .first();
+    await expect(jobReference).toHaveText("Process notice");
+    await jobReference.click();
+    const jobCard = page.locator(".DetailedCardPopup");
+    await expect(jobCard).toContainText(jobId.slice(0, 8));
+    await expect(jobCard).toContainText("succeeded");
+    await page.getByTestId("Popup.close").last().click();
+
+    /* Audit rejects write-capable SQL workflows while read-only SQL remains a valid definition. */
+    const sqlWorkflow = (mode: "execute_sql" | "execute_readonly_sql") =>
+      `import { defineAgenticWorkflow } from "#prostgles/workflow";
+void defineAgenticWorkflow({ name: "SQL access", containerConfiguration: { timeout: 60_000 }, databaseAccessDefinitions: { mode: "${mode}" } }, async () => {});`;
+    await expect(save(sqlWorkflow("execute_sql"))).rejects.toBeTruthy();
+    await save(sqlWorkflow("execute_readonly_sql"));
+    await save(workflowSource, sqlWorkflow("execute_readonly_sql"));
 
     /* Preserve the workflow error in the calling function's failure. */
     writeFileSync(
@@ -621,16 +950,17 @@ void defineAgenticWorkflow({
   }
 });
 
+const workflowModelName = "workflow-test-model";
 const workflowSource = `import { defineAgenticWorkflow } from "#prostgles/workflow";
 void defineAgenticWorkflow({
   name: "Update notice",
   containerConfiguration: { timeout: 60_000 },
-  databaseAccessDefinitions: { mode: "custom", tablePermissions: { notices: { select: true, update: true } } },
-  agentDefinitions: { reviewer: { prompt: "Confirm the task is done", outputSchema: { done: { type: "boolean" } } } },
+  databaseAccessDefinitions: { mode: "custom", tablePermissions: { notices: { select: true, update: true }, agent_results: { select: true, insert: true } } },
+  agentDefinitions: { reviewer: { modelName: "${workflowModelName}", prompt: "Record the task and confirm it is done", tools: { db: { insert: 1 } }, outputSchema: { done: { type: "boolean" } } } },
   userInput: {
-    id: { type: "custom", dataType: "number", title: "Notice ID" },
-    title: { type: "custom", dataType: "string", title: "Title" },
-    delay: { type: "custom", dataType: "number", title: "Delay" },
+    id: { type: "number", title: "Notice ID" },
+    title: { type: "string", title: "Title" },
+    delay: { type: "number", title: "Delay" },
   },
 }, async ({ tableHandlers, agentHandlers, userInputValues, setProgress }) => {
   await setProgress(10, "Started");

@@ -4,6 +4,7 @@ import { getAlertTableNames } from "@src/Alerts/getAlertTables";
 import { getEmailOutboxPlugin } from "@src/Emails/getEmailOutboxPlugin";
 import { getFilesPlugin } from "@src/FileStorage/getFilesPlugin";
 import type { ProstglesContext } from "@src/schemaConfig";
+import type { JobDisplay } from "@common/managedTableSchema";
 import type e from "express";
 import type {
   JobsOptions,
@@ -27,16 +28,7 @@ export type ParseTableConfigArgs = {
   app: e.Express;
   con: ConnectionHotReloadProperties;
   databaseConfig: DatabaseConfigs;
-} & (
-  | {
-      type: "saved";
-      newTableConfig?: undefined;
-    }
-  | {
-      type: "new";
-      newTableConfig: DatabaseConfigs["file_table_config"];
-    }
-);
+};
 
 type ParsedPlugins = {
   functions: PluginDefinition["functions"];
@@ -46,6 +38,7 @@ type ParsedPlugins = {
   tableConfig: TableConfig | undefined;
   tableHooks: TableHooks<void, ProstglesContext> | undefined;
   jobs: JobsOptions<void, ProstglesContext> | undefined;
+  jobDisplays: Record<string, JobDisplay> | undefined;
 };
 
 export const parsePlugins = async (
@@ -91,16 +84,20 @@ export const parsePlugins = async (
       syncUsers,
     ),
   ].filter(isDefined);
-  const jobsPlugin = getJobsPlugin(jobsTableName, userOptions.jobs, plugins);
-  if (jobsPlugin) plugins.push(jobsPlugin);
+  const jobsPlugin = getJobsPlugin({
+    tableName: jobsTableName,
+    jobs: userOptions.jobs,
+    functions: userOptions.functions,
+    functionOptions:
+      userOptions.connection?.function_options ?? args.con.function_options,
+    plugins,
+    syncUsers,
+  });
+  if (jobsPlugin) plugins.unshift(jobsPlugin);
 
   /* Create synced users before managed tables that reference them. */
   const tableConfig: TableConfig =
-    (
-      syncUsers &&
-      (userOptions.alerts || emailOutbox) &&
-      userOptions.tableConfig?.users
-    ) ?
+    syncUsers && jobsPlugin && userOptions.tableConfig?.users ?
       { users: userOptions.tableConfig.users }
     : {};
   const tableOptions: ParsedPlugins["tableOptions"] = {};
@@ -194,6 +191,7 @@ export const parsePlugins = async (
       userOptions.tableHooks,
     ),
     jobs: jobsPlugin?.jobs,
+    jobDisplays: jobsPlugin?.displays,
   };
 };
 

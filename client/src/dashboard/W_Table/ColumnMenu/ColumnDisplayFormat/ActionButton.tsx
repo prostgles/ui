@@ -8,7 +8,7 @@ import { mdiInformationOutline } from "@mdi/js";
 import type { ClientServerFunction, DBSchemaTable } from "prostgles-types";
 import React, { useState } from "react";
 import { ActionPopup } from "../../../ActionPopup/ActionPopup";
-import { useOpenJobActionPopup } from "../../../ActionPopup/JobActionPopupProvider";
+import { useOpenRowActionPopup } from "../../../ActionPopup/RowActionPopupProvider";
 import { ActionColumnWorkflows } from "./ActionColumnWorkflows";
 import type { getActionButtonState } from "./getActionButtonState";
 
@@ -18,12 +18,12 @@ export const ActionButton = (
     | {
         state: ReturnType<typeof getActionButtonState>;
         table: DBSchemaTable;
-        hideButton?: boolean;
+        cardHeaderIcon?: string;
       },
 ) => {
   const [triggerButton, setTriggerButton] = useState<HTMLButtonElement>();
   const [showDetails, setShowDetails] = useState(false);
-  const openJobActionPopup = useOpenJobActionPopup();
+  const openRowActionPopup = useOpenRowActionPopup();
   const tableAction = "state" in props ? props : undefined;
   const state = tableAction?.state;
   if (tableAction && !state) return null;
@@ -32,6 +32,8 @@ export const ActionButton = (
   const { action, row, queryRow, stored } = state ?? {};
   const values = state?.values ?? functionOptions?.action.defaultValue ?? {};
   const text = state?.text ?? functionOptions?.title ?? values.text ?? "Run";
+  const headerIcon = tableAction?.cardHeaderIcon;
+  const icon = headerIcon ?? values.icon;
   const matchesLookup = state?.matchesLookup ?? true;
   const record =
     action && row && queryRow && tableAction ?
@@ -51,14 +53,12 @@ export const ActionButton = (
         <Btn
           size={tableAction ? "small" : undefined}
           color={values.color ?? "action"}
-          variant={values.variant ?? "filled"}
+          variant={headerIcon ? "icon" : (values.variant ?? "filled")}
           loading={values.isLoading ? "allow-clicking" : false}
           title={text}
-          iconNode={
-            values.icon ? <SvgIcon icon={values.icon} size={16} /> : undefined
-          }
+          aria-label={headerIcon ? text : undefined}
+          iconNode={icon ? <SvgIcon icon={icon} size={16} /> : undefined}
           disabledInfo={state ? state.buttonDisabledInfo : values.disabledInfo}
-          style={tableAction?.hideButton ? { display: "none" } : undefined}
           onClickPromiseMode="noTickIcon"
           onClickPromise={async (event) => {
             if (!method || (tableAction && !record)) return;
@@ -73,9 +73,9 @@ export const ActionButton = (
                   )
                 : undefined,
               );
-            } else if (method.jobControl && tableAction && state) {
+            } else if (tableAction && state) {
               const { x, bottom } = event.currentTarget.getBoundingClientRect();
-              openJobActionPopup({
+              openRowActionPopup({
                 state,
                 table: tableAction.table,
                 anchorXY: { x, y: bottom },
@@ -85,7 +85,9 @@ export const ActionButton = (
             }
           }}
         >
-          {tableAction ?
+          {headerIcon ?
+            undefined
+          : tableAction ?
             (state?.values.text ?? (values.icon ? undefined : text))
           : text}
         </Btn>

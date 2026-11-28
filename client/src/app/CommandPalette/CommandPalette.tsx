@@ -4,7 +4,7 @@ import {
   SearchList,
   type SearchListProps,
 } from "@components/SearchList/SearchList";
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink } from "react-router";
 import "./CommandPalette.css";
 import { Documentation } from "./Documentation";
@@ -14,6 +14,10 @@ import type { Prgl } from "src/App";
 import { SearchAll, SEARCH_TYPES } from "src/dashboard/SearchAll/SearchAll";
 import { Select } from "@components/Select/Select";
 import { commandPaletteStore } from "./commandPaletteStore";
+import {
+  AgenticWorkflowPopup,
+  type AgenticWorkflowPopupProps,
+} from "src/dashboard/DashboardMenu/AgenticWorkflowPopup";
 
 /**
  * By pressing Ctrl+K, the user to search and go to functionality in the UI.
@@ -35,6 +39,8 @@ export const CommandPalette = ({
     quickPeekComponent,
     setQuickPeekComponent,
   } = useCommandPaletteState(Boolean(prglLoaded));
+  const [selectedWorkflow, setSelectedWorkflow] =
+    useState<AgenticWorkflowPopupProps["workflow"]>();
   const { searchAllProps, defaultTerm } = commandPaletteStore.useStore(
     (state) => state,
   );
@@ -136,7 +142,7 @@ export const CommandPalette = ({
             onClose={onClose}
             contentClassName={
               "flex-col gap-2 " +
-              (showSection === "docs" ? "ai-center p-2" : "p-1")
+              (showSection === "docs" ? "ai-center p-2" : "p-p5")
             }
           >
             {showSection !== "docs" ?
@@ -154,6 +160,7 @@ export const CommandPalette = ({
                     leftContent={searchTypeSelect}
                     onType={onType}
                     onClose={onClose}
+                    onOpenAgenticWorkflow={setSelectedWorkflow}
                   />
                 : <SearchList
                     className="f-1"
@@ -171,6 +178,12 @@ export const CommandPalette = ({
           </Popup>
         )
       }
+      {selectedWorkflow && (
+        <AgenticWorkflowPopup
+          workflow={selectedWorkflow}
+          onClose={() => setSelectedWorkflow(undefined)}
+        />
+      )}
     </>
   );
 };

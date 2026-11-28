@@ -140,9 +140,9 @@ export default class Window<W extends WindowSyncItem> extends RTComp<
     }
 
     let menuPortal;
-    const menuIconContainer = this.ref?.parentElement?.querySelector(
-      ":scope > .silver-grid-item-header > .silver-grid-item-header--icon",
-    );
+    const menuIconContainer = titleDiv
+      ?.closest(".silver-grid-item-header")
+      ?.querySelector(".silver-grid-item-header--icon");
     if (getMenu && menuIconContainer) {
       menuPortal = ReactDOM.createPortal(
         <>

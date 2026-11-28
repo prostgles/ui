@@ -1,6 +1,6 @@
 import React from "react";
 import type { AnyObject } from "prostgles-types";
-import { getKeys, isEmpty } from "prostgles-types";
+import { isEmpty } from "prostgles-types";
 import type { DivProps } from "@components/Flex";
 
 const SHORT_NAMES = [
@@ -108,29 +108,16 @@ export const StyledInterval = ({
       className={`${divProps.className ?? ""} text${color}`}
     >
       {showAgo && isFuture && "in "}
-      {shortText || "0s"}
+      {shortText}
       {showAgo && !isFuture && " ago"}
     </span>
   );
 };
 
 export const getIntervalAsText = (value: PG_Interval | null) => {
-  const v = value ?? {};
-  const res = [
-    ...(isEmpty(v) ? [""] : []),
-    ...("years" in v && v.years ? [`${v.years}y`] : []),
-    ...("months" in v && v.months ? [`${v.months}mo`] : []),
-    ...("weeks" in v && v.weeks ? [`${v.weeks}w`] : []),
-    ...("days" in v && v.days ? [`${v.days}d`] : []),
-    ...("hours" in v && v.hours ? [`${v.hours}h`] : []),
-    ...("minutes" in v && v.minutes ? [`${v.minutes}min`] : []),
-    ...("seconds" in v && v.seconds ? [`${v.seconds}s`] : []),
-    ...("milliseconds" in v && v.milliseconds ? [`${v.milliseconds}ms`] : []),
-  ];
-
-  if (!res.length) {
-    return getKeys(v).map((k) => `${v[k]} ${k}`);
-  }
-
-  return res;
+  const parts = SHORT_NAMES.flatMap(([unit, shortName]) => {
+    const amount = value?.[unit];
+    return amount ? [`${amount}${shortName}`] : [];
+  });
+  return parts.length ? parts : ["0 seconds"];
 };

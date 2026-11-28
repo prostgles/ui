@@ -1,5 +1,7 @@
 import {
   getActionFunctions,
+  getCommonFunctionInputFields,
+  getFunctionInputVariants,
   type AnyObject,
   type ClientServerFunction,
   type DBSchemaTable,
@@ -21,8 +23,10 @@ export const resolveActionFunction = <
       )
     : [];
   const action = matches.length === 1 ? matches[0] : undefined;
-  const hasAdditionalInputs = Object.keys(method?.input ?? {}).some(
-    (name) => name !== action?.argName,
+  const hasAdditionalInputs = getFunctionInputVariants(
+    method?.input ?? {},
+  ).some((fields) =>
+    Object.keys(fields).some((name) => name !== action?.argName),
   );
   const error =
     !methodName ? "No action available"
@@ -41,7 +45,7 @@ export const getActionFunctionArgs = (
   row: AnyObject,
   table: Pick<DBSchemaTable, "columns">,
 ) => {
-  const input = method.input?.[argName];
+  const input = getCommonFunctionInputFields(method.input ?? {})[argName];
   return {
     [argName]:
       typeof input !== "string" && input?.type === "ValueLookup" ?

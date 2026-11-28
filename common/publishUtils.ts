@@ -1,3 +1,4 @@
+import type { ContextValue } from "./DashboardTypes";
 import { DBGeneratedSchema, type DBSchema } from "./DBGeneratedSchema";
 import {
   type ContextValueMapper,
@@ -91,10 +92,7 @@ export type MethodClientDef = {
   outputTable?: string;
 };
 
-export type ContextValue = {
-  objectName: "user";
-  objectPropertyName: string;
-};
+export type { ContextValue };
 
 export type ForcedData =
   | {

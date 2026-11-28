@@ -8,7 +8,6 @@ import { NestedColumnRender } from "../ColumnMenu/ColumnDisplayFormat/NestedColu
 import { DISPLAY_FORMATS } from "../ColumnMenu/ColumnDisplayFormat/columnFormatUtils";
 import { getColumnFormat } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { getColumnDrillDownDisabledInfo } from "../ColumnMenu/ColumnDisplayFormat/getColumnDrillDownDisabledInfo";
-import type { NestedColumn } from "@common/ColumnConfig/ColumnConfig";
 import type { MinMaxVals } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import {
@@ -17,8 +16,7 @@ import {
 } from "./RenderColumnButton";
 import { StyledTableColumn } from "./StyledTableColumn";
 
-export type RenderedColumn =
-  ColumnConfigWithInfo | NestedColumn<ColumnConfigWithInfo>;
+export type RenderedColumn = ColumnConfigWithInfo;
 
 export type RenderColumnProps = {
   column: RenderedColumn;
@@ -87,12 +85,13 @@ export const RenderColumn = (
       maxCellChars={maxCellChars}
       getValues={getValues}
       table={table as DBSchemaTableWithOptions}
+      barchartVals={barchartVals}
       fontWeight={fontWeight}
     />
   );
-  // Colour and chip styles belong to the action button itself.
+  const formatType = getColumnFormat(column)?.type;
   const styleOnButton =
-    showDrillDown &&
+    (showDrillDown || formatType === "JSON Summary") &&
     (!column.style?.type ||
       ["None", "Fixed", "Conditional", "Scale"].includes(column.style.type));
   const content =
@@ -100,7 +99,7 @@ export const RenderColumn = (
       !column.style?.type ||
       column.style.type === "None" ||
       styleOnButton ||
-      getColumnFormat(column)?.type === "Avatar"
+      formatType === "Avatar"
     ) ?
       formattedValue
     : <StyledTableColumn
@@ -120,6 +119,7 @@ export const RenderColumn = (
 
 type RenderColumnValueProps = {
   table: DBSchemaTableWithOptions;
+  barchartVals?: MinMaxVals;
   column: RenderedColumn;
   row: Record<string, unknown>;
   maxCellChars: number | undefined;
@@ -130,6 +130,7 @@ type RenderColumnValueProps = {
 
 export const RenderColumnValue = ({
   table,
+  barchartVals,
   column,
   row,
   maxCellChars = 500,
@@ -157,7 +158,7 @@ export const RenderColumnValue = ({
     const formattedValue = formatRender.render(
       value,
       row,
-      { column, table },
+      { column, table, barchartVals },
       format!,
       maxCellChars,
     );

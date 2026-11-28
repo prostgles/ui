@@ -1,7 +1,7 @@
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { DBS } from "@src/index";
 import type { JSONB } from "prostgles-types";
-import { DEFAULT_AGENT_MODEL } from "./refreshModels";
+import { DEFAULT_AGENT_MODEL } from "./fetchModels";
 
 export const getCreateAgentInputWithDefaults = async (
   input: JSONB.GetType<

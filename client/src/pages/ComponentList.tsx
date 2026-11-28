@@ -6,6 +6,7 @@ import { isEmpty } from "../utils/utils";
 import { useLocation } from "react-router";
 import Loading from "@components/Loader/Loading";
 import { FilterExamples } from "./ComponentList/FilterExamples";
+import { JSONBExamples } from "./ComponentList/JSONBExamples";
 
 const buttonHeights: Record<string, number> = {};
 const buttonLoadingHeights: Record<string, number> = {};
@@ -68,6 +69,7 @@ export const ComponentList = () => {
       className="ComponentList f-1 min-w-0 as-stretch px-2 pb-2 o-auto"
     >
       {!isLoaderTest && <FilterExamples />}
+      {!isLoaderTest && <JSONBExamples />}
       {checkMessage}
       {(["micro", "small", "default", "large"] as const).map((size) => (
         <FlexCol key={size} data-size={size} className="mb-2">

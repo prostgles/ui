@@ -12,6 +12,7 @@ export const SmartCardActions = <T extends AnyObject>(
   props: SmartCardProps<T> & {
     defaultData: AnyObject;
     cardColumns: ValidatedColumnInfo[];
+    inline: boolean;
   },
 ) => {
   const {
@@ -28,6 +29,7 @@ export const SmartCardActions = <T extends AnyObject>(
     defaultData,
     rowFilter,
     cardColumns,
+    inline,
   } = props;
   const [editMode, setEditMode] = useState(false);
 
@@ -72,11 +74,9 @@ export const SmartCardActions = <T extends AnyObject>(
 
   return (
     <FlexCol
-      className={
-        onClose ? "flex-row f-0 gap-0" : "show-on-parent-hover rounded"
-      }
+      className={inline ? "flex-row f-0 gap-0" : "show-on-parent-hover rounded"}
       style={
-        onClose ? undefined : (
+        inline ? undefined : (
           {
             position: "absolute",
             right: 0,

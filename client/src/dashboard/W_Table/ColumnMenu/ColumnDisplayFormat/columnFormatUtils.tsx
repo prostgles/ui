@@ -2,6 +2,7 @@ import type { TableWindowInsertModel } from "@common/DashboardTypes";
 import type { InternalColumnFormat } from "@common/managedTableSchema";
 import { HTML_COLUMN_ALLOWED_STYLES } from "@common/htmlColumnStyles";
 import { getAge } from "@common/utils";
+import { SvgIcon } from "@components/SvgIcon";
 import { FlexRowWrap } from "@components/Flex";
 import { MarkdownWithPluginsPopupBtn } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
 import type {
@@ -21,19 +22,32 @@ import {
 } from "prostgles-types";
 import React from "react";
 import sanitizeHtml from "sanitize-html";
-import { DoclingDocumentViewerPopupBtn } from "src/dashboard/AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewer";
+import { DoclingDocumentViewerPopupBtn } from "src/dashboard/AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import { dateAsYMD_Time } from "../../../Charts";
+import { PrglContext } from "@pages/ProjectConnection/PrglContextProvider";
+import { getAuditExecutionName } from "../../../AuditTrail/getAuditExecutionName";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import { StyledInterval } from "../../../W_SQL/customRenderers";
-import type { RenderedColumn } from "../../RenderColumn/RenderColumn";
+import type {
+  RenderColumnProps,
+  RenderedColumn,
+} from "../../RenderColumn/RenderColumn";
+import {
+  getColumnButtonColors,
+  getColumnValueStyle,
+} from "../../RenderColumn/StyledTableColumn";
 
 import { FileAnnotationViewer } from "../../ManagedColumn/FileAnnotationViewer";
 import { AlertFieldSummary } from "../../ManagedColumn/Alerts/AlertFieldSummary";
 import { ActionColumns } from "./ActionColumns";
 import { JSONDiffPopup } from "./JSONDiffPopup";
 import { JSONSummary } from "./JSONSummary";
-import { getJSONDiffDataKey } from "./getFormatColumnSelect";
+import {
+  getColumnFormat,
+  getJSONDiffDataKey,
+  getMappedValueColumn,
+} from "./getFormatColumnSelect";
 import { Avatar } from "./Avatar";
 import {
   HTML_COLUMN_ALLOWED_TAGS,
@@ -61,6 +75,7 @@ _ensureAITypesAreInSync;
 type RenderDataContext = {
   column: RenderedColumn;
   table: DBSchemaTableWithOptions;
+  barchartVals: RenderColumnProps["barchartVals"];
 };
 
 type ColumnRenderer = {
@@ -157,7 +172,65 @@ const renderDiff: FormattedColRender<
   );
 };
 
+const renderActions = (
+  _value: unknown,
+  row: AnyObject,
+  { table, column }: RenderDataContext,
+) => <ActionColumns column={column} row={row} table={table} />;
+
+const AuditExecutionName = ({ row }: { row: AnyObject }) => {
+  const prgl = React.useContext(PrglContext);
+  return getAuditExecutionName(row, prgl?.methods);
+};
+
+/* Card titles and linked-record labels can contain text, but no nested controls. */
+export const renderColumnLabel = (
+  column: Omit<RenderedColumn, "label">,
+  row: AnyObject,
+) => {
+  const format = getColumnFormat(column);
+  const value =
+    row[
+      format?.type === "Mapped" ?
+        getMappedValueColumn(column, format)
+      : column.name
+    ];
+  if (format?.type === "Mapped" && value != null && typeof value !== "object") {
+    const key = String(value);
+    const { values, defaultIcon } = format.params;
+    const display = Object.hasOwn(values, key) ? values[key] : undefined;
+    const icon = display?.icon ?? defaultIcon;
+    return (
+      <span className="flex-row ai-center gap-p5">
+        {icon && (
+          <SvgIcon
+            icon={icon}
+            size={16}
+            className={
+              display?.color ? `btn-color-${display.color}` : undefined
+            }
+            style={{ color: "var(--color, currentColor)" }}
+          />
+        )}
+        {display?.title ?? key}
+      </span>
+    );
+  }
+  if (
+    format?.type === "Internal" &&
+    format.params.component === "AuditExecutionName"
+  ) {
+    return <AuditExecutionName row={row} />;
+  }
+  return <RenderValue column={column.info ?? column} value={value} />;
+};
+
 export const DISPLAY_FORMATS = [
+  {
+    type: "Mapped",
+    tsDataType: undefined,
+    render: (_value, row, { column }) => renderColumnLabel(column, row),
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Mapped" }>>,
   {
     type: "Avatar",
     tsDataType: ["string"],
@@ -174,33 +247,20 @@ export const DISPLAY_FORMATS = [
   {
     type: "ActionColumns",
     tsDataType: undefined,
-    render: (_value, row, { table, column }, { params }) => (
-      <ActionColumns
-        params={params}
-        row={row}
-        dataKey={column.name}
-        table={table}
-      />
-    ),
+    render: renderActions,
   } satisfies FormattedColRender<
     Extract<ColumnFormat, { type: "ActionColumns" }>
   >,
   {
     type: "Action",
     tsDataType: undefined,
-    render: (_value, row, { table, column }, format) => (
-      <ActionColumns
-        params={format.params}
-        row={row}
-        dataKey={column.name}
-        table={table}
-      />
-    ),
+    render: renderActions,
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Action" }>>,
   {
     type: "Internal",
     tsDataType: undefined,
-    render: (value, row, { column, table }, { params }, maxCellChars) => {
+    render: (value, row, context, { params }, maxCellChars) => {
+      const { column, table } = context;
       if (params.component === "Alert") {
         return (
           <AlertFieldSummary
@@ -211,14 +271,7 @@ export const DISPLAY_FORMATS = [
         );
       }
       if (params.component === "ActionColumns") {
-        return (
-          <ActionColumns
-            params={params}
-            row={row}
-            dataKey={params.dataKey}
-            table={table}
-          />
-        );
+        return renderActions(value, row, context);
       }
       if (params.component === "FileAnnotation") {
         return (
@@ -231,6 +284,7 @@ export const DISPLAY_FORMATS = [
         );
       }
 
+      if (params.component !== "File") return renderColumnLabel(column, row);
       const fileValue = row[params.dataKey];
       const joinedValue = Array.isArray(fileValue) ? fileValue[0] : fileValue;
       const joinedFile =
@@ -256,11 +310,14 @@ export const DISPLAY_FORMATS = [
   {
     type: "JSON Summary",
     tsDataType: ["any"],
-    render: (value, row, { column }, { params }) => (
+    render: (value, row, { column, table, barchartVals }, { params }) => (
       <JSONSummary
         value={value}
         path={params.path}
         title={column.label ?? column.info?.label ?? column.name}
+        buttonStyle={getColumnButtonColors(
+          getColumnValueStyle({ column, table, row, barchartVals }),
+        )}
       />
     ),
   } satisfies FormattedColRender<
@@ -476,6 +533,7 @@ export const DISPLAY_FORMATS = [
       <StopwatchColumn
         startValue={row[params.startColumn]}
         endValue={row[params.endColumn]}
+        showTenths={params.showTenths}
       />
     ),
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Stopwatch" }>>,
@@ -509,18 +567,7 @@ export const DISPLAY_FORMATS = [
   {
     type: "DoclingDocument",
     tsDataType: ["string"],
-    render: (rawValue, row) => {
-      if (!rawValue) {
-        return null;
-      }
-      return (
-        <DoclingDocumentViewerPopupBtn
-          document={rawValue}
-          markdownContent=""
-          data={undefined}
-        />
-      );
-    },
+    render: (document) => <DoclingDocumentViewerPopupBtn document={document} />,
   } satisfies FormattedColRender<
     Extract<ColumnFormat, { type: "DoclingDocument" }>
   >,

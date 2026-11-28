@@ -2,8 +2,8 @@ import { FlexRow } from "@components/Flex";
 import React from "react";
 import type { DBSchemaTableWithRenderInfo } from "src/dashboard/Dashboard/getTables";
 import { RecordSummary } from "../../../SmartCard/RecordSummary";
-import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
-import type { getColumnsWithInfo } from "../../tableUtils/getColumnsWithInfo";
+import { CardColumnValue } from "../../../SmartCard/CardColumnValue";
+import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 
 export const LinkedRecordSummary = ({
   row,
@@ -11,33 +11,26 @@ export const LinkedRecordSummary = ({
   table,
 }: {
   row: Record<string, unknown>;
-  shownNestedColumns: ReturnType<typeof getColumnsWithInfo>;
+  shownNestedColumns: ColumnConfigWithInfo[];
   table: DBSchemaTableWithRenderInfo;
 }) => {
   const fallbackColumns = shownNestedColumns.filter(
     (column) => !column.computedConfig && row[column.name] !== undefined,
   );
-  const getAvailableColumn = (
-    preferredName: string | undefined,
-    excludedName?: string,
-  ) =>
-    (
-      preferredName !== excludedName &&
-      fallbackColumns.some(({ name }) => name === preferredName)
-    ) ?
-      table.columns.find(({ name }) => name === preferredName)
+  const getAvailableColumn = (name: string | undefined) =>
+    name ?
+      fallbackColumns.find(
+        (column) => (column.nested?.fallbackColumn ?? column.name) === name,
+      )
     : undefined;
   const headerColumn =
-    getAvailableColumn(table.card?.headerColumn) ??
-    getAvailableColumn(fallbackColumns[0]?.name);
+    getAvailableColumn(table.card?.headerColumn) ?? fallbackColumns[0];
   const subHeaderNames = table.card?.subHeaderColumns ?? [
     table.card?.subHeaderColumn,
   ];
   const preferredSubHeaderColumns = subHeaderNames.flatMap((name) => {
-    const column = fallbackColumns.find(
-      (column) => column.name === name && column.name !== headerColumn?.name,
-    );
-    return column ? [column] : [];
+    const column = getAvailableColumn(name);
+    return column && column !== headerColumn ? [column] : [];
   });
   const subHeaderColumns =
     table.card?.subHeaderColumns || preferredSubHeaderColumns.length ?
@@ -46,9 +39,6 @@ export const LinkedRecordSummary = ({
         .filter((column) => column.name !== headerColumn?.name)
         .slice(0, 1);
   const avatarColumn = getAvailableColumn(table.card?.avatarColumn);
-  const avatarConfig = shownNestedColumns.find(
-    (column) => column.name === avatarColumn?.name,
-  );
   const remainingColumns = shownNestedColumns.filter(
     (column) =>
       ![avatarColumn?.name, headerColumn?.name].includes(column.name) &&
@@ -56,25 +46,21 @@ export const LinkedRecordSummary = ({
   );
 
   return (
-    <FlexRow className="gap-p5 ai-center ta-left">
+    <FlexRow className="gap-p5 min-w-0 ta-left">
       <RecordSummary
         row={row}
         table={table}
-        avatarColumn={avatarConfig}
+        avatarColumn={avatarColumn}
         avatarValue={avatarColumn && row[avatarColumn.name]}
         headerColumn={headerColumn}
         subHeaderColumns={subHeaderColumns}
         compact={true}
       />
-      {remainingColumns.length > 0 && (
-        <FlexRow className="gap-p5 min-w-0">
-          {remainingColumns.map((column) => (
-            <div key={column.name} className="min-w-0">
-              <RenderValue column={column} value={row[column.name]} />
-            </div>
-          ))}
-        </FlexRow>
-      )}
+      {remainingColumns.map((column) => (
+        <div key={column.name} className="f-1 max-w-fit text-ellipsis">
+          <CardColumnValue column={column} row={row} />
+        </div>
+      ))}
     </FlexRow>
   );
 };

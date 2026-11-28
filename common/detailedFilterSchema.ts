@@ -4,16 +4,10 @@ import {
   type JSONB,
 } from "prostgles-types";
 import {
-  CORE_FILTER_TYPES,
-  DATE_FILTER_TYPES,
-  FTS_FILTER_TYPES,
-  GEO_FILTER_TYPES,
+  DETAILED_FILTER_OPERATORS,
   JOINED_FILTER_TYPES,
-  NUMERIC_FILTER_TYPES,
-  TEXT_FILTER_TYPES,
-  type DetailedFilter,
-  type GroupedDetailedFilter,
-} from "./filterUtils";
+} from "./DashboardTypes";
+import type { DetailedFilter, GroupedDetailedFilter } from "./filterUtils";
 
 const nestedFilterSchema = { record: { values: "unknown" } } as const;
 
@@ -37,14 +31,7 @@ const detailedFilterSchema = {
         ...filterOptionsSchema,
         fieldName: "string",
         type: {
-          enum: [
-            ...CORE_FILTER_TYPES,
-            ...DATE_FILTER_TYPES,
-            ...FTS_FILTER_TYPES,
-            ...GEO_FILTER_TYPES,
-            ...NUMERIC_FILTER_TYPES,
-            ...TEXT_FILTER_TYPES,
-          ].map(({ key }) => key),
+          enum: DETAILED_FILTER_OPERATORS,
           optional: true,
         },
         value: { type: "unknown", optional: true, nullable: true },

@@ -19,7 +19,7 @@ test("CLI managed alerts resolve user filters, retry deliveries and retain share
       },
       tableConfig: {
         reminders: {
-          info: { label: "Custom reminders" },
+          info: { label: "Alerts" },
           columns: {
             edited: "boolean DEFAULT false",
             label: "text DEFAULT 'alert'",
@@ -269,7 +269,7 @@ module.exports.alerts = {
     expect(
       admin.tableSchema?.find((table) => table.name === "reminders"),
     ).toMatchObject({
-      label: "Custom reminders",
+      label: "Alerts",
       managedTableType: "alerts",
       defaultColumns: [
         "name",
@@ -293,14 +293,27 @@ module.exports.alerts = {
     expect(
       admin.tableSchema?.find((table) => table.name === "reminders_deliveries"),
     ).toMatchObject({
+      label: "Alert deliveries",
       sort: [{ key: "occurrence", asc: false }],
       columns: expect.arrayContaining([
+        expect.objectContaining({
+          name: "channel",
+          references: expect.arrayContaining([
+            expect.objectContaining({
+              ftable: "reminders_channels",
+              fcols: ["id"],
+            }),
+          ]),
+        }),
         expect.objectContaining({
           name: "definition",
           jsonbSchema: expect.any(Object),
         }),
       ]),
     });
+    expect(
+      admin.tableSchema?.find((table) => table.name === "reminders_channels"),
+    ).toMatchObject({ label: "Alert channels", card: { headerColumn: "id" } });
     /* Managed renderers survive column option overrides for each alert field. */
     for (const [tableName, fieldNames] of Object.entries({
       reminders: ["definition", "schedule", "user_filter", "channels"],
@@ -604,6 +617,12 @@ module.exports.alerts = {
       );
     });
 
+    await expect(
+      admin.sql!(
+        "UPDATE reminders_deliveries SET channel = 'unknown' WHERE id = $1",
+        [firstDelivery!.id],
+      ),
+    ).rejects.toMatchObject({ code: "23503" });
     writeFileSync(
       configFile,
       readFileSync(configFile, "utf8") +
@@ -1279,7 +1298,7 @@ module.exports.tableHooks = {
     await expect(
       page
         .locator(".DetailedCardPopup")
-        .getByText("__prostgles_alertDelivery", { exact: true }),
+        .getByText("Deliver alert", { exact: true }),
     ).toBeVisible();
 
     /* The recipient's bell shows their notification and hides rule management. */
@@ -1549,6 +1568,13 @@ module.exports.alerts = {
     const alice = await deployment.connectProjectAs("alice");
     const bob = await deployment.connectProjectAs("bob");
     const { db } = admin;
+    /* Email display labels follow the configured table names. */
+    expect(
+      admin.tableSchema?.find((table) => table.name === "mail_queue"),
+    ).toHaveProperty("label", "Email outbox");
+    expect(
+      admin.tableSchema?.find((table) => table.name === "mail_templates"),
+    ).toHaveProperty("label", "Email templates");
     const userReferences = [
       ["reminders", "created_by"],
       ["reminders_deliveries", "user_id"],

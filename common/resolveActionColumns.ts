@@ -11,7 +11,7 @@ export const resolveActionColumns = (
     return getActionFunctions(methods, table)
       .filter(
         ({ methodName }) =>
-          methods[methodName]?.jobControl?.columnName ===
+          methods[methodName]?.jobControl?.rowJobIdColumn ===
           action.methodsForJobColumn,
       )
       .map(({ methodName, argName }) => ({ methodName, argName }));

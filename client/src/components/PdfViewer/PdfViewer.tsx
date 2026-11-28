@@ -46,6 +46,7 @@ export type PdfViewerProps = {
     onSelectHighlight: (id: Highlight["id"]) => void,
   ) => React.ReactNode;
   defaultPage?: number;
+  defaultSearch?: string;
 };
 
 export const PdfViewer = ({
@@ -65,6 +66,7 @@ export const PdfViewer = ({
   topRightControls,
   sidePanel,
   defaultPage,
+  defaultSearch,
 }: PdfViewerProps) => {
   const [continuousScroll, setContinuousScroll] = useState(true);
   const {
@@ -201,6 +203,7 @@ export const PdfViewer = ({
           onPageChange={setCurrentPage}
           renderedPages={renderedPages}
           pdfDocument={pdfDocument}
+          defaultSearch={defaultSearch}
           showDoclingOverlay={showDoclingOverlay}
           setShowDoclingOverlay={setShowDoclingOverlay}
           doclingDocument={doclingDocument}

@@ -1,6 +1,6 @@
 import { FlexRowWrap } from "@components/Flex";
 import { Select } from "@components/Select/Select";
-import { mdiFilterVariant } from "@mdi/js";
+import { mdiFilter } from "@mdi/js";
 import React from "react";
 import type { SearchAllState } from "./hooks/useSearchAllState";
 
@@ -12,26 +12,37 @@ export const SearchAllFooter = ({
   tablesAndViews,
   mode,
 }: SearchAllState) => {
+  const resultTypes = ["tables", "queries", "actions", "workflows"] as const;
+  const isDataSearch = mode === "rows";
+  const selectedCount =
+    isDataSearch ? tablesToSearch.length : typesToSearch.length;
+  const totalCount = isDataSearch ? tablesAndViews.length : resultTypes.length;
+  const selectionName = isDataSearch ? "table" : "type";
+  const filterProps = {
+    limit: 1000,
+    size: "small",
+    multiSelect: true,
+    btnProps: {
+      iconPath: mdiFilter,
+      children:
+        selectedCount && selectedCount === totalCount ?
+          `All ${selectionName}s`
+        : `${selectedCount} ${selectionName}${selectedCount === 1 ? "" : "s"}`,
+    },
+  } as const;
   return (
     <FlexRowWrap className="font-16 font-normal">
       {mode !== "rows" ?
         <Select
-          iconPath={mdiFilterVariant}
+          {...filterProps}
           title="Filter result types"
-          limit={1000}
-          size="small"
-          options={["tables", "queries", "actions"]}
+          options={resultTypes}
           value={typesToSearch}
-          multiSelect={true}
-          btnProps={{ variant: "icon" }}
           onChange={setTypesToSearch}
         />
       : <Select
-          label="Tables"
-          limit={1000}
-          asRow={true}
-          style={{ flexWrap: "wrap" }}
-          size="small"
+          {...filterProps}
+          title="Filter tables"
           fullOptions={tablesAndViews.map((t) => ({
             key: t.name,
             label: [t.schema !== "public" ? t.schema : undefined, t.label]
@@ -40,8 +51,6 @@ export const SearchAllFooter = ({
             subLabel: t.subLabel,
           }))}
           value={tablesToSearch}
-          multiSelect={true}
-          btnProps={{ style: { maxWidth: "250px" } }}
           onChange={setTablesToSearch}
         />
       }

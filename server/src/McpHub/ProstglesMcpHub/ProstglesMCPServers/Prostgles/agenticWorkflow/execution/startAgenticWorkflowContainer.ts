@@ -30,12 +30,14 @@ export const startAgenticWorkflowContainer = async (
     user_id,
     connection_id,
     abortSignal,
+    jobRunId,
   }: {
     workflow_function_definition: string;
     package_dependencies: undefined | Record<string, string>;
     user_id: string;
     connection_id: string;
     abortSignal: AbortSignal;
+    jobRunId: string | undefined;
   },
   mode:
     | {
@@ -103,6 +105,7 @@ export const startAgenticWorkflowContainer = async (
   const result = await runContainerWithProxyAccess(
     dbs,
     {
+      jobRunId,
       user_id,
       mcpToolsScope:
         mode.type === "full" ?

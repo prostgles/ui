@@ -1,4 +1,5 @@
 import { sliceText } from "@common/utils";
+import { PERFORMANCE_ATTRIBUTES } from "@common/performanceMonitor";
 import React from "react";
 import type { ColumnSortSQL } from "@common/ColumnConfig/ColumnConfig";
 import Btn from "../Btn";
@@ -97,6 +98,7 @@ export const TableRow = <Sort extends ColumnSortSQL>({
               ...(col.getCellStyle?.(row, row[col.key], cellText) || {}),
             }}
             role="cell"
+            {...{ [PERFORMANCE_ATTRIBUTES.column]: col.key }}
             title={col.onRender ? "" : cellText}
           >
             {col.onClick ?

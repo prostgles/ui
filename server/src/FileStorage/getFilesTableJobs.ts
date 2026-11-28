@@ -4,24 +4,31 @@ import {
 } from "@common/mcp/documents.mcp.schema";
 import type { documentsServiceInputSchema } from "@common/mcp/documentsServiceInputSchema";
 import { CONVERT_DOCUMENT_DEFAULT_OPTIONS } from "@src/ServiceManager/services/documents/documents.service";
-import type { fileTableExtractionColumns } from "@common/managedTableSchema";
+import {
+  getFilePagesTableName,
+  type fileTableExtractionColumns,
+} from "@common/managedTableSchema";
 import type { ProstglesContext } from "@src/schemaConfig";
 import { buffer } from "node:stream/consumers";
-import { createJobDefiner, type FileTableRow } from "prostgles-server";
+import { createJobDefiner } from "@src/cli/overrides/createJobDefiner";
+import type { FileTableRow } from "prostgles-server";
 import type { FileTableConfig } from "prostgles-server/dist/ProstglesTypes";
 import { getFileStorageKey } from "prostgles-server/dist/StorageClient/getFileStorageKey";
 import type { TableRowFromColumnDefinitions } from "prostgles-server/dist/TableConfig/TableRowFromColumnDefinitions";
 import { type JSONB, type TableHandlerForColumns } from "prostgles-types";
-import {
-  getAnnotationPageText,
-  type AnnotationDocument,
-} from "./getAnnotationPageText";
+import { replaceFilePages } from "./replaceFilePages";
+import { getFilePages, type AnnotationDocument } from "./getFilePages";
 
 export const getFilesTableJobs = (
   fileTable: FileTableConfig,
   extractTextOptions: FileTextExtractionOptions | undefined,
 ) => {
   const extractFileText = createJobDefiner<void, ProstglesContext>()({
+    display: {
+      title: "Extract file text",
+      icon: "FileDocumentOutline",
+      color: "indigo",
+    },
     trigger: {
       type: "row",
       table: fileTable.tableName,
@@ -46,9 +53,6 @@ export const getFilesTableJobs = (
       const file = row as FileTableRowWithExtraction;
       if (file.text_extraction_job_id !== run.id) return;
       const extractionOptions = getFileTextExtractionOptions(params.options);
-      const files = dbo[
-        fileTable.tableName
-      ] as TableHandlerForColumns<FileTableRowWithExtraction>;
       const filter = {
         id: file.id,
         text_extraction_job_id: run.id,
@@ -69,22 +73,33 @@ export const getFilesTableJobs = (
       );
       signal.throwIfAborted();
       const document: AnnotationDocument | null = result.document.json_content;
-      const pageCount = Math.max(
-        0,
-        ...Object.keys(document?.pages ?? {}).map(Number),
-      );
-      await files.update(filter, {
-        docling_metadata: document,
-        text_content:
-          document && pageCount ?
-            Array.from({ length: pageCount }, (_, pageIndex) =>
-              document.pages[pageIndex + 1] ?
-                getAnnotationPageText(document, pageIndex + 1).text
-              : "",
-            )
-          : (result.document.md_content
-              ?.split(extractionOptions.md_page_break_placeholder)
-              .map((page) => page.trim()) ?? null),
+      await dbo.tx(async (dbx) => {
+        const files = dbx[
+          fileTable.tableName
+        ] as TableHandlerForColumns<FileTableRowWithExtraction>;
+        const updated = await files.update(
+          filter,
+          { docling_metadata: document },
+          { returning: { id: 1 } },
+        );
+        signal.throwIfAborted();
+        if (!updated?.length || Object.keys(document?.pages ?? {}).length)
+          return;
+        const revision = { file_id: file.id, file_version: file.version ?? 1 };
+        const pages = getFilePages(
+          null,
+          result.document.md_content
+            ?.split(extractionOptions.md_page_break_placeholder)
+            .map((page) => page.trim()),
+        );
+        await replaceFilePages(
+          dbx[
+            getFilePagesTableName(fileTable.tableName)
+          ] as TableHandlerForColumns,
+          revision,
+          pages,
+        );
+        signal.throwIfAborted();
       });
       return {
         processing_time: result.processing_time,
@@ -100,10 +115,7 @@ type FileTableExtractionRow = TableRowFromColumnDefinitions<
   (typeof fileTableExtractionColumns)["columns"]
 >;
 
-export type FileTableRowWithExtraction = FileTableRow &
-  Omit<FileTableExtractionRow, "text_content"> & {
-    text_content: string[] | null;
-  };
+export type FileTableRowWithExtraction = FileTableRow & FileTableExtractionRow;
 
 const DEFAULT_EXTRACTION_OPTIONS = {
   ...CONVERT_DOCUMENT_DEFAULT_OPTIONS,

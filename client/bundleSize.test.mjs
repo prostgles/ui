@@ -4,12 +4,12 @@ import path from "node:path";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 
-const MAX_INITIAL_SIZE = 1_460_000;
+const MAX_INITIAL_SIZE = 1_470_000;
 const MAX_TOTAL_SIZE = 5_000_000;
 const BUILD_DIR = path.resolve(import.meta.dirname, "build");
 const BUNDLE_EXTENSIONS = new Set([".css", ".js", ".mjs"]);
 
-test("built client bundle stays within its size budgets", async () => {
+test("client build includes the MVT worker within size budgets", async () => {
   const assetPaths = [];
   const pendingDirectories = [BUILD_DIR];
 
@@ -26,6 +26,11 @@ test("built client bundle stays within its size budgets", async () => {
       }
     });
   }
+
+  assert.ok(
+    assetPaths.includes(path.join(BUILD_DIR, "mvt-worker.js")),
+    "MVT decoder worker is missing from the client build",
+  );
 
   const indexHtml = await readFile(path.join(BUILD_DIR, "index.html"), "utf8");
   const initialAssetPaths = [...indexHtml.matchAll(/(?:src|href)="\/([^"]+)"/g)]

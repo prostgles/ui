@@ -1,3 +1,4 @@
+import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import React from "react";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import type { CardViewProps, IndexedRow } from "./CardView";
@@ -49,11 +50,12 @@ export const CardViewColumn = (_props: CardViewColumnProps) => {
   const summaryRow = cardRows === 1 && !cardOpts.cardGroupBy;
 
   return (
-    <div
+    <ScrollFade
       className={
         "CardView_Column" +
         (cardRows > 1 ? " flex-row-wrap " : " flex-col ") +
-        " o-auto no-scroll-bar f-1 min-w-0 min-h-0" +
+        " o-auto f-1 min-w-0 min-h-0" +
+        (cardOpts.cardGroupBy ? "" : " no-scroll-bar") +
         (summaryRow ? " CardView_Column--rows" : " p-p25 px-p5 pt-p5")
       }
       style={{
@@ -84,6 +86,6 @@ export const CardViewColumn = (_props: CardViewColumnProps) => {
           />
         );
       })}
-    </div>
+    </ScrollFade>
   );
 };

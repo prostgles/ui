@@ -1,12 +1,16 @@
 import type { AnyObject } from "prostgles-types";
-import React, { useState } from "react";
+import React, { useState, type HTMLProps } from "react";
 import type { Command } from "../Testing";
 import type { PopupProps } from "./Popup/Popup";
 import Popup, { POPUP_ZINDEX } from "./Popup/Popup";
 import { classOverride } from "./Flex";
 
 type P<State extends AnyObject> = {
-  button: React.ReactNode;
+  button:
+    | React.ReactNode
+    | ((
+        onClick: NonNullable<HTMLProps<HTMLElement>["onClick"]>,
+      ) => React.ReactNode);
   render?: (
     close: () => void,
     state: State,
@@ -38,6 +42,7 @@ export default function <S extends AnyObject>(
     footer,
     onClose,
     raiseButton,
+    button,
     ...otherProps
   } = props;
 
@@ -77,7 +82,9 @@ export default function <S extends AnyObject>(
           }
         }}
       >
-        {props.button}
+        {typeof button === "function" ?
+          button((e) => setRef(e.currentTarget))
+        : button}
       </div>
       {ref && (
         <Popup

@@ -11,6 +11,7 @@ type MVTFeatureProps = {
   rail?: boolean;
 
   name?: string;
+  name_en?: string;
   housenumber?: string;
   ref?: string;
   population?: number;
@@ -19,6 +20,7 @@ type MVTFeatureProps = {
 };
 
 export const MVT_BACKGROUND_COLOR: [number, number, number] = [227, 225, 210];
+export const MVT_BUILDING_OUTLINE: [number, number, number] = [161, 160, 150];
 export const MVT_LABEL_FONT = { family: "Arial, sans-serif", weight: 600 };
 
 export const MVT_COLORS = new Map<string, [number, number, number]>([
@@ -165,8 +167,6 @@ export const getLineColor: MVTLayerProps["getLineColor"] = (f) => {
   const { layerName, kind, bridge, tunnel, rail } =
     f.properties as MVTFeatureProps;
 
-  if (layerName === "buildings") return [161, 160, 150];
-
   if (layerName === "streets") {
     if (rail && (tunnel || kind === "subway")) return [0, 0, 0, 0];
     let color: [number, number, number] =
@@ -255,49 +255,48 @@ const getLabelText = (props: MVTFeatureProps) => {
   const {
     layerName,
     kind,
-    name,
-    housenumber,
     ref,
     population = 0,
     way_area = 0,
     admin_level,
   } = props;
+  const name = props.name_en?.trim() || props.name?.trim() || "";
 
   if (!layerName) return "";
 
   if (layerName === "addresses") return "";
   if (layerName === "public_transport") {
-    if (kind === "station") return name ?? "";
+    if (kind === "station") return name;
     return "";
   }
   if (layerName === "place_labels") {
-    if (kind === "capital" || kind === "state_capital") return name ?? "";
-    if (kind === "city" && population >= 100_000) return name ?? "";
-    if (kind === "town" && population >= 20_000) return name ?? "";
+    if (kind === "capital" || kind === "state_capital") return name;
+    if (kind === "city" && population >= 100_000) return name;
+    if (kind === "town" && population >= 20_000) return name;
     return "";
   }
 
   if (layerName === "water_polygons_labels") {
-    if (kind === "ocean") return name ?? "";
-    if (kind === "river" && way_area >= 8_000_000) return name ?? "";
-    if (kind === "water" && way_area >= 5_000_000) return name ?? "";
-    if (kind === "reservoir" && way_area >= 3_000_000) return name ?? "";
+    if (kind === "ocean") return name;
+    if (kind === "river" && way_area >= 8_000_000) return name;
+    if (kind === "water" && way_area >= 5_000_000) return name;
+    if (kind === "reservoir" && way_area >= 3_000_000) return name;
     return "";
   }
 
   if (layerName === "boundary_labels") {
-    if (admin_level === 2 && way_area >= 100_000) return name ?? "";
-    if (admin_level === 4 && way_area >= 700_000) return name ?? "";
+    if (admin_level === 2 && way_area >= 100_000) return name;
+    if (admin_level === 4 && way_area >= 700_000) return name;
     return "";
   }
 
   if (layerName === "street_labels_points") {
     return ref?.trim() ? ref : "";
   }
-  if (layerName === "street_labels") return name?.trim() ?? "";
+  if (layerName === "street_labels") return name;
 
   if (layerName === "streets_polygons_labels") {
-    if ((kind === "runway" || kind === "taxiway") && name) return name;
+    if (kind === "runway" || kind === "taxiway") return name;
     return "";
   }
 

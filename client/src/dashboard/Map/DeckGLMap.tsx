@@ -10,20 +10,6 @@ import { DeckWrapped, getDeckLibs, getViewState } from "./DeckGLWrapped";
 import { isVectorTileURL, makeImageLayer, makeTileLayer } from "./mapUtils";
 import { MVT_BACKGROUND_COLOR } from "./MVTRendering/MVTLayerProps";
 
-type OnClickEvent = {
-  coordinate?: [number, number];
-  devicePixel: any;
-  index: number;
-  layer: any;
-  picked: boolean;
-  pixel: [number, number];
-  pixelRatio: undefined;
-  viewport: any;
-  x: number;
-  y: number;
-  object?: Record<string, any>;
-};
-
 // import {_SunLight as SunLight, LightingEffect } from 'deck.gl';
 // const le = new LightingEffect({
 //   sunlight: new SunLight({
@@ -43,7 +29,7 @@ type OnClickEvent = {
 
 export type Point = [number, number];
 
-import type { GeoJsonLayer } from "deck.gl";
+import type { GeoJsonLayer, PickingInfo } from "deck.gl";
 import type { Feature } from "geojson";
 import type { MAP_SELECT_COLUMNS } from "../W_Map/fetchData/getMapData";
 import { InMapControls } from "./InMapControls";
@@ -155,7 +141,7 @@ export type DecKGLMapProps = {
    */
   onGetFullExtent: (fromUserClick?: boolean) => Promise<MapExtent | undefined>;
 
-  onClick?: (args: OnClickEvent) => any;
+  onClick?: (info: PickingInfo) => void;
   tileURLs?: string[];
   tileSize?: number;
   tileAttribution?: {
@@ -305,7 +291,7 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
 
             this.props.onMapStateChange?.(newMapState as any);
           },
-          onClickQuick: (e) => this.props.onClick?.(e as any),
+          onClick: (info) => this.props.onClick?.(info),
           onHoverItem: (obj, coords) => {
             this.props.onHover?.(obj, coords);
           },

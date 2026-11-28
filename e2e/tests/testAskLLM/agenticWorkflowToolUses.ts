@@ -1,13 +1,11 @@
 import type { DBSSchema } from "common/publishUtils";
 import { type ToolUse } from "./utils";
-import type { ExtractBy } from "common/utils";
 import { getProstglesMCPFullToolName } from "common/mcpUtils";
 import { stringify } from "./stringify";
-import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/refreshModels";
+import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 type UserInput = NonNullable<
   DBSSchema["agentic_workflows"]["definition_data"]["userInput"]
 >;
-type InputUnion = UserInput[keyof UserInput];
 
 const clashingTableDefinition = `
   CREATE TABLE users (
@@ -179,9 +177,7 @@ void defineAgenticWorkflow(
               values: ["value1", "value2", "value3"],
             },
             ...fileInputDefs,
-          } satisfies {
-            [K in InputUnion["type"]]: ExtractBy<InputUnion, "type", K>;
-          })
+          } satisfies UserInput)
         ),
     } satisfies Partial<DBSSchema["agentic_workflows"]["definition_data"]> & {
       name: string;

@@ -97,6 +97,7 @@ export const COMMANDS = {
   "dashboard.window.collapse": "collapse",
   "dashboard.window.viewEditRow": "",
   "dashboard.window.toggleFilterBar": "",
+  "dashboard.window.filterBar": "Table filter bar",
   "dashboard.window.menu": "",
 
   "dashboard.window.detachChart": "",
@@ -203,6 +204,7 @@ export const COMMANDS = {
   syncRuleAdvanced: "",
 
   SearchAll: "",
+  "SearchAll.OpenTable": "",
   SmartAddFilter: "",
   FilterWrapper: "",
   "FilterWrapper.typeSelect": "",

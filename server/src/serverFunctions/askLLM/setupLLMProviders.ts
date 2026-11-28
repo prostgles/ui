@@ -1,6 +1,7 @@
 import type { DBSSchemaForInsert } from "@common/publishUtils";
 import type { DBS } from "../..";
-import { DEFAULT_AGENT_MODEL } from "./refreshModels";
+import { prostglesSignupModel } from "./fetchModels";
+import { openAIEndpoints } from "./openAIResponses";
 
 export type LLMProviderName =
   | "OpenAI"
@@ -20,64 +21,16 @@ export type LLMProviderName =
 export const setupLLMProviders = async (dbs: DBS) => {
   /** In case of stale schema update */
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-  if (dbs.llm_providers && !(await dbs.llm_providers.findOne())) {
+  if (!dbs.llm_providers) return;
+  if (!(await dbs.llm_providers.findOne())) {
     await dbs.llm_providers.insertMany([
       {
         id: "OpenAI",
         api_pricing_url: "https://platform.openai.com/docs/pricing",
         api_docs_url: "https://platform.openai.com/docs/api-reference",
-        api_url: "https://api.openai.com/v1/chat/completions",
+        api_url: openAIEndpoints.responses,
         logo_url: "/logos/openai.svg",
-        llm_models: [
-          {
-            name: "o1",
-            pricing_info: {
-              input: 15,
-              cachedInput: 7.5,
-              output: 60,
-            },
-          },
-          {
-            name: "o1-mini-2024-09-12",
-            pricing_info: {
-              input: 1.1,
-              cachedInput: 0.55,
-              output: 4.4,
-            },
-          },
-          {
-            name: "o3-mini-2025-01-31",
-            pricing_info: {
-              input: 1.1,
-              cachedInput: 0.55,
-              output: 4.4,
-            },
-          },
-          {
-            name: "gpt-4.5-preview-2025-02-27",
-            pricing_info: {
-              input: 75,
-              cachedInput: 37.5,
-              output: 150,
-            },
-          },
-          {
-            name: "gpt-4o-2024-08-06",
-            pricing_info: {
-              input: 2.5,
-              cachedInput: 1.25,
-              output: 10,
-            },
-          },
-          {
-            name: "gpt-4o-mini-2024-07-18",
-            pricing_info: {
-              input: 0.15,
-              cachedInput: 0.075,
-              output: 0.6,
-            },
-          },
-        ],
+        llm_models: [],
       },
       {
         id: "Anthropic",
@@ -164,12 +117,7 @@ export const setupLLMProviders = async (dbs: DBS) => {
         id: "Prostgles",
         api_url: "https://cloud.prostgles.com/api/v1",
         logo_url: "/v2.svg",
-        llm_models: [
-          {
-            name: DEFAULT_AGENT_MODEL,
-            mcp_tool_support: true,
-          },
-        ],
+        llm_models: [prostglesSignupModel],
       },
       {
         id: "Custom",
@@ -183,5 +131,10 @@ export const setupLLMProviders = async (dbs: DBS) => {
       id: LLMProviderName;
       llm_models: Omit<DBSSchemaForInsert["llm_models"], "provider_id">[];
     })[]);
+  } else {
+    await dbs.llm_providers.update(
+      { id: "OpenAI", api_url: openAIEndpoints.chatCompletions },
+      { api_url: openAIEndpoints.responses },
+    );
   }
 };

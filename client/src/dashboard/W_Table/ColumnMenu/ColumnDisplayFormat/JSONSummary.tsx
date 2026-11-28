@@ -8,10 +8,12 @@ export const JSONSummary = ({
   value,
   path,
   title,
+  buttonStyle,
 }: {
   value: unknown;
   path: string[];
   title: string;
+  buttonStyle: React.CSSProperties;
 }) => {
   if (value == null) return null;
   const summary = path.reduce<unknown>(
@@ -32,6 +34,7 @@ export const JSONSummary = ({
 
   return (
     <PopupMenu
+      className="max-w-full"
       title={title}
       positioning="center"
       rootStyle={{ width: "min(800px, calc(100vw - 2em))" }}
@@ -43,7 +46,7 @@ export const JSONSummary = ({
           color="indigo"
           variant="faded"
           className="text-ellipsis max-w-full"
-          style={{ borderRadius: "12px" }}
+          style={{ borderRadius: "12px", minWidth: 0, ...buttonStyle }}
           title={`View ${title} JSON`}
         >
           {text}

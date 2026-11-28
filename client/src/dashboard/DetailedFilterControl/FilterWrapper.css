@@ -60,7 +60,7 @@
   .FilterWrapper__TypeLabelContainer
   > .FilterWrapper_Type,
 [data-filter-disabled="true"] .AgeFilter_Reference,
-[data-filter-disabled="true"] .FilterWrapper_Children,
+[data-filter-disabled="true"] .FilterWrapper_Children:not(:focus-within),
 [data-filter-disabled="true"] .FilterWrapper_Error,
 [data-filter-disabled="true"] [data-command="FilterWrapper.deleteFilter"],
 [data-filter-disabled="true"] .FilterWrapper_MinimisedContent,

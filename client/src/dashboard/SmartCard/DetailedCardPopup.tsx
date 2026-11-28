@@ -5,7 +5,10 @@ import {
 import Popup from "@components/Popup/Popup";
 import Btn from "@components/Btn";
 import React, { useMemo, useState } from "react";
-import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
+import {
+  MAX_NESTED_JOIN_DEPTH,
+  type ColumnConfig,
+} from "@common/ColumnConfig/ColumnConfig";
 import type { Prgl } from "../../App";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
 import type { SmartCardListProps } from "../SmartCardList/SmartCardList";
@@ -27,11 +30,11 @@ export const DetailedCardPopup = ({
   onClose,
   renderDetails,
 }: {
-  anchorEl: HTMLButtonElement;
+  anchorEl: HTMLElement;
   prgl: Pick<Prgl, "db" | "tables" | "methods" | "sql">;
   table: DBSchemaTableWJoins;
   rowFilter: DetailedFilterBase[];
-  fieldConfigs: FieldConfig[];
+  fieldConfigs: FieldConfig[] | undefined;
   columnConfig: ColumnConfig[] | undefined;
   showEdit: boolean | undefined;
   onClose: VoidFunction;
@@ -42,6 +45,7 @@ export const DetailedCardPopup = ({
     useState<FieldConfig[]>();
   const hasAdditionalFields = useMemo(() => {
     const columns = getColumnsWithInfo(table.name, prgl.tables, columnConfig, {
+      maxReferenceDepth: MAX_NESTED_JOIN_DEPTH,
       showAllColumns: true,
     });
     return getTableCardColumns(table, columns, "expanded").hasAdditionalFields;

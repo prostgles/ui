@@ -104,12 +104,14 @@ export const getDockerRunArgs = ({
   });
 
   if (volumes) {
-    volumes.forEach((volume) => {
-      const volumeStr =
-        volume.readOnly ?
-          `${volume.host}:${volume.container}:ro`
-        : `${volume.host}:${volume.container}`;
-      runArgs.push("-v", volumeStr);
+    volumes.forEach(({ host, container, readOnly }) => {
+      const mount = [
+        "type=bind",
+        `"src=${host.replaceAll('"', '""')}"`,
+        `"dst=${container.replaceAll('"', '""')}"`,
+        ...(readOnly ? ["readonly"] : []),
+      ];
+      runArgs.push("--mount", mount.join(","));
     });
   }
 

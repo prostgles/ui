@@ -1,10 +1,15 @@
+import {
+  canManageBusinessAccess,
+  USER_TYPES,
+} from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import { getBestLLMChatModel } from "@src/serverFunctions/askLLM/askLLM";
 import { getAgenticWorkflowAccessFilter } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
 import type { Filter } from "prostgles-server/dist/DboBuilder/DboBuilder";
 import type { Publish } from "prostgles-server/dist/PublishParser/publishTypesAndUtils";
 
-export const getPublishLlmChats = (user_id: string, isAdmin: boolean) => {
+export const getPublishLlmChats = (user_id: string, userType: string) => {
+  const isAdmin = userType === USER_TYPES.ADMIN;
   const forcedData = { user_id };
   const forcedFilter = { user_id };
 
@@ -43,7 +48,7 @@ export const getPublishLlmChats = (user_id: string, isAdmin: boolean) => {
         fields: "*",
         forcedFilter: getAgenticWorkflowAccessFilter(user_id, isAdmin),
       },
-      insert: {
+      insert: canManageBusinessAccess(userType) && {
         fields: { source_key: 0 },
         forcedData,
       },

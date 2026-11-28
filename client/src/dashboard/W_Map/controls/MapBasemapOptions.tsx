@@ -1,7 +1,7 @@
 import Btn from "@components/Btn";
 import ButtonGroup from "@components/ButtonGroup";
 import Chip from "@components/Chip";
-import { FlexCol } from "@components/Flex";
+import { FlexCol, FlexRow } from "@components/Flex";
 import FormField from "@components/FormField/FormField";
 import { InfoRow } from "@components/InfoRow";
 import { Label } from "@components/Label";
@@ -9,12 +9,16 @@ import PopupMenu from "@components/PopupMenu";
 import { mdiDelete, mdiMap, mdiPlus, mdiSearchWeb } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { SyncDataItem } from "prostgles-client/dist/SyncedTable/SyncedTable";
-import { isDefined, isEqual } from "prostgles-types";
+import { isEqual } from "prostgles-types";
 import React, { useCallback, useState } from "react";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
-import { DEFAULT_TILE_URLS } from "../../Map/mapUtils";
+import {
+  DEFAULT_PNG_TILE_URLS,
+  DEFAULT_VECTOR_TILE_URLS,
+} from "../../Map/mapUtils";
 import SmartTable from "../../SmartTable";
 import { MAP_PROJECTIONS } from "../W_MapMenu";
+import { SegmentedToggle } from "@components/SegmentedToggle";
 
 type P = {
   w: SyncDataItem<Required<WindowData<"map">>, { handlesOnData: true }>;
@@ -35,12 +39,13 @@ export const MapBasemapOptions = ({ w, className, asPopup }: P) => {
     tileSize,
     basemapZoomOffset,
   } = asPopup ? localOptions : w.options;
-  const tileURLsOrDefaults = tileURLs?.length ? tileURLs : DEFAULT_TILE_URLS;
+  const tileURLsOrDefaults =
+    tileURLs?.length ? tileURLs : DEFAULT_PNG_TILE_URLS;
   const updateOptions = useCallback(
     (options: Partial<(typeof w)["options"]>) => {
       setLocalOptions({ ...localOptions, ...options });
       if (asPopup) return;
-      w.$update({ options }, { deepMerge: true });
+      void w.$update({ options }, { deepMerge: true });
     },
     [w, localOptions, asPopup],
   );
@@ -77,7 +82,7 @@ export const MapBasemapOptions = ({ w, className, asPopup }: P) => {
     >
       <ButtonGroup
         data-command="MapBasemapOptions.Projection"
-        label={{ label: "Projection", variant: "normal" }}
+        label={{ label: "Projection", variant: "header" }}
         options={MAP_PROJECTIONS}
         value={projection}
         onChange={(projection) => {
@@ -164,19 +169,44 @@ export const MapBasemapOptions = ({ w, className, asPopup }: P) => {
               });
             }}
           />
-          <Label label="Tile URLs" variant="normal" />
-          {tileURLsOrDefaults.map((turl, i) => (
+          <FlexRow>
+            <Label label="Tile URLs" variant="header" />
+            <SegmentedToggle
+              options={{
+                Raster: { iconPath: "Image", title: "Raster" },
+                Vector: { iconPath: "Svg", title: "Vector" },
+              }}
+              value={
+                (
+                  tileURLsOrDefaults.some((url) =>
+                    DEFAULT_VECTOR_TILE_URLS.includes(url),
+                  )
+                ) ?
+                  "Vector"
+                : "Raster"
+              }
+              onChange={(tileType) => {
+                updateOptions({
+                  tileURLs:
+                    tileType === "Raster" ?
+                      DEFAULT_PNG_TILE_URLS
+                    : DEFAULT_VECTOR_TILE_URLS,
+                });
+              }}
+            />
+          </FlexRow>
+          {tileURLsOrDefaults.map((tileUrl, i) => (
             <div key={i} className="flex-row ai-center py-p5 o-auto">
               <Btn
                 iconPath={mdiDelete}
                 color="danger"
                 onClick={() => {
                   updateOptions({
-                    tileURLs: tileURLsOrDefaults.filter((t) => t !== turl),
+                    tileURLs: tileURLsOrDefaults.filter((t) => t !== tileUrl),
                   });
                 }}
               />
-              <Chip variant="naked" value={turl} />
+              <Chip variant="naked" value={tileUrl} />
             </div>
           ))}
           <InfoRow color="info">Delete all tiles to restore default</InfoRow>
@@ -194,8 +224,12 @@ export const MapBasemapOptions = ({ w, className, asPopup }: P) => {
                 iconPath={mdiPlus}
                 onClick={() => {
                   const urls = Array.from(
-                    new Set([...tileURLsOrDefaults, newTileUrl]),
-                  ).filter(isDefined);
+                    new Set(
+                      [...tileURLsOrDefaults, newTileUrl]
+                        .map((url) => url.trim())
+                        .filter(Boolean),
+                    ),
+                  );
                   updateOptions({ tileURLs: urls });
                 }}
               />

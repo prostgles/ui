@@ -17,26 +17,6 @@
   padding: 0 var(--card-item-padding) var(--card-item-padding);
 }
 
-.CardBody > .CardActions {
-  flex: 1 1 auto;
-  justify-content: flex-end;
-  min-width: 0;
-}
-
-.CardActionValue,
-.CardActionValue [role="group"][aria-label="Actions"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5em;
-  min-width: 0;
-}
-
-.CardActionValue .btn {
-  justify-content: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
 @container (min-width: 30em) {
   .CardView_content:has(> .CardBody--actions-only) {
     flex-direction: row;
@@ -53,9 +33,5 @@
     flex: 0 1 auto;
     max-width: 70%;
     padding-top: var(--card-item-padding);
-  }
-
-  .CardBody--actions-only .CardActions {
-    justify-content: flex-end;
   }
 }

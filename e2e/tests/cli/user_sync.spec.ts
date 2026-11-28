@@ -14,6 +14,7 @@ test("CLI user sync reconciles profiles and access without copying credentials",
   const config = {
     id: "user-sync-e2e",
     databaseConfig: { sync_users: true },
+    jobs: { tableName: "sync_jobs", definitions: {} },
     tableConfig: {
       users: {
         columns: {
@@ -330,6 +331,19 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       await reloadConfig(false);
       const unsyncedAdmin = await deployment.connectProjectAs("admin");
       expect(unsyncedAdmin.methods?.inviteUser).toBeUndefined();
+      const jobUserColumn = (client: typeof unsyncedAdmin) =>
+        client.tableSchema
+          ?.find((table) => table.name === config.jobs.tableName)
+          ?.columns.find((column) => column.name === "user_id");
+      expect(jobUserColumn(unsyncedAdmin)?.udt_name).toBe("text");
+      expect(jobUserColumn(unsyncedAdmin)?.references ?? []).toHaveLength(0);
+      const memberId = (await findProjectUser("member")).id;
+      const job = await projectDatabase.one<{ id: string }>(
+        `INSERT INTO sync_jobs (id, job_name, target_row_pkey, params, max_attempts, delay_ms, backoff, user_id)
+         VALUES (gen_random_uuid(), 'historical', '{}', '{}', 1, 0, 'fixed', $1)
+         RETURNING id`,
+        [memberId],
+      );
       unsyncedAdmin.disconnect();
       await stateDatabase.none(
         "UPDATE users SET name = 'While disabled' WHERE username = 'member'",
@@ -338,9 +352,39 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       expect((await findProjectUser("member")).name).toBe(
         "Updated outside the old cursor",
       );
+      const missingUserId = "00000000-0000-0000-0000-000000000000";
+      const setJobUser = (userId: string) =>
+        projectDatabase.none(
+          "UPDATE sync_jobs SET user_id = $1 WHERE id = $2",
+          [userId, job.id],
+        );
+      await setJobUser(missingUserId);
+      await expect(reloadConfig(true)).rejects.toMatchObject({
+        error: expect.stringContaining(missingUserId),
+      });
+      expect(
+        await projectDatabase.one(
+          "SELECT user_id, pg_typeof(user_id)::text AS type FROM sync_jobs WHERE id = $1",
+          [job.id],
+        ),
+      ).toEqual({ user_id: missingUserId, type: "text" });
+      await setJobUser(memberId);
       await reloadConfig(true);
       const syncedAdmin = await deployment.connectProjectAs("admin");
       expect(syncedAdmin.methods?.inviteUser).toBeDefined();
+      expect(jobUserColumn(syncedAdmin)).toMatchObject({
+        udt_name: "uuid",
+        is_nullable: true,
+        references: [
+          expect.objectContaining({ ftable: "users", fcols: ["id"] }),
+        ],
+      });
+      expect(
+        await syncedAdmin.db.sync_jobs!.findOne!({ id: job.id }),
+      ).toMatchObject({ user_id: memberId });
+      await expect(setJobUser(missingUserId)).rejects.toMatchObject({
+        code: "23503",
+      });
       syncedAdmin.disconnect();
       await expect
         .poll(() => findProjectUser("member"))

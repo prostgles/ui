@@ -8,65 +8,33 @@ import { type DBSSchemaForInsert } from "@common/publishUtils";
 import { MINI_BARCHART_COLOR } from "@common/ColumnConfig/COLOR_PALETTE";
 import { isDefined, pickKeys } from "prostgles-types";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
-import type {
-  ColumnConfig,
-  NestedColumn,
+import {
+  MAX_NESTED_JOIN_DEPTH,
+  type ColumnConfig,
 } from "@common/ColumnConfig/ColumnConfig";
 
 export const loadGeneratedTable = (
   generatedWindow: Omit<TableWindowInsertModel, "id">,
   tables: WorkspaceTable[],
 ) => {
-  const columns = generatedWindow.columns?.map((c) => {
-    const { computedConfig, nested } = c;
-    return {
-      ...c,
-      nested:
-        nested &&
-        ({
-          path: nested.path,
-          joinType: nested.joinType,
-          fallbackColumn: nested.fallbackColumn,
-          ...("limit" in nested && { limit: nested.limit }),
-
-          display:
-            "chart" in nested ?
-              {
-                dateCol: nested.chart.dateCol,
-                type: "timechart",
-                yAxis: nested.chart.yAxis,
-                renderStyle: "smooth-line",
-              }
-            : nested.display,
-          columns:
-            "columns" in nested ?
-              nested.columns.map((nc) => {
-                return {
-                  ...nc,
-                  show: nc.show ?? true,
-                  style: parseColumnStyle(nc.styling),
-                  computedConfig:
-                    nc.computedConfig &&
-                    parseComputedConfig(
-                      nc.computedConfig,
-                      tables,
-                      nested.path.at(-1)!.table,
-                    ),
-                } as NestedColumn<ColumnConfig>;
-              })
-            : [],
-        } satisfies ColumnConfig["nested"]),
-      computedConfig:
-        computedConfig &&
-        parseComputedConfig(computedConfig, tables, generatedWindow.table_name),
-      show: c.show ?? true,
-      style: parseColumnStyle(c.styling),
-    };
-  });
-  const { sort, filter, filterOperand, quickFilterGroups, table_name, title } =
-    generatedWindow;
+  const columns = generatedWindow.columns?.map((column) =>
+    parseColumn(column, tables, generatedWindow.table_name),
+  );
+  const {
+    sort,
+    filter,
+    filterOperand,
+    quickFilterGroups,
+    table_name,
+    title,
+    viewAs,
+    showFilters,
+  } = generatedWindow;
   const hasOptions =
-    filterOperand !== undefined || quickFilterGroups !== undefined;
+    viewAs ||
+    filterOperand !== undefined ||
+    quickFilterGroups !== undefined ||
+    showFilters !== undefined;
   return {
     type: "table",
     title,
@@ -74,6 +42,8 @@ export const loadGeneratedTable = (
     filter,
     ...(hasOptions && {
       options: {
+        ...(viewAs && { viewAs }),
+        showFilters,
         filterOperand,
         quickFilterGroups,
       } satisfies WindowData<"table">["options"],
@@ -92,6 +62,57 @@ export const loadGeneratedTable = (
       .filter(isDefined),
     table_name,
   } satisfies Omit<DBSSchemaForInsert["windows"], "last_updated" | "user_id">;
+};
+
+const parseColumn = (
+  column: TableColumn,
+  tables: WorkspaceTable[],
+  tableName: string,
+  remainingJoinDepth = MAX_NESTED_JOIN_DEPTH,
+): ColumnConfig => {
+  const { computedConfig, nested } = column;
+  if (nested && !remainingJoinDepth)
+    throw new Error(
+      `Nested column "${column.name}" exceeds the maximum join depth of ${MAX_NESTED_JOIN_DEPTH}`,
+    );
+  return {
+    ...column,
+    format:
+      column.format?.type === "Media" ?
+        { params: {}, ...column.format }
+      : column.format,
+    nested: nested && {
+      path: nested.path,
+      joinType: nested.joinType,
+      fallbackColumn: nested.fallbackColumn,
+      ...("limit" in nested && { limit: nested.limit }),
+
+      display:
+        "chart" in nested ?
+          {
+            dateCol: nested.chart.dateCol,
+            type: "timechart",
+            yAxis: nested.chart.yAxis,
+            renderStyle: "smooth-line",
+          }
+        : nested.display,
+      columns:
+        "columns" in nested ?
+          nested.columns.map((child) =>
+            parseColumn(
+              child,
+              tables,
+              nested.path.at(-1)!.table,
+              remainingJoinDepth - 1,
+            ),
+          )
+        : [],
+    },
+    computedConfig:
+      computedConfig && parseComputedConfig(computedConfig, tables, tableName),
+    show: column.show ?? true,
+    style: parseColumnStyle(column.styling),
+  };
 };
 
 const parseComputedConfig = (

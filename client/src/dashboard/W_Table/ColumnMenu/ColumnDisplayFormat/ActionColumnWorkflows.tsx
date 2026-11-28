@@ -20,18 +20,18 @@ export const ActionColumnWorkflows = ({
   onOpen,
   invocationId,
 }: {
-  row: AnyObject;
-  table: DBSchemaTable;
   onOpen: VoidFunction;
-  invocationId?: string;
-}) => {
+} & (
+  | { invocationId: string; row?: never; table?: never }
+  | { invocationId?: never; row: AnyObject; table: DBSchemaTable }
+)) => {
   const { dbs, connectionId } = usePrgl();
   const [selectedRun, setSelectedRun] = useState<{
     id: number;
     workflow_id: number;
   }>();
   const identityColumnGroups =
-    table.uniqueColumnGroups?.filter(
+    table?.uniqueColumnGroups?.filter(
       (columns) =>
         columns.length && columns.every((column) => row[column] != null),
     ) ?? [];
@@ -41,15 +41,15 @@ export const ActionColumnWorkflows = ({
         {
           $existsJoined: { agentic_workflows: { connection_id: connectionId } },
         },
-        invocationId ?
-          { invocation_id: invocationId }
-        : {
+        table ?
+          {
             $or: identityColumnGroups.map((columns) => ({
               related_records: {
                 "@>": [{ tableName: table.name, row: pickKeys(row, columns) }],
               },
             })),
-          },
+          }
+        : { invocation_id: invocationId },
       ],
     },
     {
@@ -115,7 +115,7 @@ export const ActionColumnWorkflows = ({
           })}
         </section>
       )}
-      {!runs?.length && (
+      {table && !runs?.length && (
         <ActionColumnChats row={row} table={table} onOpen={onOpen} />
       )}
       {selectedRun && (

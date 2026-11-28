@@ -4,13 +4,15 @@ import type {
 } from "@common/ColumnConfig/ColumnConfig";
 import type { DBSchemaTableWithRenderInfo } from "../../Dashboard/getTables";
 import { getReferenceColumn } from "./getReferenceColumn";
+import { getMappedColumnAlias } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 /** Expand table defaults before columns are enriched, queried or rendered. */
 export const resolveTableColumns = (
   table: DBSchemaTableWithRenderInfo,
   tables: DBSchemaTableWithRenderInfo[],
   configuredColumns: ColumnConfig[] | null | undefined,
-  allowNestedColumns = true,
+  allowReferenceJoins: boolean,
+  remainingJoinDepth: number,
   showAllColumns = false,
 ): (ColumnConfig & Pick<ColumnConfigWithInfo, "defaultConfig">)[] => {
   const defaults = new Map<string, ColumnConfig>();
@@ -22,8 +24,10 @@ export const resolveTableColumns = (
       (column) => column.name === name,
     );
     const { nested, ...config } = options;
-    if (!isPhysicalColumn && nested && !allowNestedColumns) return;
-    const availableNested = nested && getAvailableNested(nested, table, tables);
+    const availableNested =
+      !isPhysicalColumn && nested ?
+        getAvailableNested(nested, table, tables, remainingJoinDepth)
+      : undefined;
     if (!isPhysicalColumn && nested && !availableNested) return;
     defaults.set(name, {
       ...config,
@@ -35,6 +39,7 @@ export const resolveTableColumns = (
     ...selectedColumns,
     ...Array.from(
       new Set([
+        ...(!hasSelection ? (table.defaultColumns ?? []) : []),
         ...table.columns.map(({ name }) => name),
         ...(!hasSelection || showAllColumns ? defaults.keys() : []),
       ]),
@@ -65,6 +70,7 @@ export const resolveTableColumns = (
     (column) => column.show && column.computedConfig?.funcDef.isAggregate,
   );
   const expandedColumns = columns.flatMap((column) => {
+    if (column.nested && !remainingJoinDepth) return [];
     const info = table.columns.find(({ name }) => name === column.name);
     if (!info?.select) return [column];
     const baseName = `__managed_${column.name}`;
@@ -73,13 +79,24 @@ export const resolveTableColumns = (
     while (reservedNames.has(name)) name = `${baseName}_${suffix++}`;
     const configuredReference = columns.find((column) => column.name === name);
     if (!column.show && !configuredReference) return [column];
+    if (!allowReferenceJoins) {
+      const format = column.format ?? info.renderAs ?? info.defaultRenderAs;
+      /* File previews add a join of their own. At the limit show the raw key. */
+      if (
+        format?.type === "Internal" &&
+        (format.params.component === "File" ||
+          format.params.component === "FileAnnotation")
+      )
+        return [{ ...column, format: { type: "NONE" as const } }];
+      return [column];
+    }
     const defaultNested = columnOptions?.[column.name]?.nested;
     const nested =
       defaultNested &&
       !column.nested &&
       !column.computedConfig &&
       !column.format &&
-      getAvailableNested(defaultNested, table, tables);
+      getAvailableNested(defaultNested, table, tables, remainingJoinDepth);
     const referenceColumn =
       hasAggregates ? undefined
       : nested ?
@@ -94,23 +111,6 @@ export const resolveTableColumns = (
           tables,
           name,
         );
-    const format = column.format ?? info.renderAs ?? info.defaultRenderAs;
-    const requiresPreviewJoin =
-      format?.type === "Internal" &&
-      (format.params.component === "File" ||
-        format.params.component === "FileAnnotation");
-    /* Joined children cannot contain joins. Preserve raw values when resolved again. */
-    if (!allowNestedColumns && (referenceColumn || requiresPreviewJoin)) {
-      return [
-        {
-          ...column,
-          format:
-            requiresPreviewJoin ?
-              { type: "NONE" as const }
-            : (column.format ?? info.renderAs ?? { type: "NONE" as const }),
-        },
-      ];
-    }
     if (!referenceColumn) {
       /* Restore the source when its inherited display is no longer available. */
       return configuredReference?.show && !configuredReference.nested ?
@@ -124,6 +124,19 @@ export const resolveTableColumns = (
   });
   return expandedColumns.map((column) => {
     const defaultConfig = defaults.get(column.name);
+    const alias = !column.nested && getMappedColumnAlias(column, table);
+    if (alias) {
+      /* Keep the derived alias out of saved window overrides. */
+      return {
+        ...column,
+        computedConfig: alias,
+        defaultConfig: {
+          ...defaultConfig,
+          name: column.name,
+          computedConfig: alias,
+        },
+      };
+    }
     return defaultConfig ?
         { ...defaultConfig, ...column, defaultConfig }
       : column;
@@ -134,7 +147,9 @@ const getAvailableNested = (
   nested: NonNullable<ColumnConfig["nested"]>,
   sourceTable: DBSchemaTableWithRenderInfo,
   tables: DBSchemaTableWithRenderInfo[],
-) => {
+  remainingJoinDepth: number,
+): ColumnConfig["nested"] => {
+  if (remainingJoinDepth <= 0) return;
   let source = sourceTable;
   for (const path of nested.path) {
     const target = tables.find((table) => table.name === path.table);
@@ -149,13 +164,29 @@ const getAvailableNested = (
       return;
     source = target;
   }
-  const columns = nested.columns.filter(
-    (column) =>
-      column.computedConfig ||
-      column.format?.type === "Action" ||
-      column.format?.type === "ActionColumns" ||
-      source.columns.some(({ name, select }) => name === column.name && select),
-  );
+  const columns = nested.columns.flatMap((column): ColumnConfig[] => {
+    if (
+      !column.nested &&
+      (column.computedConfig ||
+        column.format?.type === "Action" ||
+        column.format?.type === "ActionColumns" ||
+        getMappedColumnAlias(column, source) ||
+        source.columns.some(
+          ({ name, select }) => name === column.name && select,
+        ))
+    )
+      return [column];
+    const childJoin =
+      column.nested ?? source.columnConfigs?.[column.name]?.nested;
+    if (!childJoin) return [];
+    const nested = getAvailableNested(
+      childJoin,
+      source,
+      tables,
+      remainingJoinDepth - 1,
+    );
+    return nested ? [{ ...column, nested }] : [];
+  });
   if (!columns.some((column) => column.show !== false)) return;
   return { ...nested, columns };
 };

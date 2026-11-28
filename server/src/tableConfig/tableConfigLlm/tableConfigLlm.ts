@@ -117,6 +117,7 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
       id: `INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY`,
       name: `TEXT NOT NULL`,
       provider_id: `TEXT NOT NULL REFERENCES llm_providers(id) ON DELETE CASCADE`,
+      catalog_metadata: "JSONB",
       pricing_info: {
         info: {
           hint: "Prices are per 1M tokens",
@@ -127,19 +128,25 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
           output: "number",
           cachedInput: {
             type: "number",
-            description: "Prompt caching write",
+            description: "Cached input read",
             optional: true,
           },
           cachedOutput: {
             type: "number",
-            description: "Prompt caching read",
+            description: "Prompt cache write",
             optional: true,
           },
           threshold: {
             description:
               "Some providers charge more for tokens above a certain limit",
             optional: true,
-            type: { tokenLimit: "number", input: "number", output: "number" },
+            type: {
+              tokenLimit: "number",
+              input: "number",
+              output: "number",
+              cachedInput: { type: "number", optional: true },
+              cachedOutput: { type: "number", optional: true },
+            },
           },
         },
       },

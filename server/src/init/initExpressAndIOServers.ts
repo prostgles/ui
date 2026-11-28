@@ -7,9 +7,8 @@ import { getAuthSetupData } from "@src/authConfig/subscribeToAuthSetupChanges";
 import cookieParser from "cookie-parser";
 import express, { json, urlencoded } from "express";
 import _http from "http";
-import path from "path";
 import { Server } from "socket.io";
-import { actualRootDir, DIRECTORIES } from "../electronConfig";
+import { DIRECTORIES } from "../electronConfig";
 import { includes } from "prostgles-types";
 import { isTesting } from "./utils";
 import { addDevImageProxyRoute } from "./addDevImageProxyRoute";
@@ -43,10 +42,6 @@ export const initExpressAndIOServers = () => {
   app.use(json({ limit: "100mb" }));
   app.use(urlencoded({ extended: true, limit: "100mb" }));
 
-  process.on("unhandledRejection", (reason, p) => {
-    console.trace("Unhandled Rejection at: Promise", p, "reason:", reason);
-  });
-
   const http = _http.createServer(app);
 
   app.use(
@@ -78,16 +73,6 @@ export const initExpressAndIOServers = () => {
       cacheControl: false,
       fallthrough: false,
     }),
-  );
-
-  /** Needed to load MVT tiles worker */
-  app.use(
-    express.static(
-      path.resolve(
-        actualRootDir + "/../client/node_modules/@loaders.gl/mvt/dist/",
-      ),
-      { index: false, extensions: ["js"] },
-    ),
   );
 
   app.use(cookieParser());

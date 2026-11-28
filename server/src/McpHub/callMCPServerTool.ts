@@ -11,6 +11,7 @@ import { getProstglesMcpHub } from "./ProstglesMcpHub/ProstglesMcpHub";
 import type { AuthClientRequest } from "prostgles-server/dist/Auth/AuthTypes";
 import type { McpToolCallResponse } from "./AnthropicMcpHub/McpHub";
 import { getMCPFullToolName } from "@common/mcpUtils";
+import { getWorkflowJobRunId } from "./ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/startAgenticWorkflow";
 
 export const callMCPServerTool = async ({
   dbs,
@@ -25,6 +26,7 @@ export const callMCPServerTool = async ({
   mcp_tool_approval_requests_id,
   messageId,
   called_at = new Date(),
+  jobRunId,
 }: {
   user: Pick<DBSSchema["users"], "id">;
   chat_id: number;
@@ -38,6 +40,7 @@ export const callMCPServerTool = async ({
   mcp_tool_approval_requests_id: number | undefined;
   messageId: DBSSchema["llm_messages"]["id"] | undefined;
   called_at?: Date;
+  jobRunId: string | undefined;
 }): Promise<McpToolCallResponse> => {
   const argErrors = getJSONBObjectSchemaValidationError(
     {
@@ -77,6 +80,8 @@ export const callMCPServerTool = async ({
     if (!chat) {
       throw new Error("Chat not found");
     }
+    /* Approval requests resume outside the original workflow's async context. */
+    const workflowJobRunId = getWorkflowJobRunId(chat);
     const { connection_id } = chat;
     if (!connection_id) {
       throw new Error(`Chat with id ${chat_id} does not have a connection_id`);
@@ -107,6 +112,7 @@ export const callMCPServerTool = async ({
         messageId,
         tool_id: toolsAllowed.tool_id,
         server_config_id: toolsAllowed.server_config_id,
+        jobRunId: workflowJobRunId ?? jobRunId,
       });
     }
 

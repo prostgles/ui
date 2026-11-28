@@ -1,11 +1,13 @@
-import { parsedJoinPathSchema } from "prostgles-types";
+import { MAX_NESTED_JOIN_DEPTH } from "./ColumnConfig";
+import { type JSONB, parsedJoinPathSchema } from "prostgles-types";
 import { columnDisplayFormatSchema } from "../columnDisplayFormat.schema";
+import { COLUMN_BUTTON_VARIANTS } from "../DashboardTypes";
 import { COLUMN_COLOR_DESCRIPTION } from "./chipColors";
 
 const FontStyle = {
   fontWeight: { enum: ["normal", "bold"], optional: true },
   buttonVariant: {
-    enum: ["text", "faded", "filled", "outline"],
+    enum: COLUMN_BUTTON_VARIANTS,
     optional: true,
   },
 } as const;
@@ -169,14 +171,22 @@ const columnFields = {
   },
 } as const;
 
-/** The same configs used by table windows, keyed by column name in table options. */
-export const tableColumnConfigFields = {
+const getColumnConfigFields = (
+  remainingJoinDepth: number,
+): JSONB.ObjectType["type"] => ({
   ...columnFields,
   nested: {
     optional: true,
     type: {
       path: { arrayOf: parsedJoinPathSchema },
-      columns: { arrayOfType: { name: "string", ...columnFields } },
+      columns: {
+        arrayOfType: {
+          name: "string",
+          ...(remainingJoinDepth > 1 ?
+            getColumnConfigFields(remainingJoinDepth - 1)
+          : columnFields),
+        },
+      },
       fallbackColumn: { type: "string", optional: true },
       fallbackOnEmpty: { type: "boolean", optional: true },
       joinType: { enum: ["inner", "left"], optional: true },
@@ -194,7 +204,15 @@ export const tableColumnConfigFields = {
               optional: true,
             },
           },
-          { type: { enum: ["drillable-records"] } },
+          {
+            type: { enum: ["drillable-records"] },
+            useFallbackAsLabel: {
+              type: "boolean",
+              optional: true,
+              description:
+                "Use the parent fallback column to label each linked record.",
+            },
+          },
           {
             type: { enum: ["timechart"] },
             dateCol: "string",
@@ -225,4 +243,8 @@ export const tableColumnConfigFields = {
       },
     },
   },
-} as const;
+});
+
+export const tableColumnConfigFields = getColumnConfigFields(
+  MAX_NESTED_JOIN_DEPTH,
+);

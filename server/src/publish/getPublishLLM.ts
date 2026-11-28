@@ -6,9 +6,10 @@ import { getPublishLlmChats } from "./getPublishLlmChats";
 
 export const getPublishLLM = (
   user_id: string,
-  isAdmin: boolean,
+  userType: string,
   accessRules: undefined | DBSSchema["access_control"][],
 ) => {
+  const isAdmin = userType === USER_TYPES.ADMIN;
   const forcedData = { user_id };
   const forcedFilter = { user_id };
 
@@ -90,7 +91,7 @@ export const getPublishLLM = (
         forcedData,
       },
     },
-    ...getPublishLlmChats(user_id, isAdmin),
+    ...getPublishLlmChats(user_id, userType),
     llm_messages: {
       select: {
         fields: "*",

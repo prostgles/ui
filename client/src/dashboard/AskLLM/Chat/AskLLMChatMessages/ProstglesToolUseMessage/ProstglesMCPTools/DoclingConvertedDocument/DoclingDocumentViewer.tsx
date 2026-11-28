@@ -1,7 +1,6 @@
 import Btn from "@components/Btn";
 import { FlexCol } from "@components/Flex";
 import { MarkdownWithPlugins } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
-import PopupMenu from "@components/PopupMenu";
 import { mdiEye } from "@mdi/js";
 import React, { useState } from "react";
 import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
@@ -75,28 +74,5 @@ export const DoclingDocumentViewer = ({
         </Btn>
       )}
     </FlexCol>
-  );
-};
-
-export const DoclingDocumentViewerPopupBtn = (props: P) => {
-  return (
-    <PopupMenu
-      title="Parsed document"
-      positioning="fullscreen"
-      onClickClose={false}
-      className="max-w-full"
-      button={
-        <Btn
-          className="max-w-full"
-          iconPath={mdiEye}
-          color="action"
-          variant="faded"
-        >
-          Show parsed document
-        </Btn>
-      }
-    >
-      <DoclingDocumentViewer {...props} />
-    </PopupMenu>
   );
 };

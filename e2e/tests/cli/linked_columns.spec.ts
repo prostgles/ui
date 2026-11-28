@@ -34,6 +34,7 @@ const config = {
       },
       ambiguousUser: { action: { runImmediately: true } },
       styledUser: {
+        title: "Styled user",
         action: {
           defaultValue: {
             text: "Shared action",
@@ -48,7 +49,11 @@ const config = {
               filter: {
                 $and: [{ fieldName: "name", type: "=", value: "Alice" }],
               },
-              value: { text: "Shared Alice", color: "green" },
+              value: {
+                text: "Shared Alice",
+                color: "green",
+                cardHeaderIcon: "AccountCheck",
+              },
             },
           ],
         },
@@ -59,6 +64,7 @@ const config = {
         action: {
           defaultValue: {
             text: "Shared email",
+            cardHeaderIcon: "Email",
             color: "indigo",
             variant: "outline",
           },
@@ -366,6 +372,7 @@ test.beforeAll(async () => {
         ],
       }],
     };
+    const { defineFunction, createJobControlFunctionDefiner } = require(${JSON.stringify(require.resolve("../../../server/dist/server/src/schemaConfig"))});
     module.exports.functions = {
       admins: { userFilter: { type: "admin" }, functions: {
         inspectUser: {
@@ -376,13 +383,14 @@ test.beforeAll(async () => {
           input: { email: { type: "ValueLookup", table: "users", column: "email" } },
           run: async ({ email }) => ({ received: email }),
         },
-        styledUser: {
+        styledUser: defineFunction({
+          display: { title: "Function title", renderOutputAsMarkdown: true },
           input: { user: { type: "RowLookup", table: "users" }, note: "string", amount: "number", enabled: "boolean" },
           run: async ({ user, note, amount, enabled }) => {
             if (note !== "Shared note" || amount !== 0 || enabled !== false) throw new Error("Function defaults missing");
             return { received: user };
           },
-        },
+        }),
         styledEmail: {
           input: { email: { type: "ValueLookup", table: "users", column: "email" } },
           run: async ({ email }) => ({ received: email }),
@@ -447,11 +455,22 @@ test.beforeAll(async () => {
         },
       } },
     };
-    const { createJobControlFunctionDefiner } = require("prostgles-server");
     module.exports.jobs = {
       tableName: "action_jobs",
       definitions: {
+        refreshUsers: {
+          trigger: { type: "manual" },
+          retention: "forever",
+          run: async ({ dbo, progressMessage, signal }) => {
+            await progressMessage("Refreshing users");
+            while (await dbo.job_targets.count({ blocked: true })) {
+              signal.throwIfAborted();
+              await new Promise(resolve => setTimeout(resolve, 20));
+            }
+          },
+        },
         processTarget: {
+          display: { title: "Process target", icon: "Cog", color: "indigo" },
           trigger: { type: "row", table: "job_targets", on: ["update"], columns: ["job_id"], jobIdColumn: "job_id" },
           run: async ({ row, dbo, signal, progressMessage, fail }) => {
             await progressMessage("Working on target");
@@ -468,10 +487,16 @@ test.beforeAll(async () => {
       },
     };
     const defineJobControl = createJobControlFunctionDefiner()(module.exports.jobs.definitions);
+    module.exports.functions.admins.functions.refreshUsers = defineJobControl({
+      jobName: "refreshUsers",
+      operation: ["startOrRetry", "cancel", "rerun"],
+      display: { title: "Refresh users", showInTableHeader: ["users"] },
+    });
     for (const [name, operation] of [["startTargetJob", "startOrRetry"], ["rerunTargetJob", "rerun"], ["cancelTargetJob", "cancel"]]) {
       module.exports.functions.admins.functions[name] = defineJobControl({
         jobName: "processTarget",
         operation,
+        display: operation === "rerun" ? { title: "Rerun target" } : undefined,
       });
     }
   `,
@@ -743,6 +768,29 @@ test("linked column cells open filtered aggregates and linked records", async ({
   await expect(
     page.getByTestId("SmartForm").locator('[data-key="title"] input'),
   ).toHaveValue("Open one");
+  await test.step("foreign-key selects support arrow keys after clicking without a search input", async () => {
+    const assigneeSelect = page
+      .getByTestId("SmartForm")
+      .locator('[data-key="user_id"]')
+      .getByTestId("SmartFormFieldForeignKey");
+    await assigneeSelect.click();
+    const selectPopup = page.getByTestId("Popup.content").last();
+    const assigneeOptions = selectPopup.getByRole("option");
+    await expect(assigneeOptions).toHaveCount(2);
+    await expect(selectPopup.getByTestId("SearchList.Input")).toHaveCount(0);
+    await expect(assigneeOptions.first()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(assigneeOptions.last()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(assigneeOptions.first()).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(assigneeOptions.last()).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(assigneeOptions.first()).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(assigneeSelect).toContainText("Alice");
+    await expect(assigneeSelect).toHaveRole("button");
+  });
   await page.getByTestId("Popup.close").last().click();
 
   // A layout update must not remount the cells and discard the open popup.
@@ -1213,6 +1261,7 @@ test("cards align header controls and wrap content-sized actions only when space
     /* Card view keeps row insertion available when the filter bar is hidden. */
     const insertRowButton = page
       .locator('[data-table-name="users"]')
+      .getByTestId("Window.W_QuickMenu")
       .getByTestId("dashboard.window.rowInsert");
     await expect(insertRowButton).toBeVisible();
     await insertRowButton.click();
@@ -1384,7 +1433,13 @@ test("cards align header controls and wrap content-sized actions only when space
     writeFileSync(
       sourcePath,
       originalSource +
-        `\nmodule.exports.connection.table_options = ${JSON.stringify(updatedConnection!.table_options)};`,
+        `\nmodule.exports.connection.table_options = ${JSON.stringify(updatedConnection!.table_options)};
+        module.exports.connection.function_options.inspectEmail = {
+          action: { conditions: [{
+            filter: { $and: [{ fieldName: "email", type: "=", value: "alice@example.com" }] },
+            value: { text: "Inspect recipient", cardHeaderIcon: "Email" }
+          }] }
+        };`,
     );
     await sync();
     await state.db.windows!.update(usersWindowFilter, {
@@ -1403,12 +1458,15 @@ test("cards align header controls and wrap content-sized actions only when space
     await expect(body.locator(":scope > div > .o-auto")).toHaveText(["Bob"]);
     await expect(actions).toHaveCount(0);
     await expect(inspectUser).toHaveCount(0);
+    const recipientButton = { name: "Inspect recipient", exact: true };
+    await expect(header.getByRole("button", recipientButton)).toHaveText("");
 
     /* Detail sections include empty fields; unlisted fields need expansion. */
     await card.getByRole("button", { name: longName, exact: true }).click();
     const details = page.getByTestId("Popup.content").last();
     const detailFields = details.locator(".SmartCardCol");
     await expect(details.locator(".SmartCard")).toHaveCount(1);
+    await expect(details.getByRole("button", recipientButton)).toHaveText("");
     await expect(details.getByTestId("GroupedFilterControl")).toHaveCount(0);
     /* The card owns its title and keeps Close inside its top-right corner on narrow screens. */
     await expect(page.getByTestId("Popup.header")).toHaveCount(0);
@@ -1443,12 +1501,7 @@ test("cards align header controls and wrap content-sized actions only when space
       closeDetailsBox.x,
     );
     await expect(page.getByTestId("SmartForm")).toHaveCount(0);
-    await expect(detailFields).toHaveCount(5);
-    await expect(detailFields.locator("label")).toHaveText([
-      "Manager Id",
-      "Action",
-      "Review Action",
-    ]);
+    await expect(detailFields.locator("label")).toHaveText(["Manager Id"]);
     await expect(details.locator(".SmartCardHeader")).toContainText(longName);
     await expect(details.getByText(longName, { exact: true })).toHaveCSS(
       "white-space",
@@ -1458,14 +1511,13 @@ test("cards align header controls and wrap content-sized actions only when space
       "display",
       "flex",
     );
-    /* Detail titles and sublabels are centered within the header. */
     await expect(details.getByText(longName, { exact: true })).toHaveCSS(
       "text-align",
-      "center",
+      "left",
     );
     await expect(details.locator(".RecordSummary_subHeader")).toHaveCSS(
       "justify-content",
-      "center",
+      "flex-start",
     );
     await expect(details.getByText(longName, { exact: true })).toHaveCSS(
       "font-weight",
@@ -1475,8 +1527,14 @@ test("cards align header controls and wrap content-sized actions only when space
       details.getByText(originalAlice!.email, { exact: true }),
     ).toHaveCSS("color", "rgb(30, 64, 175)");
     await expect(detailFields.nth(0)).toContainText("Bob");
+    const detailActions = details.locator(
+      ".SmartCardSectionFields > .CardActions",
+    );
+    await expect(detailActions).toHaveCSS("justify-content", "flex-end");
+    await expect(detailActions.locator(".CardAction")).toHaveCount(3);
+    await expect(detailActions.locator("label")).toHaveCount(0);
     await expect(
-      details.getByRole("button", { name: "inspectUser", exact: true }),
+      detailActions.getByRole("button", { name: "inspectUser", exact: true }),
     ).toBeVisible();
     await closeDetails.click();
     await expect(detailCard).toHaveCount(0);
@@ -1488,7 +1546,7 @@ test("cards align header controls and wrap content-sized actions only when space
       .locator(".CardHeader")
       .getByRole("button", { name: "Bob", exact: true })
       .click();
-    await expect(detailFields).toHaveCount(5);
+    await expect(detailActions.locator(".CardAction")).toHaveCount(4);
     await expect(details).toContainText("bob@example.com");
     await expect(details).not.toContainText(originalAlice!.email);
     await page.getByTestId("Popup.close").last().click();
@@ -1542,16 +1600,102 @@ test("cards align header controls and wrap content-sized actions only when space
       ).toBe(true);
     }
     await page.getByTestId("Popup.close").last().click();
+    /* Linked summary cards keep detail-section actions beside Edit, even when their section is collapsed. */
+    await state.db.windows!.update(usersWindowFilter, {
+      table_name: "tasks",
+      options: { ...options, viewAs: { type: "table" } },
+      columns: [
+        { name: "title", show: true },
+        {
+          name: "assignees",
+          show: true,
+          nested: {
+            path: [{ table: "users", on: [{ user_id: "id" }] }],
+            columns: [
+              {
+                name: "count",
+                show: true,
+                display: "drillable-records",
+                computedConfig: {
+                  funcDef: {
+                    key: "$countAll",
+                    label: "Count",
+                    subLabel: "",
+                    isAggregate: true,
+                  },
+                  column: undefined,
+                  tsDataType: "string",
+                  udt_name: "int8",
+                },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    await page
+      .getByRole("row")
+      .filter({ hasText: "Open one" })
+      .getByTestId("LinkedColumn.OpenRecords")
+      .click();
+    const summary = page.getByTestId("SmartCardList").locator(".SmartCard");
+    const summaryAction = summary.getByRole("button", recipientButton);
+    await expect(summaryAction).toHaveText("");
+    await expect(
+      summary.locator(".SmartCardContent").getByRole("button", recipientButton),
+    ).toHaveCount(0);
+    const summaryActionBox = (await summaryAction.boundingBox())!;
+    const editBox = (await summary
+      .getByTestId("SmartCard.viewEditRow")
+      .boundingBox())!;
+    expect(summaryActionBox.x + summaryActionBox.width).toBeLessThanOrEqual(
+      editBox.x,
+    );
+    expect(Math.abs(summaryActionBox.y - editBox.y)).toBeLessThan(4);
+    /* Refreshing a card must preserve its open row editor through header transitions. */
+    const listSortButton = page
+      .getByTestId("Popup.header")
+      .first()
+      .locator("button.select-button");
+    await summary.getByTestId("SmartCard.viewEditRow").click();
+    const rowEditor = page.getByTestId("SmartForm").last();
+    const nameInput = rowEditor.getByRole("textbox", {
+      name: "Name",
+      exact: true,
+    });
+    await nameInput.fill("Unsaved card edit");
+    for (const [email, sortColumn] of [
+      ["paused@example.com", "id"],
+      ["alice@example.com", "name"],
+    ] as const) {
+      await project.db.users!.update!({ id: originalAlice!.id }, { email });
+      /* The linked-record list is static; sorting refreshes it without closing the editor. */
+      await listSortButton.dispatchEvent("click");
+      await page
+        .getByTestId("SearchList.List")
+        .locator(`[data-key="${sortColumn}"]`)
+        .click();
+      await expect(summaryAction).toHaveCount(
+        email === "alice@example.com" ? 1 : 0,
+      );
+      await expect(nameInput).toHaveValue("Unsaved card edit");
+    }
+    await page.getByTestId("Popup.close").last().click();
+    await page.getByTestId("SmartForm.close.confirm").click();
   } finally {
     writeFileSync(sourcePath, originalSource);
     await sync();
-    await state.db.windows!.update(usersWindowFilter, {
-      columns: originalWindow!.columns,
-      options: originalWindow!.options,
-    });
+    await state.db.windows!.update(
+      { id: originalWindow!.id },
+      {
+        table_name: originalWindow!.table_name,
+        columns: originalWindow!.columns,
+        options: originalWindow!.options,
+      },
+    );
     await project.db.users!.update!(
       { id: originalAlice!.id },
-      { name: "Alice" },
+      { name: "Alice", email: originalAlice!.email },
     );
     state.disconnect();
     project.disconnect();
@@ -1698,6 +1842,8 @@ test("sectioned cards order fields independently of table visibility and reveal 
         .getByRole("button", { name: "inspectUser", exact: true }),
     ).toBeVisible();
     await expect(sections.locator("h3")).toHaveText(["Reporting", "Identity"]);
+    await expect(sections.first()).toHaveCSS("border-top-width", "1px");
+    await expect(sections.nth(1)).toHaveCSS("border-top-width", "1px");
     await expect(sections.locator("h3").first()).toHaveCSS(
       "text-align",
       "left",
@@ -1756,7 +1902,11 @@ test("sectioned cards order fields independently of table visibility and reveal 
     /* Inline sections size fields to content, preserve labels and wrap when narrow. */
     appendFileSync(
       sourcePath,
-      `\nObject.assign(module.exports.connection.table_options.users.card, ${JSON.stringify(
+      `
+      const { card: userCard, columns: userColumns } = module.exports.connection.table_options.users;
+      /* Configure the action explicitly so no generated Actions field precedes the section. */
+      userColumns.action = { renderAs: { type: "Action", params: { methodName: "startUserAction" } } };
+      Object.assign(userCard, ${JSON.stringify(
         {
           summaryFields: [],
           layoutSections: [
@@ -1778,6 +1928,8 @@ test("sectioned cards order fields independently of table visibility and reveal 
     await sync();
     await card.getByRole("button", { name: "Alice", exact: true }).click();
     const inlineSection = sections.locator(".SmartCardSectionFields");
+    await expect(details.locator(".SmartCardSummaryFields")).toHaveCount(0);
+    await expect(sections.first()).toHaveCSS("border-top-width", "0px");
     const inlineFields = inlineSection.locator(".SmartCardCol");
     await expect(inlineFields).toHaveCount(4);
     await expect(inlineSection).toHaveCSS("display", "flex");
@@ -1822,13 +1974,16 @@ test("sectioned cards order fields independently of table visibility and reveal 
     /* Empty lists keep the header and default actions visible. */
     appendFileSync(
       sourcePath,
-      "\nmodule.exports.connection.table_options.users.card.summaryFields = [];\nmodule.exports.connection.table_options.users.card.layoutSections = [];",
+      `
+      delete userColumns.action;
+      userCard.layoutSections = [];
+      `,
     );
     await sync();
     await expect(card.locator("[data-card-field]")).toHaveCount(1);
     await expect(defaultActions).toBeVisible();
     await card.getByRole("button", { name: "Alice", exact: true }).click();
-    await expect(details.locator(".SmartCardCol")).toHaveCount(1);
+    await expect(details.locator(".CardActions .CardAction")).toHaveCount(1);
     await expect(
       details.getByRole("button", { name: "inspectUser", exact: true }),
     ).toBeVisible();
@@ -1860,6 +2015,78 @@ test("sectioned cards order fields independently of table visibility and reveal 
       options: originalWindow!.options,
     });
     await page.setViewportSize(originalViewport);
+    state.disconnect();
+  }
+});
+
+test("configured card views preserve their display settings and quick filters", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const sourcePath = `${configPath}/index.js`;
+  const originalSource = readFileSync(sourcePath, "utf8");
+  const workspace = {
+    ...config.workspaces[0]!,
+    name: "Configured cards",
+    windows: [
+      {
+        id: "users",
+        type: "table",
+        table_name: "users",
+        viewAs: { type: "card", hideEmptyCardCells: false },
+        filterOperand: "OR",
+        quickFilterGroups: {
+          People: {
+            toggledFilterName: "Alice",
+            filters: {
+              Alice: { fieldName: "name", type: "$eq", value: "Alice" },
+            },
+          },
+        },
+      },
+    ],
+  } satisfies WorkspaceInsertModel;
+  const [cardWindow] = workspace.windows;
+  if (!cardWindow) throw new Error("Card workspace window is missing");
+  try {
+    appendFileSync(
+      sourcePath,
+      `\nmodule.exports.workspaces.push(${JSON.stringify(workspace)});`,
+    );
+    await deployment.syncSchema();
+    const savedWorkspace = await state.db.workspaces!.findOne({
+      name: workspace.name,
+    });
+    const savedWindow = await state.db.windows!.findOne({
+      workspace_id: savedWorkspace!.id,
+    });
+    expect(savedWindow!.options).toMatchObject({
+      viewAs: cardWindow.viewAs,
+      filterOperand: "OR",
+      quickFilterGroups: cardWindow.quickFilterGroups,
+    });
+    await page
+      .context()
+      .addCookies([
+        { name: sidKeyName, value: sessionId, url: deployment.endpoint },
+      ]);
+    await page.goto(
+      `${deployment.dashboardUrl}?workspaceId=${savedWorkspace!.id}`,
+    );
+    const cards = page.getByTestId("CardView.row");
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("alice@example.com");
+    await expect(page.getByTestId("QuickFilterGroupsControl")).toContainText(
+      "Alice",
+    );
+  } finally {
+    await page.goto("about:blank");
+    writeFileSync(sourcePath, originalSource);
+    await deployment.syncSchema();
+    await state.db.windows!.delete({
+      $existsJoined: { workspaces: { name: workspace.name } },
+    });
+    await state.db.workspaces!.delete({ name: workspace.name });
     state.disconnect();
   }
 });
@@ -2401,7 +2628,7 @@ test("record titles and avatars support font overrides, hidden names and conditi
       },
     );
     await page.reload();
-    await expect(tasks.locator(".Stopwatch")).toHaveText(["0s 0ms", "0s 0ms"]);
+    await expect(tasks.locator(".Stopwatch")).toHaveText(["0.0s", "0.0s"]);
     await expect(
       tasks.getByRole("columnheader", { name: "Due", exact: true }),
     ).toHaveCount(0);
@@ -2413,6 +2640,8 @@ test("record titles and avatars support font overrides, hidden names and conditi
     await expect(
       page.getByText("Finish column", { exact: true }),
     ).toBeVisible();
+    await page.getByRole("button", { name: "Show more", exact: true }).click();
+    await expect(page.getByLabel("Show tenths of a second")).toBeChecked();
     await page.getByTestId("Popup.close").last().click();
 
     /* URL formats keep the computed label and fetch a hidden URL column. */
@@ -2532,7 +2761,7 @@ test("record titles and avatars support font overrides, hidden names and conditi
       },
       elapsed: {
         type: "Stopwatch",
-        params: { startColumn: "due", endColumn: "due" },
+        params: { startColumn: "due", endColumn: "due", showTenths: false },
       },
       empty: undefined,
     };
@@ -2869,7 +3098,7 @@ test("table column defaults compose custom linked and computed columns", async (
   }
 });
 
-test("cyclic linked defaults stop at raw values and preserve explicit nested formats", async ({
+test("cards resolve four automatic and configured joins and preserve leaf formats", async ({
   page,
 }) => {
   const state = await deployment.connectStateAs("admin");
@@ -2881,6 +3110,22 @@ test("cyclic linked defaults stop at raw values and preserve explicit nested for
   const sourcePath = `${configPath}/index.js`;
   const originalSource = readFileSync(sourcePath, "utf8");
   const managerPath = [{ table: "users", on: [{ manager_id: "id" }] }];
+  const managerJoin = (columns: ColumnConfig[]) => ({
+    path: managerPath,
+    columns,
+  });
+  const configuredChain = Array.from({ length: 3 }).reduce<
+    ReturnType<typeof managerJoin>
+  >(
+    (nested) => managerJoin([{ name: "manager_chain_email", nested }]),
+    managerJoin([
+      { name: "email" },
+      {
+        name: "id",
+        style: { type: "Barchart", barColor: "#123456", textColor: "#000000" },
+      },
+    ]),
+  );
   const tableOptions = {
     ...config.connection.table_options,
     tasks: {
@@ -2898,16 +3143,22 @@ test("cyclic linked defaults stop at raw values and preserve explicit nested for
     },
     users: {
       ...config.connection.table_options.users,
+      referenceDisplay: { columns: [{ name: "manager_id" }] },
       columns: {
+        manager_chain_email: {
+          label: "Fourth manager email",
+          nested: configuredChain,
+        },
+        manager_record: {
+          nested: {
+            ...configuredChain,
+            display: { type: "drillable-records" },
+          },
+        },
         email: { format: { type: "Email" as const } },
         manager_id: {
           label: "Manager chain",
           style: { type: "Fixed" as const, textColor: "#123456" },
-          nested: {
-            path: managerPath,
-            columns: [{ name: "manager_id" }],
-            display: { type: "values" as const, labels: "none" as const },
-          },
         },
       },
     },
@@ -2936,29 +3187,76 @@ test("cyclic linked defaults stop at raw values and preserve explicit nested for
     const aliceRow = users
       .getByTestId("TableBody")
       .getByRole("row")
-      .filter({ hasText: "Alice" });
+      .filter({ has: page.getByRole("cell", { name: "Alice", exact: true }) });
     await expect(
       aliceRow.getByRole("cell", { name: `${alice!.id}`, exact: true }),
     ).toBeVisible();
 
-    /* Summary and detailed cards query the same bounded inherited default. */
+    /* Four distinct managers make the exact stopping point visible on a cycle. */
+    const fourthManager = await project.db.users!.insert!(
+      { name: "Dana", email: "dana@chain.test", manager_id: alice!.id },
+      { returning: { id: 1 } },
+    );
+    const thirdManager = await project.db.users!.insert!(
+      { name: "Cam", email: "cam@chain.test", manager_id: fourthManager.id },
+      { returning: { id: 1 } },
+    );
+    await project.db.users!.update!(
+      { id: bob!.id },
+      { manager_id: thirdManager.id },
+    );
     await state.db.windows!.update(windowFilter, {
+      columns: [
+        { name: "name" },
+        { name: "manager_id" },
+        { name: "manager_chain_email" },
+        { name: "manager_record" },
+      ],
       options: { ...originalWindow!.options, viewAs: { type: "card" } },
     });
-    const aliceCard = users
-      .getByTestId("CardView.row")
-      .filter({ hasText: "Alice" });
+    const aliceCard = users.getByTestId("CardView.row").filter({
+      has: page.getByRole("button", { name: "Alice", exact: true }),
+    });
     await expect(
       aliceCard.locator('[data-card-field="__managed_manager_id"]'),
-    ).toContainText(`${alice!.id}`);
+    ).toContainText(`${bob!.id}`);
+    await expect(
+      aliceCard
+        .locator('[data-card-field="manager_chain_email"]')
+        .getByRole("link"),
+    ).toHaveAttribute("href", "mailto:alice@example.com");
+    await expect(
+      aliceCard.locator('[data-card-field="manager_chain_email"] .ProgressBar'),
+    ).toBeVisible();
+    const managerRecord = aliceCard
+      .locator('[data-card-field="manager_record"]')
+      .getByTestId("LinkedColumn.OpenRecord");
+    await expect(managerRecord).toHaveText(`alice@example.com${alice!.id}`);
+    await expect(managerRecord.locator("button")).toHaveCount(0);
+    await aliceCard
+      .locator('[data-card-field="__managed_manager_id"]')
+      .getByTestId("LinkedColumn.OpenRecord")
+      .click();
+    await expect(
+      page.locator(".DetailedCardPopup .SmartCardHeader"),
+    ).toContainText("Bob");
+    await page.getByTestId("Popup.close").last().click();
     await aliceCard.getByRole("button", { name: "Alice", exact: true }).click();
     const details = page.getByTestId("Popup.content").last();
     await expect(
       details.locator(".SmartCardCol").filter({ hasText: "Manager chain" }),
-    ).toContainText([`Manager chain${alice!.id}`]);
+    ).toContainText([`Manager chain${bob!.id}`]);
+    await expect(
+      details
+        .locator(".SmartCardCol")
+        .filter({ hasText: "Fourth manager email" })
+        .getByRole("link"),
+    ).toHaveAttribute("href", "mailto:alice@example.com");
     await page.getByTestId("Popup.close").last().click();
 
-    /* A different table's linked default must not add an unsupported child join. */
+    await project.db.users!.update!({ id: bob!.id }, { manager_id: alice!.id });
+
+    /* Table views retain their one-level automatic reference display. */
     await state.db.windows!.update(windowFilter, {
       table_name: "tasks",
       columns: [{ name: "title" }, { name: "user_id" }],
@@ -2995,6 +3293,9 @@ test("cyclic linked defaults stop at raw values and preserve explicit nested for
       { id: bob!.id },
       { manager_id: bob!.manager_id },
     );
+    await project.db.users!.delete!({
+      email: { $in: ["cam@chain.test", "dana@chain.test"] },
+    });
     writeFileSync(sourcePath, originalSource);
     await deployment.syncSchema();
     await state.db.windows!.update(windowFilter, {
@@ -3530,6 +3831,7 @@ test("reference displays resolve into ordinary linked columns", async ({
       const taskRow = table.getByRole("row").filter({ hasText: title });
       const reference = taskRow.getByTestId("LinkedColumn.OpenRecord");
       await expect(reference).toHaveCount(1);
+      await expect(reference).toContainClass("btn-text");
       await expect(reference).toHaveText(summary);
       await expect(reference.getByRole("img", { name })).toBeVisible();
       await expect(reference.locator("button")).toHaveCount(0);
@@ -3725,11 +4027,23 @@ test("reference displays resolve into ordinary linked columns", async ({
     await expect(
       table.getByRole("cell", { name: "Bob", exact: true }),
     ).toHaveCount(2);
-    await table
+    const aliceReference = table
       .getByTestId("LinkedColumn.OpenRecord")
       .filter({ hasText: "Alice" })
-      .first()
-      .click();
+      .first();
+    await expect(aliceReference).toContainClass("btn-text");
+    await state.db.windows!.update(
+      { id: windowId },
+      {
+        columns: taskColumns.map((column) =>
+          column.name === "user_id" ?
+            { ...column, style: { buttonVariant: "card" } }
+          : column,
+        ),
+      },
+    );
+    await expect(aliceReference).toContainClass("btn-card");
+    await aliceReference.click();
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText("Alice");
     await page.getByTestId("Popup.close").last().click();
@@ -3998,6 +4312,20 @@ test("reference displays resolve into ordinary linked columns", async ({
     await expect(
       table.getByRole("cell", { name: "Second category", exact: true }),
     ).toBeVisible();
+    /* A parent field can label the button for a different linked record. */
+    fallback.nested!.display = {
+      type: "drillable-records",
+      useFallbackAsLabel: true,
+    };
+    await state.db.windows!.update(
+      { id: windowId },
+      { columns: fallbackColumns },
+    );
+    const parentLabel = table.getByTestId("LinkedColumn.OpenRecord");
+    await expect(parentLabel).toHaveText("Existing column");
+    await parentLabel.click();
+    await expect(cards).toContainText("Second category");
+    await page.getByTestId("Popup.close").last().click();
     fallback.nested!.detailedFilter = [
       { fieldName: "label", type: "=", value: "Missing category" },
     ];
@@ -4816,6 +5144,105 @@ test("HTML columns contain allowed inline styles and block active content and sa
   }
 });
 
+test("mapped columns show a title and icon for matching values and keep unmatched values", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
+  try {
+    await state.db.windows!.update(usersWindowFilter, {
+      columns: [
+        {
+          name: "user_title",
+          format: {
+            type: "Mapped",
+            params: {
+              column: "name",
+              values: {
+                Alice: {
+                  title: "Administrator",
+                  icon: "Account",
+                  color: "green",
+                },
+              },
+            },
+          },
+        },
+      ],
+    });
+    await page
+      .context()
+      .addCookies([
+        { name: sidKeyName, value: sessionId, url: deployment.endpoint },
+      ]);
+    await page.goto(
+      `${deployment.dashboardUrl}?workspaceId=${originalWindow!.workspace_id}`,
+    );
+    const users = page.locator('[data-table-name="users"]');
+    const mappedCell = users.getByRole("cell", {
+      name: "Administrator",
+      exact: true,
+    });
+    await expect(mappedCell.locator(".btn-color-green svg")).toBeVisible();
+    const unmatchedCell = users.getByRole("cell", { name: "Bob", exact: true });
+    await expect(unmatchedCell).toBeVisible();
+    await expect(unmatchedCell.locator("svg")).toHaveCount(0);
+    const resize = users
+      .getByRole("columnheader")
+      .filter({ hasText: "user_title" })
+      .getByTestId("TableHeader.resizeHandle");
+    const handle = (await resize.boundingBox())!;
+    await page.mouse.move(
+      handle.x + handle.width / 2,
+      handle.y + handle.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 60, handle.y + handle.height / 2, {
+      steps: 4,
+    });
+    await page.mouse.up();
+    await expect
+      .poll(async () => {
+        const saved = await state.db.windows!.findOne(usersWindowFilter);
+        const column = saved?.columns?.find(
+          ({ name }) => name === "user_title",
+        );
+        return [column?.width, column?.computedConfig];
+      })
+      .toEqual([expect.any(Number), undefined]);
+    await state.db.windows!.update(usersWindowFilter, {
+      columns: [
+        {
+          name: "email",
+          format: {
+            type: "Mapped",
+            params: {
+              column: "name",
+              values: { Alice: { title: "Contact Alice" } },
+            },
+          },
+        },
+        {
+          name: "id",
+          format: {
+            type: "Mapped",
+            params: { values: { 1: { title: "First user" } } },
+          },
+        },
+      ],
+    });
+    await expect(
+      users.getByRole("cell", { name: "Contact Alice" }),
+    ).toBeVisible();
+    await expect(users.getByRole("cell", { name: "First user" })).toBeVisible();
+  } finally {
+    await state.db.windows!.update(usersWindowFilter, {
+      columns: originalWindow!.columns,
+    });
+    state.disconnect();
+  }
+});
+
 test("Markdown columns preview wrapped content and expand inline in tables and cards", async ({
   page,
 }) => {
@@ -5181,48 +5608,59 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
       entityButtons.getByText("NULL", { exact: true }),
     ).toBeVisible();
 
-    /* Hidden keys and the preview limit must not narrow non-unique values. */
-    const taskGroupButton = alice
+    /* Hidden keys identify each non-aggregated row even when labels repeat. */
+    const taskRecordButton = alice
       .getByRole("cell")
       .filter({ has: page.getByTestId("LinkedColumn.ViewAll") })
-      .getByTestId("LinkedColumn.OpenRecords");
-    for (const shownNames of [["title"], ["status"], ["title", "status"]]) {
+      .getByTestId("LinkedColumn.OpenRecord");
+    for (const [shownNames, buttonVariant, expectedVariant] of [
+      [["title"], undefined, "text"],
+      [["status"], undefined, "text"],
+      [["title", "status"], undefined, "card"],
+      [["title"], "card", "card"],
+      [["title", "status"], "text", "text"],
+    ] as const) {
       await state.db.windows!.update(usersWindowFilter, {
         columns: columns.map((column) =>
           column === drillableRecords ?
             {
               ...drillableRecords,
+              style: buttonVariant && { buttonVariant },
               nested: {
                 ...drillableRecords.nested!,
                 columns: drillableRecords.nested!.columns.map((child) => ({
                   ...child,
-                  show: shownNames.includes(child.name),
+                  show: shownNames.some((name) => name === child.name),
                 })),
               },
             }
           : column,
         ),
       });
-      await expect(entityButtons).toHaveCount(0);
-      await expect(taskGroupButton).toHaveCount(1);
-      await expect(taskGroupButton).toHaveText(
+      await expect(taskRecordButton).toHaveCount(1);
+      await expect(taskRecordButton).toContainClass(`btn-${expectedVariant}`);
+      await expect(taskRecordButton).toHaveText(
         shownNames
           .map((name) => (name === "title" ? "Open one" : "open"))
           .join(""),
       );
-      await taskGroupButton.click();
-      await expect(popup).toContainText("Open one");
-      if (shownNames.includes("title")) {
-        await expect(popup).not.toContainText("Open two");
-      } else {
-        await expect(popup).toContainText("Open two");
+      await taskRecordButton.hover();
+      await expect(taskRecordButton).toHaveCSS("filter", "none");
+      if (shownNames[0] === "status") {
+        await expect(taskRecordButton).toHaveCSS(
+          "background-color",
+          "rgb(219, 234, 254)",
+        );
+        await expect(taskRecordButton).toHaveCSS("color", "rgb(30, 64, 175)");
+        await expect(taskRecordButton).toHaveCSS("border-radius", "12px");
       }
+      await taskRecordButton.press("Enter");
+      await expect(popup).toContainText("Open one");
+      await expect(popup).not.toContainText("Open two");
       await expect(popup).not.toContainText("Closed one");
       await expect(popup).not.toContainText("Bob closed");
-      await expect(popup.locator(".SmartCard")).toHaveCount(
-        shownNames.includes("title") ? 1 : 2,
-      );
-      await expect(popup.locator(".SmartCardListControls")).toHaveCount(1);
+      await expect(popup.locator(".SmartCard")).toHaveCount(1);
+      await expect(popup.locator(".SmartCardListControls")).toHaveCount(0);
       await page.getByTestId("Popup.close").last().click();
     }
 
@@ -5396,7 +5834,7 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
       columns: columns.map((c) => (c.name === "Raw" ? recordValues : c)),
     });
     const rawCell = alice.getByRole("cell").nth(rawIndex);
-    const valueButtons = rawCell.getByTestId("LinkedColumn.OpenRecords");
+    const valueButtons = rawCell.getByTestId("LinkedColumn.OpenRecord");
     await expect(valueButtons).toHaveText(["Open one", "Open two"]);
     await users
       .getByRole("columnheader")
@@ -5417,7 +5855,8 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     await expect(popup).not.toContainText("Open one");
     await expect(popup).not.toContainText("Closed one");
     await expect(popup).not.toContainText("Bob closed");
-    await expect(popup.locator(".SmartCardListControls")).toHaveCount(1);
+    await expect(popup.locator(".SmartCard")).toHaveCount(1);
+    await expect(popup.locator(".SmartCardListControls")).toHaveCount(0);
     await page.getByTestId("Popup.close").last().click();
     await state.db.windows!.update(usersWindowFilter, {
       columns: columns.map((c) =>
@@ -5800,12 +6239,12 @@ test("LLM-generated nested columns preserve presentation, drill-down and styles"
   const connection = await state.db.connections!.findOne({
     db_name: deployment.projectDatabaseName,
   });
-  const model = await state.db.llm_models!.findOne({ provider_id: "OpenAI" });
+  const model = await state.db.llm_models!.findOne({ provider_id: "Ollama" });
   const prompt = await state.db.llm_prompts!.findOne({});
   // Seed directly: credential insertion through the API validates against the provider.
   const [credential] = await state.sql!(
     `INSERT INTO llm_credentials (provider_id, api_key, user_id)
-     SELECT 'OpenAI', 'unused-test-key', id FROM users WHERE username = 'admin' RETURNING id`,
+     SELECT 'Ollama', 'unused-test-key', id FROM users WHERE username = 'admin' RETURNING id`,
     {},
     { returnType: "rows" },
   );
@@ -5944,6 +6383,84 @@ test("LLM-generated nested columns preserve presentation, drill-down and styles"
   }
 });
 
+test("table header manual job controls show live details and follow each returned run", async ({
+  page,
+}) => {
+  const project = await deployment.connectProjectAs("admin");
+  const blocker = await project.db.job_targets!.insert!(
+    { blocked: true },
+    { returning: { id: 1 } },
+  );
+  try {
+    await page
+      .context()
+      .addCookies([
+        { name: sidKeyName, value: sessionId, url: deployment.endpoint },
+      ]);
+    await page.goto(deployment.dashboardUrl);
+    const headerButton = page.getByRole("button", {
+      name: "Refresh users",
+      exact: true,
+    });
+    await headerButton.click();
+    const popup = page.getByTestId("ActionPopup");
+    const details = popup.getByRole("region", { name: "Job details" });
+    const status = details.getByTitle("Status", { exact: true });
+    const footer = popup.getByTestId("Popup.footer");
+    await expect(details).toContainText("Job has not started");
+    await expect(popup.getByText("operation", { exact: true })).toHaveCount(0);
+    await expect(popup.getByText("params", { exact: true })).toHaveCount(0);
+    await footer.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(details).toContainText("Refreshing users");
+    await footer.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(status).toHaveText("cancelled");
+    const cancelledRun = await project.db.action_jobs!.findOne!({
+      job_name: "refreshUsers",
+      status: "cancelled",
+    });
+    await project.db.job_targets!.update!(
+      { id: blocker.id },
+      { blocked: false },
+    );
+    await footer.getByRole("button", { name: "Retry", exact: true }).click();
+    await expect(status).toHaveText("succeeded");
+    await footer.getByRole("button", { name: "Rerun", exact: true }).click();
+    await expect
+      .poll(() => project.db.action_jobs!.count!({ job_name: "refreshUsers" }))
+      .toBe(3);
+    await popup.getByTestId("Popup.close").click();
+    await headerButton.click();
+    await expect(status).toHaveText("succeeded");
+    await expect(
+      footer.getByRole("button", { name: "Rerun", exact: true }),
+    ).toBeEnabled();
+    await popup.getByTestId("FormField.clear").click();
+    await expect(details).toContainText("Job has not started");
+    await footer.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(status).toHaveText("succeeded");
+    await expect
+      .poll(() =>
+        project.db.action_jobs!.count!({
+          job_name: "refreshUsers",
+          reason: "trigger",
+        }),
+      )
+      .toBe(2);
+    await popup.getByLabel("Job run", { exact: true }).click();
+    await page
+      .getByRole("option")
+      .filter({ hasText: cancelledRun!.id })
+      .click();
+    await expect(status).toHaveText("cancelled");
+    await expect(
+      footer.getByRole("button", { name: "Retry", exact: true }),
+    ).toBeEnabled();
+  } finally {
+    await project.db.job_targets!.delete!({ id: blocker.id });
+    project.disconnect();
+  }
+});
+
 test("unconfigured job columns show status and group job controls before other actions", async ({
   page,
 }) => {
@@ -5970,13 +6487,19 @@ test("unconfigured job columns show status and group job controls before other a
     module.exports.functions.admins.functions.startTargetJob =
       require("prostgles-server").createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
         jobName: "processTarget",
-        operations: ["cancel", "rerun", "startOrRetry"],
+        operation: ["cancel", "rerun", "startOrRetry"],
       });
     delete module.exports.functions.admins.functions.rerunTargetJob;
     delete module.exports.functions.admins.functions.cancelTargetJob;
   `;
   const target = await project.db.job_targets!.insert!(
-    { blocked: false },
+    {
+      blocked: false,
+      action: {
+        ...config.tableConfig.job_targets.columns.action.jsonbSchema.defaultValue,
+        icon: "Play",
+      },
+    },
     { returning: "*" },
   );
   const openDashboard = () =>
@@ -5986,6 +6509,30 @@ test("unconfigured job columns show status and group job controls before other a
   try {
     writeFileSync(sourcePath, unconfiguredSource);
     project = (await deployment.syncSchema()).project;
+    /* Workflows for another action on this row must stay out of the job popup. */
+    const connection = await state.db.connections!.findOne({
+      db_name: deployment.projectDatabaseName,
+    });
+    const admin = await state.db.users!.findOne({ username: "admin" });
+    const unrelatedWorkflow = await state.db.agentic_workflows!.insert(
+      {
+        connection_id: connection!.id,
+        user_id: admin!.id,
+        name: "Other target workflow",
+        definition: "async () => {}",
+        definition_data: { containerConfiguration: { timeout: 60_000 } },
+      },
+      { returning: { id: 1 } },
+    );
+    await state.db.agentic_workflow_runs!.insert({
+      workflow_id: unrelatedWorkflow.id,
+      user_id: admin!.id,
+      invocation_id: "another-action",
+      related_records: [{ tableName: "job_targets", row: { id: target.id } }],
+      user_input_value: {},
+      state: { status: "completed" },
+      log: [],
+    });
     await state.db.windows!.update(
       { id: originalWindow!.id },
       { table_name: "job_targets", columns: null },
@@ -6005,6 +6552,11 @@ test("unconfigured job columns show status and group job controls before other a
       "Inspect target",
       "describeTarget",
     ]);
+    const jobButtonIcon = actions
+      .getByRole("button", { name: "Start target", exact: true })
+      .locator("svg path");
+    await expect(jobButtonIcon).toBeVisible();
+    const configuredIconPath = (await jobButtonIcon.getAttribute("d"))!;
     for (const name of ["action", "review_action", "job_id"]) {
       await expect(
         table.locator(`[role="columnheader"][data-key="${name}"]`),
@@ -6021,12 +6573,27 @@ test("unconfigured job columns show status and group job controls before other a
     await expect(
       popup.getByText("Job instructions", { exact: true }),
     ).toBeVisible();
+    await expect(popup.getByText("Job has not started")).toBeVisible();
+    await expect(
+      popup.getByRole("region", { name: "Related workflows", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      popup.getByRole("region", { name: "Related agent chats", exact: true }),
+    ).toHaveCount(0);
     await popup.getByRole("button", { name: "Start", exact: true }).click();
+    await expect(popup.getByText("Job request submitted")).toBeVisible();
+    await expect(popup.getByLabel("Action result")).toHaveCount(0);
     await expect(
       page
         .getByRole("region", { name: "Job details", exact: true })
         .getByTitle("Status", { exact: true }),
     ).toHaveText("succeeded");
+    await expect(
+      popup.getByRole("region", { name: "Related workflows", exact: true }),
+    ).toHaveCount(0);
+    await expect(
+      popup.getByRole("region", { name: "Related agent chats", exact: true }),
+    ).toHaveCount(0);
     /* One published control supplies explicit start, rerun, cancel and retry buttons. */
     expect(project.methodSchema!.startTargetJob!.jobControl).toMatchObject({
       operations: {
@@ -6059,12 +6626,6 @@ test("unconfigured job columns show status and group job controls before other a
     ]);
     const jobReference = row.getByTestId("LinkedColumn.OpenRecord");
     await expect(jobReference).toHaveText("succeeded");
-    const linkedTarget = await project.db.job_targets!.findOne!({
-      id: target.id,
-    });
-    const jobId = linkedTarget!.job_id as string;
-    await expect(row.getByText(jobId, { exact: true })).toHaveCount(0);
-
     /* Default card controls follow the automatic column selection. */
     await state.db.windows!.update(
       { id: originalWindow!.id },
@@ -6075,10 +6636,51 @@ test("unconfigured job columns show status and group job controls before other a
       name: "Actions",
       exact: true,
     });
+    const completedJob = card
+      .locator(".CardHeader_controls")
+      .getByRole("button", {
+        name: "Start target",
+        exact: true,
+      });
+    await expect(completedJob).toHaveClass(/btn-icon/);
+    await expect(completedJob).toHaveClass(/btn-color-green/);
+    await expect(completedJob).toHaveText("");
+    await expect(completedJob.locator("svg")).toBeVisible();
+    await expect(completedJob.locator("svg path")).toHaveAttribute(
+      "d",
+      configuredIconPath,
+    );
+    /* Without a configured icon, successful jobs fall back to the check icon. */
+    await project.db.job_targets!.update!(
+      { id: target.id },
+      {
+        action:
+          config.tableConfig.job_targets.columns.action.jsonbSchema.defaultValue,
+      },
+    );
+    await expect(completedJob.locator("svg path")).not.toHaveAttribute(
+      "d",
+      configuredIconPath,
+    );
+    await completedJob.click();
+    await expect(jobStatus).toHaveText("succeeded");
+    await project.db.job_targets!.update!({ id: target.id }, { blocked: true });
+    await popup.getByRole("button", { name: "Rerun", exact: true }).click();
+    await expect(jobStatus).toHaveText("running");
+    await expect(completedJob).toHaveCount(0);
+    await expect(
+      cardActions.getByRole("button", { name: "Start target" }),
+    ).toHaveText("Start target");
+    await project.db.job_targets!.update!(
+      { id: target.id },
+      { blocked: false },
+    );
+    await expect(jobStatus).toHaveText("succeeded");
+    await popup.getByTestId("Popup.close").click();
     await expect(card.locator('[data-card-field="id"]')).toBeVisible();
     await expect(
       cardActions.getByRole("button").filter({ hasText: /\S/ }),
-    ).toHaveText(["Start target", "Inspect target", "describeTarget"]);
+    ).toHaveText(["Inspect target", "describeTarget"]);
     const cardColumns: ColumnConfig[] = [
       { name: "id", show: true },
       { name: "blocked", show: false },
@@ -6089,12 +6691,7 @@ test("unconfigured job columns show status and group job controls before other a
       { columns: cardColumns },
     );
     await expect(card.locator('[data-card-field="blocked"]')).toHaveCount(0);
-    await expect(
-      cardActions.getByRole("button", {
-        name: "Start target",
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(completedJob).toBeVisible();
     await state.db.windows!.update(
       { id: originalWindow!.id },
       {
@@ -6104,12 +6701,18 @@ test("unconfigured job columns show status and group job controls before other a
       },
     );
     await expect(cardActions).toHaveCount(0);
+    await expect(completedJob).toHaveCount(0);
     await state.db.windows!.update(
       { id: originalWindow!.id },
       { options: originalWindow!.options },
     );
 
     /* Explicit selections can expose the raw ID and original stored action. */
+    const linkedTarget = await project.db.job_targets!.findOne!({
+      id: target.id,
+    });
+    const jobId = linkedTarget!.job_id as string;
+    await expect(row.getByText(jobId, { exact: true })).toHaveCount(0);
     await state.db.windows!.update(
       { id: originalWindow!.id },
       {
@@ -6167,6 +6770,7 @@ test("unconfigured job columns show status and group job controls before other a
       },
     );
     await project.db.job_targets!.delete!({ id: target.id });
+    await state.db.agentic_workflows!.delete({ name: "Other target workflow" });
     project.disconnect();
     state.disconnect();
   }
@@ -6211,11 +6815,17 @@ test("job action buttons retain their names across states and keep controls in t
       project.tableSchema!.find(({ name }) => name === "job_targets")
         ?.uniqueColumnGroups?.[0],
     ).toEqual(["alternate_key"]);
+    expect(project.methodSchema!.startTargetJob!.function_options).toMatchObject({
+      title: "Process target",
+      action: {
+        defaultValue: { text: "Start target", icon: "Cog", color: "indigo" },
+        job: { runningText: "Processing target" },
+      },
+    });
     expect(project.methodSchema!.startTargetJob!.jobControl).toMatchObject({
-      tableName: "action_jobs",
-      columnName: "job_id",
-      operation: "startOrRetry",
-      allowedStatuses: ["failed", "cancelled"],
+      jobsTableName: "action_jobs",
+      rowJobIdColumn: "job_id",
+      operations: { startOrRetry: ["failed", "cancelled"] },
     });
     expect(
       project
@@ -6513,11 +7123,16 @@ test("job action buttons retain their names across states and keep controls in t
     await expect(queuedField).toContainText("ago");
     await expect(queuedField).not.toContainText(/\d+ms\b/);
     await jobDetails
-      .getByRole("button", { name: "processTarget", exact: true })
+      .getByRole("button", { name: "Process target", exact: true })
       .click();
-    await expect(
-      page.locator(".DetailedCardPopup").getByText("Started", { exact: true }),
-    ).toBeVisible();
+    const jobCard = page.locator(".DetailedCardPopup");
+    await expect(jobCard.getByText("Started", { exact: true })).toBeVisible();
+    const leaseToken = jobCard.getByText("Lease token", { exact: true });
+    await expect(leaseToken).toHaveCount(0);
+    await jobCard
+      .getByRole("button", { name: "Show additional fields" })
+      .click();
+    await expect(leaseToken).toBeVisible();
     await page.getByTestId("Popup.close").last().click();
     await expect(secondaryControls).toHaveText(["Cancel"]);
     await expect(
@@ -6715,9 +7330,13 @@ test("function metadata shares action styling, conditions and popup defaults acr
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
   const originalAlice = await project.db.users!.findOne!({ name: "Alice" });
   try {
-    expect(project.methodSchema!.styledUser!.function_options).toEqual(
-      config.connection.function_options.styledUser,
-    );
+    expect(project.methodSchema!.styledUser!.function_options).toEqual({
+      renderOutputAsMarkdown: true,
+      ...config.connection.function_options.styledUser,
+    });
+    expect(project.methodSchema!.rerunTargetJob!.function_options).toMatchObject({
+      title: "Rerun target",
+    });
     const functionColumn = {
       name: "shared_action",
       show: true,
@@ -6743,6 +7362,7 @@ test("function metadata shares action styling, conditions and popup defaults acr
                     defaultValue: {
                       text: "Workspace override",
                       variant: "filled",
+                      cardHeaderIcon: null,
                     },
                   },
                   {
@@ -6765,6 +7385,24 @@ test("function metadata shares action styling, conditions and popup defaults acr
                     },
                   },
                   { columnName: "review_action" },
+                  {
+                    methodName: "styledEmail",
+                    defaultValue: { text: "Review email" },
+                  },
+                  {
+                    methodName: "styledEmail",
+                    defaultValue: { text: "Review email" },
+                    conditions: [
+                      {
+                        filter: {
+                          $and: [
+                            { fieldName: "name", type: "=", value: "Bob" },
+                          ],
+                        },
+                        value: { text: "Review Bob" },
+                      },
+                    ],
+                  },
                 ],
               },
             },
@@ -6835,6 +7473,103 @@ test("function metadata shares action styling, conditions and popup defaults acr
     await expect(defaultButton).toBeDisabled();
     await expect(defaultButton).toHaveAttribute("aria-busy", "true");
 
+    /* Function defaults and matching conditions place only the requested buttons in each card title. */
+    await state.db.windows!.update(usersWindowFilter, {
+      options: { ...originalWindow!.options, viewAs: { type: "card" } },
+    });
+    const cards = users.getByTestId("CardView.row");
+    const aliceCard = cards.filter({
+      has: page.getByRole("button", { name: "Alice", exact: true }),
+    });
+    const headerActions = aliceCard.locator(".CardHeader_controls");
+    /* The two configured actions look identical on Alice and differ on Bob. */
+    await expect(
+      headerActions.getByRole("button", { name: "Review email", exact: true }),
+    ).toHaveCount(2);
+    const conditionalAction = headerActions.getByRole("button", {
+      name: "Shared Alice",
+      exact: true,
+    });
+    await expect(conditionalAction).toHaveText("");
+    await expect(conditionalAction).toHaveClass(/btn-icon/);
+    await expect(conditionalAction.locator("svg")).toBeVisible();
+    await expect(
+      headerActions.getByRole("button", { name: "Stored override" }),
+    ).toHaveText("");
+    await expect(
+      aliceCard
+        .locator(".CardBody")
+        .getByRole("button", { name: "Workspace override", exact: true }),
+    ).toHaveText("Workspace override");
+    await expect(
+      aliceCard
+        .locator(".CardBody")
+        .getByRole("button", { name: "Shared Alice", exact: true }),
+    ).toHaveCount(0);
+    const bobCard = cards.filter({
+      has: page
+        .locator(".CardHeader")
+        .getByRole("button", { name: "Bob", exact: true }),
+    });
+    await expect(
+      bobCard.getByRole("button", { name: "Review Bob", exact: true }),
+    ).toBeVisible();
+    await expect(
+      bobCard
+        .locator(".CardBody")
+        .getByRole("button", { name: "Shared action", exact: true })
+        .first(),
+    ).toBeVisible();
+    await conditionalAction.click();
+    await expect(
+      page.getByTestId("ActionPopup").getByLabel("note", { exact: true }),
+    ).toHaveValue("Shared note");
+    /* Conditional header/body transitions keep the popup, inputs and live disabled state. */
+    const actionPopup = page.getByTestId("ActionPopup");
+    await actionPopup
+      .getByLabel("note", { exact: true })
+      .fill("Unsaved action input");
+    await project.db.users!.update!(
+      { id: originalAlice!.id },
+      { name: "Paused" },
+    );
+    await expect(conditionalAction).toHaveCount(0);
+    await expect(
+      actionPopup.getByRole("button", { name: "Shared action", exact: true }),
+    ).toBeDisabled();
+    await expect(actionPopup.getByLabel("note", { exact: true })).toHaveValue(
+      "Unsaved action input",
+    );
+    await project.db.users!.update!(
+      { id: originalAlice!.id },
+      { name: "Alice" },
+    );
+    await expect(conditionalAction).toBeVisible();
+    await expect(
+      actionPopup.getByRole("button", { name: "Shared Alice", exact: true }),
+    ).toBeEnabled();
+    await expect(actionPopup.getByLabel("note", { exact: true })).toHaveValue(
+      "Unsaved action input",
+    );
+    await page.getByTestId("ActionPopup").getByTestId("Popup.close").click();
+    await aliceCard
+      .locator(".CardHeader")
+      .getByRole("button", { name: "Alice", exact: true })
+      .click();
+    const detailCard = page.locator(".DetailedCardPopup .SmartCard");
+    await expect(
+      detailCard.getByRole("button", { name: "Shared Alice", exact: true }),
+    ).toHaveText("");
+    await expect(
+      detailCard
+        .locator(".SmartCardContent")
+        .getByRole("button", { name: "Shared Alice", exact: true }),
+    ).toHaveCount(0);
+    await detailCard.getByTestId("Popup.close").click();
+    await state.db.windows!.update(usersWindowFilter, {
+      options: originalWindow!.options,
+    });
+
     await sharedButton.click();
     const form = page.getByTestId("ActionPopup");
     await expect(form.getByLabel("note", { exact: true })).toHaveValue(
@@ -6848,6 +7583,19 @@ test("function metadata shares action styling, conditions and popup defaults acr
     await expect(
       form.getByRole("button", { name: "Stored override", exact: true }),
     ).toHaveClass(/btn-color-indigo/);
+    /* Actions opened from result rows must not replace their parent popup. */
+    await form
+      .getByRole("button", { name: "Stored override", exact: true })
+      .click();
+    await expect(page.getByTestId("ActionPopup")).toHaveCount(2);
+    await page
+      .getByTestId("ActionPopup")
+      .last()
+      .getByTestId("Popup.close")
+      .click();
+    await expect(form.getByLabel("note", { exact: true })).toHaveValue(
+      "Shared note",
+    );
     await page.getByTestId("Popup.close").last().click();
 
     await expect(
@@ -6901,7 +7649,7 @@ test("function metadata shares action styling, conditions and popup defaults acr
   } finally {
     await state.db.windows!.update(
       { id: originalWindow!.id },
-      { columns: originalWindow!.columns },
+      { columns: originalWindow!.columns, options: originalWindow!.options },
     );
     await project.db.users!.update!(
       { id: originalAlice!.id },
@@ -7351,7 +8099,7 @@ test("stored action columns run, stop, retry and show live Markdown details and 
   const chatIds: number[] = [];
   const [credential] = await state.sql!(
     `INSERT INTO llm_credentials (provider_id, api_key, user_id)
-     SELECT 'OpenAI', 'unused-test-key', id FROM users WHERE username = 'admin' RETURNING id`,
+     SELECT 'Ollama', 'unused-test-key', id FROM users WHERE username = 'admin' RETURNING id`,
     {},
     { returnType: "rows" },
   );
@@ -7464,24 +8212,22 @@ test("stored action columns run, stop, retry and show live Markdown details and 
     ).toContainText("alice@example.com");
     await page.getByTestId("Popup.close").last().click();
     /* Stored actions bind the chosen lookup and prompt for required extra inputs. */
-    for (const [methodName, argName, note] of [
-      ["reviewUserWithNote", undefined, "Stored review"],
-      ["ambiguousUser", "user", undefined],
+    for (const [methodName, argName, text, note] of [
+      ["reviewUserWithNote", undefined, "Review with note", "Stored review"],
+      ["ambiguousUser", "user", "Review", undefined],
     ] as const) {
       await project.db.users!.update!(
         { name: "Alice" },
-        { review_action: { methodName, argName, text: "Review" } },
+        { review_action: { methodName, argName, text } },
       );
-      await actions
-        .getByRole("button", { name: "Review", exact: true })
-        .click();
+      await actions.getByRole("button", { name: text, exact: true }).click();
       const form = page.getByTestId("ActionPopup");
       await expect(form).toBeVisible();
       await expect(form.getByLabel("user", { exact: true })).toHaveCount(0);
       await expect(
         form.getByTestId("Popup.header").getByRole("heading", { level: 6 }),
       ).toHaveText("Alice");
-      const run = form.getByRole("button", { name: "Review", exact: true });
+      const run = form.getByRole("button", { name: text, exact: true });
       if (note) {
         await run.click();
         await expect(form.getByText("Required", { exact: true })).toBeVisible();
@@ -7525,7 +8271,7 @@ test("stored action columns run, stop, retry and show live Markdown details and 
     await expect(relatedChats).toContainText("No related agent chats");
     const record = await project.db.users!.findOne!({ name: "Alice" });
     const model = await state.db.llm_models!.findOne({
-      provider_id: "OpenAI",
+      provider_id: "Ollama",
     });
     const connection = await state.db.connections!.findOne({
       name: config.id,
@@ -7829,7 +8575,16 @@ test("action columns hide functions whose lookup filters do not match the row", 
     ).toContainText("alice@example.com");
     await page.getByTestId("Popup.close").last().click();
 
-    // Hidden source fields still control visibility, and live updates restore it.
+    /* An open stored action keeps its popup but cannot run after its lookup stops matching. */
+    await alice
+      .getByRole("button", { name: "Stored lookup", exact: true })
+      .click();
+    const storedPopup = page.getByTestId("ActionPopup");
+    const storedRun = storedPopup.getByRole("button", {
+      name: "Stored lookup",
+      exact: true,
+    });
+    /* Hidden source fields still control visibility, and live updates restore it. */
     await project.db.users!.update!(
       { name: "Alice" },
       { email: "changed@example.com" },
@@ -7844,6 +8599,7 @@ test("action columns hide functions whose lookup filters do not match the row", 
         alice.getByRole("button", { name, exact: true }),
       ).toHaveCount(0);
     }
+    await expect(storedRun).toBeDisabled();
     await project.db.users!.update!(
       { name: "Alice" },
       { email: "alice@example.com" },
@@ -7851,6 +8607,8 @@ test("action columns hide functions whose lookup filters do not match the row", 
     await expect(
       alice.getByRole("button", { name: "Row lookup", exact: true }),
     ).toBeVisible();
+    await expect(storedRun).toBeEnabled();
+    await storedPopup.getByTestId("Popup.close").click();
 
     // A stored action can switch methods; linked changes must refresh the new lookup too.
     await project.db.users!.update!(
@@ -7943,6 +8701,7 @@ test("action columns configure and open row and value lookup functions", async (
         .click();
       await page.getByLabel("Button text", { exact: true }).fill(buttonText);
       await page
+        .locator('[data-action-property="icon"]')
         .getByRole("button", { name: "Set icon...", exact: true })
         .click();
       await page.getByLabel("Search icons", { exact: true }).fill("Play");
@@ -7957,6 +8716,34 @@ test("action columns configure and open row and value lookup functions", async (
         .getByTestId("SearchList.List")
         .locator('[data-key="outline"]')
         .click();
+      /* Header placement can opt out of defaults and then restore inheritance. */
+      const headerIconControls = page.locator(
+        '[data-action-property="cardHeaderIcon"]',
+      );
+      await headerIconControls
+        .getByRole("button", { name: "Set icon...", exact: true })
+        .click();
+      await page.getByLabel("Search icons", { exact: true }).fill("Play");
+      await page
+        .getByTestId("Popup.content")
+        .last()
+        .locator(".text-ellipsis")
+        .filter({ hasText: /^Play$/ })
+        .click();
+      await headerIconControls
+        .getByRole("button", { name: "Card header", exact: true })
+        .click();
+      await page
+        .getByTestId("SearchList.List")
+        .getByText("Card body", { exact: true })
+        .click();
+      await headerIconControls
+        .getByRole("button", { name: "Card body", exact: true })
+        .click();
+      await page
+        .getByTestId("SearchList.List")
+        .getByText("Use default", { exact: true })
+        .click();
       await page
         .getByRole("button", { name: "Add action column", exact: true })
         .click();
@@ -7966,6 +8753,19 @@ test("action columns configure and open row and value lookup functions", async (
       });
       await expect(button).toHaveClass(/btn-outline/);
       await expect(button.locator("svg")).toHaveCount(1);
+      const savedWindow = await state.db.windows!.findOne(usersWindowFilter);
+      const savedColumn = savedWindow!.columns?.find(
+        (column) => column.label === buttonText,
+      );
+      const [savedAction] =
+        savedColumn?.format?.type === "ActionColumns" ?
+          savedColumn.format.params.actions
+        : [];
+      if (!savedAction || !("methodName" in savedAction)) {
+        throw new Error("Expected the saved function action");
+      }
+      expect(savedAction.methodName).toBe(methodName);
+      expect(savedAction.defaultValue?.cardHeaderIcon).toBeUndefined();
       await button.click();
       const form = page.getByTestId("ActionPopup");
       await expect(form).toBeVisible();

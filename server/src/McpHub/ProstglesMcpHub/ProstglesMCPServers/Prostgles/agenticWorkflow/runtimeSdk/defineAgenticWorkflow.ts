@@ -1,4 +1,4 @@
-import { TableHandler } from "prostgles-types";
+import { TableHandler, type JSONB } from "prostgles-types";
 
 type PrimitiveType = "string" | "number" | "boolean" | "unknown";
 
@@ -293,6 +293,30 @@ type SqlHandler<
     ) => Promise<Record<string, unknown>[]>
   : never;
 
+/** JSONB fields shared with database forms. Dates are ISO date strings. */
+export type JSONBUserInput = (
+  | { type: "string" | "number" | "boolean" | "Date" }
+  | { enum: string[]; type?: undefined }
+  | Pick<
+      JSONB.ValueLookup,
+      "type" | "table" | "column" | "filter" | "searchColumns"
+    >
+  | JSONB.TableLookup
+  | JSONB.ColumnLookup
+) & JSONB.BaseOptions & { defaultValue?: unknown };
+
+/**
+ * Prefer JSONB fields for new workflows. Use table-filter for filters and
+ * file/folder paths with accessMode for filesystem mounts.
+ * Legacy field definitions remain supported for existing workflows.
+ */
+export type UserInputItem = JSONBUserInput | LegacyUserInputItem;
+
+export type UserInputOutputMapping<Input extends UserInputItem> =
+  Input extends LegacyUserInputItem ? LegacyUserInputOutputMapping<Input>
+  : Input extends JSONB.FieldTypeObj ? JSONB.GetType<Input>
+  : never;
+
 type UserInputBase<T> = T & {
   title: string;
   optional?: boolean;
@@ -302,7 +326,7 @@ type UserInputBase<T> = T & {
  * Prefer to use this over "custom" or "enum" to restrict the input and make it easier for the user to choose the correct value.
  * If using folder/file type inputs then only use fs to read/write the files, do not use any other mcp tools for filesystem.
  */
-export type UserInputItem =
+type LegacyUserInputItem =
   | UserInputBase<{
       /**
        * A path to a file/folder from the local system that will be mounted to the container.
@@ -359,16 +383,16 @@ export type UserInputItem =
       defaultValue?: unknown;
     }>;
 
-type UserInputOutputMappingCustom = {
+type LegacyUserInputOutputMappingCustom = {
   string: string;
   number: number;
   boolean: boolean;
-  Date: Date;
+  Date: string;
 };
-export type UserInputOutputMapping<Input extends UserInputItem> =
+type LegacyUserInputOutputMapping<Input extends LegacyUserInputItem> =
   Input extends { type: "enum" } ? Input["values"][number]
   : Input extends { type: "custom" } ?
-    UserInputOutputMappingCustom[Input["dataType"]]
+    LegacyUserInputOutputMappingCustom[Input["dataType"]]
   : {
       "table-filter": Record<string, any>;
       "table-and-column": { tableName: string; columnName: string };
@@ -404,7 +428,7 @@ export type ValueOfUserInput<U extends Record<string, UserInputItem>> = {
 export type DefineAgenticWorkflow = <
   OrchestrationTools extends McpServerToolsAllowed,
   AgentDefinitions extends Record<string, AgentDefinition>,
-  UserInput extends Record<string, UserInputItem>,
+  const UserInput extends Record<string, UserInputItem>,
   DatabaseAccess extends DatabaseAccessDefinition | undefined = undefined,
 >(
   {

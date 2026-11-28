@@ -31,7 +31,7 @@ export const loadGeneratedWorkspaces = async (
     tables: { name: string; columns: ColumnInfo[] }[];
     userId: string;
     toolUseId?: string;
-    config?: "shared";
+    config?: "shared" | "reset-shared";
   },
 ) => {
   const tables: WorkspaceTable[] = schema.map(({ name, columns }) => ({
@@ -42,15 +42,21 @@ export const loadGeneratedWorkspaces = async (
     })),
   }));
   if (config && generatedWorkspaces.length) {
-    const existing = await dbs.workspaces.find({
+    const existingWorkspaces = await dbs.workspaces.find({
       connection_id: connectionId,
       name: { $in: generatedWorkspaces.map(({ name }) => name) },
       published: true,
     });
-    const existingNames = new Set(existing.map(({ name }) => name));
-    generatedWorkspaces = generatedWorkspaces.filter(
-      ({ name }) => !existingNames.has(name),
-    );
+    if (config === "reset-shared") {
+      const workspaceIds = existingWorkspaces.map(({ id }) => id);
+      await dbs.windows.delete({ workspace_id: { $in: workspaceIds } });
+      await dbs.workspaces.delete({ id: { $in: workspaceIds } });
+    } else {
+      const existingNames = new Set(existingWorkspaces.map(({ name }) => name));
+      generatedWorkspaces = generatedWorkspaces.filter(
+        ({ name }) => !existingNames.has(name),
+      );
+    }
   }
 
   const insertedWorkspaces: DBSSchema["workspaces"][] = [];
@@ -59,7 +65,7 @@ export const loadGeneratedWorkspaces = async (
     const windowIds = new Map(
       workspace.windows.map(({ id }) => [id, randomUUID()]),
     );
-    const links: { windowId: string; options: LinkOption }[] = [];
+    const links: { w1_id: string; w2_id: string; options: LinkOption }[] = [];
     const windows = workspace.windows.map((generatedWindow) => {
       const id = windowIds.get(generatedWindow.id)!;
       let window: WindowInsertModel;
@@ -67,17 +73,25 @@ export const loadGeneratedWorkspaces = async (
         window = loadGeneratedBarchart(generatedWindow, tables);
       } else if (generatedWindow.type === "table") {
         window = loadGeneratedTable(generatedWindow, tables);
-      } else if (
-        generatedWindow.type === "map" ||
-        generatedWindow.type === "timechart"
-      ) {
-        const chart =
-          generatedWindow.type === "map" ?
-            loadGeneratedMap(generatedWindow)
-          : loadGeneratedTimechart(generatedWindow);
+      } else if (generatedWindow.type === "map") {
+        const map = loadGeneratedMap(generatedWindow, workspace);
+        window = map.window;
+        links.push(
+          ...map.links.map(({ sourceWindowId, options }) => ({
+            w1_id: sourceWindowId ? windowIds.get(sourceWindowId)! : id,
+            w2_id: id,
+            options,
+          })),
+        );
+      } else if (generatedWindow.type === "timechart") {
+        const chart = loadGeneratedTimechart(generatedWindow);
         window = chart.window;
         links.push(
-          ...chart.linkOptions.map((options) => ({ windowId: id, options })),
+          ...chart.linkOptions.map((options) => ({
+            w1_id: id,
+            w2_id: id,
+            options,
+          })),
         );
       } else {
         window = {
@@ -97,7 +111,7 @@ export const loadGeneratedWorkspaces = async (
         windows,
         connection_id: connectionId,
         ...metadata,
-        ...(config === "shared" && { published: true }),
+        ...(config && { published: true }),
         ...(toolUseId && { source: { tool_use_id: toolUseId } }),
         layout_mode: "fixed",
       },
@@ -105,11 +119,9 @@ export const loadGeneratedWorkspaces = async (
     );
     if (links.length) {
       await dbs.links.insertMany(
-        links.map(({ windowId, options }) => ({
-          w1_id: windowId,
-          w2_id: windowId,
+        links.map((link) => ({
+          ...link,
           workspace_id: inserted.id,
-          options,
           ...metadata,
         })),
       );

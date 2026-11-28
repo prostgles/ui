@@ -4,6 +4,7 @@ import { usePrgl } from "src/pages/ProjectConnection/PrglContextProvider";
 import type { DBSchemaTableWithRenderInfo } from "../../../Dashboard/getTables";
 import { ViewMoreSmartCardList } from "../../../SmartForm/SmartFormField/ViewMoreSmartCardList";
 import { RenderColumnButton } from "../../RenderColumn/RenderColumnButton";
+import { NESTED_DATA_TYPE } from "../../tableUtils/getColumnsWithInfo";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import type { ColumnConfigNested } from "@common/ColumnConfig/ColumnConfig";
 import { getLinkedRecordsFilter } from "./getLinkedRecordsFilter";
@@ -19,6 +20,7 @@ export const NestedColumnRenderRecords = ({
   parentRow,
   rootTableName,
   shownColumns,
+  recordLabel,
 }: {
   column: ColumnConfigNested;
   table: DBSchemaTableWithRenderInfo;
@@ -27,22 +29,34 @@ export const NestedColumnRenderRecords = ({
   parentRow: Record<string, unknown>;
   rootTableName: string;
   shownColumns: ColumnConfigWithInfo[];
+  recordLabel: React.ReactNode;
 }) => {
   const { db, methods, sql } = usePrgl();
   const previewLimit = column.nested.limit ?? rows.length;
   const isAggregate = shownColumns.some(
     (column) => column.computedConfig?.funcDef.isAggregate,
   );
+  const [singleColumn] =
+    !isAggregate && shownColumns.length === 1 ? shownColumns : [];
+  const buttonColumn =
+    singleColumn ?
+      {
+        ...singleColumn,
+        nested: column.nested,
+        style: { ...singleColumn.style, ...column.style },
+      }
+    : { ...column, ...NESTED_DATA_TYPE };
+  const rootTable = tables.find((table) => table.name === rootTableName);
   const linkedRecordsFilter = getLinkedRecordsFilter({
     column,
     parentRow,
     nestedRow: undefined,
     rootTableName,
-    rootTable: tables.find((table) => table.name === rootTableName),
+    rootTable,
     table,
   });
   return (
-    <div className="flex-row-wrap gap-p25">
+    <div className="NestedColumnRenderRecords flex-row-wrap gap-p25 min-w-0 max-w-full">
       {rows.slice(0, previewLimit).map((row, index) => {
         const filter = getLinkedRecordsFilter({
           column,
@@ -50,16 +64,12 @@ export const NestedColumnRenderRecords = ({
           nestedRow: row,
           parentRow,
           rootTableName,
-          rootTable: tables.find((table) => table.name === rootTableName),
+          rootTable,
         });
         return (
           <RenderColumnButton
             key={index}
-            column={{
-              ...column,
-              udt_name: "jsonb",
-              tsDataType: "any[]",
-            }}
+            column={buttonColumn}
             row={row}
             table={table}
             tables={tables}
@@ -71,24 +81,25 @@ export const NestedColumnRenderRecords = ({
                 popupTitle: column.label || column.name,
               }
             }
+            defaultToCard={!isAggregate && shownColumns.length > 1}
           >
-            {isAggregate ?
-              <FlexRow className="gap-p5 ai-center">
-                {shownColumns.map((column) => (
-                  <RenderValue
-                    key={column.name}
-                    column={column}
-                    value={row[column.name]}
-                    style={{ color: "inherit" }}
-                  />
-                ))}
-              </FlexRow>
-            : <LinkedRecordSummary
-                row={row}
-                shownNestedColumns={shownColumns}
-                table={table}
-              />
-            }
+            {recordLabel ??
+              (isAggregate ?
+                <FlexRow className="gap-p5 ai-center">
+                  {shownColumns.map((column) => (
+                    <RenderValue
+                      key={column.name}
+                      column={column}
+                      value={row[column.name]}
+                      style={{ color: "inherit" }}
+                    />
+                  ))}
+                </FlexRow>
+              : <LinkedRecordSummary
+                  row={row}
+                  shownNestedColumns={shownColumns}
+                  table={table}
+                />)}
           </RenderColumnButton>
         );
       })}

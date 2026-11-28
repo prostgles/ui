@@ -1,5 +1,6 @@
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { DEFAULT_EMAIL_VERIFICATION_TEMPLATE } from "../../../common/OAuthUtils";
+import type { DBSSchema } from "../../../common/publishUtils";
 import { startMockSMTPServer } from "../mockSMTPServer";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { test, expect } from "../utils/fixtures";
@@ -148,25 +149,29 @@ test("login rate limits handle stale sessions and email confirmation", async ({
         },
         emailTemplate: DEFAULT_EMAIL_VERIFICATION_TEMPLATE,
       },
-    } as const;
-    await test.step("SMTP configuration validates the former mock hostname instead of bypassing it", async () => {
+    } satisfies NonNullable<DBSSchema["database_configs"]["auth_providers"]>;
+    await test.step("config inserts and updates reject the unreachable SMTP hostname", async () => {
+      const invalidHost = "prostgles-test-mock";
+      const auth_providers = {
+        ...authProviders,
+        email: {
+          ...authProviders.email,
+          smtp: { ...authProviders.email.smtp, host: invalidHost },
+        },
+      } satisfies typeof authProviders;
+      const databaseConfigs = admin.db.database_configs!;
+      const smtpError = { message: expect.stringContaining(invalidHost) };
       await expect(
-        admin.db.database_configs!.update(
-          {},
-          {
-            auth_providers: {
-              ...authProviders,
-              email: {
-                ...authProviders.email,
-                smtp: {
-                  ...authProviders.email.smtp,
-                  host: "prostgles-test-mock",
-                },
-              },
-            },
-          },
-        ),
-      ).rejects.toBeTruthy();
+        databaseConfigs.insert({
+          db_host: "localhost",
+          db_port: 5432,
+          db_name: "invalid_smtp",
+          auth_providers,
+        }),
+      ).rejects.toMatchObject(smtpError);
+      await expect(
+        databaseConfigs.update({}, { auth_providers }),
+      ).rejects.toMatchObject(smtpError);
     });
     await admin.db.database_configs!.update(
       {},

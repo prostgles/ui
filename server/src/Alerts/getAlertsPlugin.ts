@@ -1,9 +1,6 @@
 import type { PluginDefinition } from "@src/Plugins/Plugins";
-import {
-  createJobDefiner,
-  type GetClientDBHandlers,
-  type JobsOptions,
-} from "prostgles-server";
+import { type GetClientDBHandlers, type JobsOptions } from "prostgles-server";
+import { createJobDefiner } from "@src/cli/overrides/createJobDefiner";
 import { parseCronSchedule } from "prostgles-server/dist/Jobs/cronSchedule";
 import { connectionManager, type DBS } from "..";
 import type { ProstglesContext } from "../schemaConfig";
@@ -11,6 +8,7 @@ import type { AlertsOptions } from "./AlertTypes";
 import type { EmailOutboxOptions } from "../Emails/EmailOutboxTypes";
 import { enqueueAlerts } from "./enqueueAlerts";
 import {
+  alertChannelsJoinName,
   getAlertTableNames,
   getAlertTables,
   type AlertSchema,
@@ -63,12 +61,14 @@ export const getAlertsPlugin = (
   const defineJob = createJobDefiner<void, ProstglesContext>();
   const jobDefinitions = {
     __prostgles_alertSchedule: defineJob({
+      display: { title: "Schedule alerts", icon: "CalendarClock" },
       trigger: { type: "schedule", cron: "* * * * * *" },
       retention: { succeeded: { maxCount: 1 }, failed: "7d" },
       onConflict: "skip",
       run: ({ dbo }) => enqueueAlerts(dbo, options, dbs, syncUsers),
     }),
     __prostgles_alertDelivery: defineJob({
+      display: { title: "Deliver alert", icon: "BellOutline" },
       trigger: {
         type: "row",
         table: names.deliveries,
@@ -98,7 +98,18 @@ export const getAlertsPlugin = (
     tableOptions: getAlertTableOptions(names),
     tableConfig: {
       [names.channels]: {
-        info: { label: "Alert channels" },
+        getJoins: () => [
+          {
+            tables: [names.alerts, names.channels],
+            on: [
+              {
+                $joinName: alertChannelsJoinName,
+                $sql: ({ left, right }) =>
+                  `${left("channels")} ? ${right("id")}`,
+              },
+            ],
+          },
+        ],
         isLookupTable: {
           values: Object.fromEntries(
             channelNames.map((channel) => [channel, {}]),

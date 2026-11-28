@@ -208,13 +208,6 @@ button.fade-in,
   border-color: var(--b-default);
 }
 
-:root {
-  --btn-hover-bg: #dbdbdb;
-}
-:root.dark-theme {
-  --btn-hover-bg: var(--li-hover-bg);
-}
-
 .btn-default,
 .btn-icon,
 .btn-text {
@@ -224,8 +217,17 @@ button.fade-in,
   filter: brightness(1.5);
 }
 
+.btn-card {
+  border: 1px solid var(--b-color);
+  border-radius: 0.5em;
+  color: inherit;
+}
+.btn-card:hover {
+  border-color: var(--active);
+}
+
 .btn-icon:hover {
-  background: var(--btn-hover-bg);
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .btn-faded {

@@ -98,6 +98,7 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
         executionMode,
         userInputValue,
         autoApproveAllTools,
+        jobRunId: undefined,
       });
     },
   }),

@@ -13,6 +13,7 @@ export const CardHeader = ({
   w,
   table,
   cardFields,
+  headerButtons,
   indexedRow,
   indexedRows,
   rowIndex,
@@ -24,7 +25,9 @@ export const CardHeader = ({
   onDataChanged,
   setDraggedRow,
   props: cardViewProps,
-}: Omit<CardViewRowProps, "cardOpts">) => {
+}: Omit<CardViewRowProps, "cardOpts"> & {
+  headerButtons: React.ReactNode[];
+}) => {
   const { headerColumn, avatarColumn, avatarConfig, subHeaderColumns } =
     cardFields;
   const row = indexedRow.data;
@@ -84,9 +87,10 @@ export const CardHeader = ({
         />
       )}
       <FlexRow
-        className="CardHeader_controls relative f-0 gap-0"
+        className="CardHeader_controls relative f-0 gap-p25"
         style={{ zIndex: 1 }}
       >
+        {headerButtons}
         <AuditTrailButton
           table={table}
           row={indexedRow.data}

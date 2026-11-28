@@ -224,6 +224,14 @@ module.exports = {
           from: cMapsDir,
           to: "cmaps/",
         },
+        /* Needed to load MVT tiles after client dependencies are removed. */
+        {
+          from: path.resolve(
+            __dirname,
+            "../node_modules/@loaders.gl/mvt/dist/mvt-worker.js",
+          ),
+          to: "mvt-worker.js",
+        },
       ],
     }),
     // new (require("webpack-bundle-analyzer").BundleAnalyzerPlugin)(),

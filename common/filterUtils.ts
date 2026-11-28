@@ -1,145 +1,45 @@
 import {
+  CORE_FILTER_TYPES,
+  FTS_FILTER_TYPES,
+  NUMERIC_FILTER_TYPES,
+  TEXT_FILTER_TYPES,
+} from "./filterOperators";
+import {
+  JOINED_FILTER_TYPES,
+  type BaseFilter,
+  type DetailedFilter as DashboardFilter,
+  type DetailedFilterField,
+  type DetailedFilterGroup,
+  type FilterSearchColumn,
+  type DetailedJoinedFilter as JoinedFilter,
+} from "./DashboardTypes";
+import {
   type ContextDataObject,
   type ContextValue,
   isObject,
 } from "./publishUtils";
-import type { JoinPath, ParsedJoinPath, SelectFunction } from "prostgles-types";
+import type { SelectFunction } from "prostgles-types";
 
 type AnyObject = Record<string, any>;
 
 export const isDefined = <T>(v: T | undefined | void): v is T =>
   v !== undefined && v !== null;
 
-export const CORE_FILTER_TYPES = [
-  { key: "=", label: "=" },
-  { key: "$eq", label: "=" },
-  { key: "<>", label: "!=" },
-  { key: "$ne", label: "!=" },
-  { key: "$in", label: "in" },
-  { key: "$nin", label: "not in" },
-  { key: "not null", label: "is not null" },
-  { key: "null", label: "is null" },
-  { key: "$term_highlight", label: "contains" },
-] as const;
-
-export const FTS_FILTER_TYPES = [
-  {
-    key: "@@.to_tsquery",
-    label: "search",
-    subLabel:
-      "(to_tsquery) normalizes each token into a lexeme using the specified or default configuration, and discards any tokens that are stop words according to the configuration",
-  },
-  {
-    key: "@@.plainto_tsquery",
-    label: "plain search",
-    subLabel:
-      "(plainto_tsquery) The text is parsed and normalized much as for to_tsvector, then the & (AND) tsquery operator is inserted between surviving words",
-  },
-  {
-    key: "@@.phraseto_tsquery",
-    label: "phrase search",
-    subLabel:
-      "(phraseto_tsquery) phraseto_tsquery behaves much like plainto_tsquery, except that it inserts the <-> (FOLLOWED BY) operator between surviving words instead of the & (AND) operator. Also, stop words are not simply discarded, but are accounted for by inserting <N> operators rather than <-> operators. This function is useful when searching for exact lexeme sequences, since the FOLLOWED BY operators check lexeme order not just the presence of all the lexemes",
-  },
-  {
-    key: "@@.websearch_to_tsquery",
-    label: "web search",
-    subLabel:
-      "(websearch_to_tsquery) Unlike plainto_tsquery and phraseto_tsquery, it also recognizes certain operators. Moreover, this function will never raise syntax errors, which makes it possible to use raw user-supplied input for search. The following syntax is supported",
-  },
-] as const;
-const likeInfo =
-  "Operators: '%' - match any sequence of characters; '_' - match any single character " as const;
-export const TEXT_FILTER_TYPES = [
-  {
-    key: "$ilike",
-    label: "ilike",
-    subLabel: "Case-insensitive text search. " + likeInfo,
-  },
-  {
-    key: "$like",
-    label: "like",
-    subLabel: "Case-sensitive text search. " + likeInfo,
-  },
-  { key: "$nilike", label: "not ilike" },
-  { key: "$nlike", label: "not like" },
-  // { key: "$term_highlightNOT", label: "DOES NOT CONTAIN"},
-] as const;
-
-export const NUMERIC_FILTER_TYPES = [
-  { key: "$between", label: "between" },
-  { key: ">", label: ">" },
-  { key: ">=", label: ">=" },
-  { key: "<", label: "<" },
-  { key: "<=", label: "<=" },
-  { key: "$gt", label: ">" },
-  { key: "$gte", label: ">=" },
-  { key: "$lt", label: "<" },
-  { key: "$lte", label: "<=" },
-] as const;
-
-export const DATE_FILTER_TYPES = [
-  { key: "$age", label: "age at start of day" },
-  { key: "$ageNow", label: "age" },
-  { key: "$duration", label: "duration" },
-] as const;
-
-export const GEO_FILTER_TYPES = [
-  { key: "$ST_DWithin", label: "within" },
-] as const;
-
-export type FilterType =
-  | (typeof CORE_FILTER_TYPES)[number]["key"]
-  | (typeof FTS_FILTER_TYPES)[number]["key"]
-  | (typeof TEXT_FILTER_TYPES)[number]["key"]
-  | (typeof NUMERIC_FILTER_TYPES)[number]["key"]
-  | (typeof DATE_FILTER_TYPES)[number]["key"]
-  | (typeof GEO_FILTER_TYPES)[number]["key"];
-
-export type BaseFilter = {
-  minimised?: boolean;
-  disabled?: boolean;
-};
-export const JOINED_FILTER_TYPES = [
-  "$existsJoined",
-  "$notExistsJoined",
-] as const;
-type ComplexFilterDetailed =
-  | {
-      type: "controlled";
-      funcName: string | undefined;
-      argsLeftToRight: boolean;
-      comparator: string;
-      otherField?: string | null;
-    }
-  | {
-      type: "$filter";
-      leftExpression: Record<string, any>;
-    };
-export type DetailedFilterBase = BaseFilter & {
-  fieldName: string;
-  /** Restrict a term search to configured columns, including joined columns. */
-  searchColumns?: TermSearchColumn[];
-  type?: FilterType;
-  value?: any;
-  contextValue?: ContextValue;
-  ftsFilterOptions?: {
-    lang: string;
-  };
-  complexFilter?: ComplexFilterDetailed;
-};
-export type DetailedJoinedFilter = BaseFilter & {
-  type: (typeof JOINED_FILTER_TYPES)[number];
-  path: (string | JoinPath)[];
-  filter: DetailedFilterBase | GroupedDetailedFilter;
-};
-export type DetailedFilter = DetailedFilterBase | DetailedJoinedFilter;
-export type TermSearchColumn = {
-  name: string;
-  expression?: SelectFunction;
-  path?: ParsedJoinPath[];
-  filter?: DetailedFilter[];
-};
+export {
+  CORE_FILTER_TYPES,
+  DATE_FILTER_TYPES,
+  FTS_FILTER_TYPES,
+  GEO_FILTER_TYPES,
+  NUMERIC_FILTER_TYPES,
+  TEXT_FILTER_TYPES,
+} from "./filterOperators";
+export type { FilterType } from "./DashboardTypes";
+export type { BaseFilter };
+export { JOINED_FILTER_TYPES };
+export type DetailedFilterBase = DetailedFilterField<SelectFunction>;
+export type DetailedJoinedFilter = JoinedFilter<SelectFunction>;
+export type DetailedFilter = DashboardFilter<SelectFunction>;
+export type TermSearchColumn = FilterSearchColumn<SelectFunction>;
 export type DetailedGroupFilter =
   { $and: DetailedFilter[] } | { $or: DetailedFilter[] };
 
@@ -499,9 +399,7 @@ export const getTableFilterFromDetailedGroupFilter = (
   return getSmartGroupFilter(filterItems, undefined, operand);
 };
 
-export type GroupedDetailedFilter =
-  | { $and: (DetailedFilter | GroupedDetailedFilter)[] }
-  | { $or: (DetailedFilter | GroupedDetailedFilter)[] };
+export type GroupedDetailedFilter = DetailedFilterGroup<SelectFunction>;
 
 export const flattenGroupedFilter = (
   filter: GroupedDetailedFilter,

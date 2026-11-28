@@ -3,7 +3,7 @@ import { omitKeys } from "prostgles-types";
 import type { editor } from "../../../client/src/dashboard/W_SQL/monacoEditorTypes";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
-import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/refreshModels";
+import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 import { expect, test } from "./fixtures";
 import {
   getMonacoEditorBySelector,
@@ -229,30 +229,46 @@ void defineAgenticWorkflow(
     await page.getByTestId("AskLLM.popup").getByTestId("Popup.close").click();
     await openDefinition();
     const editorSelector = '[data-command="AgenticWorkflow"]';
-    const getSuggestions = async (afterText: string) => {
-      const monacoEditor = await getMonacoEditorBySelector(
-        page,
-        editorSelector,
-      );
-      await monacoEditor.evaluate(async (node, afterText) => {
-        const { editorRef } = node.parentElement as HTMLElement & {
-          editorRef: editor.IStandaloneCodeEditor;
-        };
-        const model = editorRef.getModel()!;
-        const offset = model.getValue().indexOf(afterText) + afterText.length;
-        editorRef.focus();
-        editorRef.setPosition(model.getPositionAt(offset));
-        editorRef.trigger("test", "hideSuggestWidget", undefined);
-        await editorRef.getAction("editor.action.triggerSuggest")!.run();
-      }, afterText);
-      const suggestions = page.locator(".suggest-widget.visible .label-name");
-      await expect(suggestions.first()).toBeVisible();
-      return suggestions.allTextContents();
+    const workflowView = page.getByTestId("AgenticWorkflow");
+    const editorContainer = workflowView
+      .getByTestId("MonacoEditor")
+      .filter({ visible: true });
+    type MonacoEditorContainer = HTMLElement & {
+      editorRef: editor.IStandaloneCodeEditor;
     };
-    await expect
-      .poll(() => getSuggestions("tableHandlers."))
-      .toContain("workflow_items");
-    expect(await getSuggestions("tableHandlers.")).not.toContain(
+    const expectSuggestion = async (
+      afterText: string,
+      expectedSuggestion: string,
+      absentSuggestion?: string,
+    ) => {
+      const suggestions = editorContainer.locator(
+        ".suggest-widget.visible .label-name",
+      );
+      await expect(async () => {
+        await editorContainer.evaluate(
+          async ({ editorRef }: MonacoEditorContainer, afterText) => {
+            const model = editorRef.getModel()!;
+            const offset = model.getValue().indexOf(afterText);
+            if (offset < 0)
+              throw new Error(`Missing editor text: ${afterText}`);
+            editorRef.focus();
+            editorRef.setPosition(
+              model.getPositionAt(offset + afterText.length),
+            );
+            editorRef.trigger("test", "hideSuggestWidget", undefined);
+            await editorRef.getAction("editor.action.triggerSuggest")!.run();
+          },
+          afterText,
+        );
+        await expect(suggestions.first()).toBeVisible();
+        const labels = await suggestions.allTextContents();
+        expect(labels).toContain(expectedSuggestion);
+        if (absentSuggestion) expect(labels).not.toContain(absentSuggestion);
+      }).toPass({ timeout: 30_000 });
+    };
+    await expectSuggestion(
+      "tableHandlers.",
+      "workflow_items",
       "workflow_items_created_later",
     );
     await page.keyboard.press("Escape");
@@ -267,7 +283,7 @@ void defineAgenticWorkflow(
       (await projectClient.db.workflow_items!.getInfo!()).uniqueColumnGroups,
     ).toContainEqual(expect.arrayContaining(["group_id", "id"]));
     /* Refresh suggestions that were opened before the schema changed. */
-    await getSuggestions("tableHandlers.");
+    await expectSuggestion("tableHandlers.", "workflow_items");
     await projectClient.sql!(
       "CREATE TABLE workflow_items_created_later (created_label text NOT NULL)",
     );
@@ -280,13 +296,9 @@ void defineAgenticWorkflow(
         return files["defineAgenticWorkflow.ts"];
       })
       .toContain("workflow_items_created_later");
-    await expect
-      .poll(() => getSuggestions("tableHandlers."), { timeout: 30_000 })
-      .toContain("workflow_items_created_later");
+    await expectSuggestion("tableHandlers.", "workflow_items_created_later");
     await page.keyboard.press("Escape");
-    await expect
-      .poll(() => getSuggestions("find({ "))
-      .toContain("created_label");
+    await expectSuggestion("find({ ", "created_label");
     await page.keyboard.press("Escape");
     expect(await getMonacoValue(page, editorSelector)).toBe(schemaDraft);
 
@@ -368,18 +380,10 @@ void defineAgenticWorkflow(
     );
 
     /* Live logs preserve the definition draft and scroll position across tab switches. */
-    const workflowView = page.getByTestId("AgenticWorkflow");
     const runningDraft = `${correctedDefinition}\n${"/* Unsaved draft line */\n".repeat(60)}`;
     await monacoType(page, editorSelector, runningDraft, { keyPressDelay: 0 });
-    const definitionEditor = await (
-      await getMonacoEditorBySelector(page, editorSelector)
-    ).evaluateHandle(
-      (node) =>
-        (
-          node.parentElement as HTMLElement & {
-            editorRef: editor.IStandaloneCodeEditor;
-          }
-        ).editorRef,
+    const definitionEditor = await editorContainer.evaluateHandle(
+      ({ editorRef }: MonacoEditorContainer) => editorRef,
     );
     await definitionEditor.evaluate((editor) => editor.setScrollTop(200));
     await db.agentic_workflow_runs!.update(
@@ -410,12 +414,15 @@ void defineAgenticWorkflow(
       .getByRole("button", { name: "Definition", exact: true })
       .click();
     await expect(workflowView.locator(".monaco-editor")).toHaveCount(1);
-    expect(
-      await definitionEditor.evaluate((editor) => ({
-        value: editor.getValue(),
-        scrollTop: editor.getScrollTop(),
-      })),
-    ).toEqual({ value: runningDraft, scrollTop: 200 });
+    /* Monaco restores the viewport after laying out the visible editor. */
+    await expect
+      .poll(() =>
+        definitionEditor.evaluate((editor) => ({
+          value: editor.getValue(),
+          scrollTop: editor.getScrollTop(),
+        })),
+      )
+      .toEqual({ value: runningDraft, scrollTop: 200 });
     await definitionEditor.dispose();
     await db.agentic_workflow_runs!.update(
       { id: workflowRun.id },
@@ -509,6 +516,7 @@ void defineAgenticWorkflow(
       expect(receivedLargeToolInput).toBe(false);
       await page.getByTestId("AgenticWorkflow.openToolCall").click();
       const tablePopup = page.getByTestId("ToolCall");
+      await expect(tablePopup).toBeVisible({ timeout: 15_000 });
       const cardList = tablePopup.locator(".DatabaseToolCall");
       const tableLabel =
         connection.table_options?.[tableName]?.label ?? tableName;
@@ -522,7 +530,7 @@ void defineAgenticWorkflow(
       await expect(cardList.locator("#orderbycomp")).toHaveCount(0);
       return tablePopup;
     };
-    /* Activity results retain table labels and icons, showing only returned fields. */
+    /* Insert cards retain table labels and icons while showing the submitted fields. */
     const filteredTable = await openActivityToolCall("workflow_items", 1);
     expect(receivedLargeToolOutput).toBe(true);
     expect(receivedLargeToolInput).toBe(true);
@@ -547,7 +555,8 @@ void defineAgenticWorkflow(
       await expect(icon).toHaveAttribute("d", configuredTableIconPath!);
     }
     await expect(filteredTable).not.toContainText("inserted row");
-    await expect(filteredTable).toContainText(activityOutputMarker);
+    await expect(filteredTable).toContainText(activityInputMarker);
+    await expect(filteredTable).not.toContainText(activityOutputMarker);
     await expect(filteredTable).not.toContainText("same id");
     await expect(filteredTable).not.toContainText("same group");
     const recordFields = filteredTable.locator(".SmartCard .SmartCardCol");
@@ -682,7 +691,7 @@ void defineAgenticWorkflow(
     );
     await selectedFieldsTable.getByTestId("Popup.close").click();
 
-    await test.step("Database details preserve returned fields, filters and row order", async () => {
+    await test.step("Database details preserve insert inputs, query results and row order", async () => {
       const resultScenarios = [
         {
           tableName: "workflow_items",
@@ -746,8 +755,16 @@ void defineAgenticWorkflow(
         },
         {
           tableName: "workflow_items_single_key",
+          toolName: "insert",
+          input: { data: { id: 9 } },
+          output: { structuredContent: {} },
+          rows: [{ id: 9 }],
+        },
+        {
+          tableName: "workflow_items_single_key",
           toolName: "insertMany",
-          input: { data: [{ id: 9 }, { id: 8 }], returning: "*" },
+          input: { data: [{ id: 9 }, { id: 8 }] },
+          output: { content: [] },
           rows: [{ id: 9 }, { id: 8 }],
         },
         {
@@ -763,10 +780,11 @@ void defineAgenticWorkflow(
           rows: [],
         },
       ];
-      for (const { tableName, toolName, input, rows } of resultScenarios) {
+      for (const scenario of resultScenarios) {
+        const { tableName, toolName, input, output, rows } = scenario;
         await updateActivity(
           { tableName, ...input },
-          { structuredContent: rows },
+          output ?? { structuredContent: rows },
           toolName,
         );
         const resultPopup = await openActivityToolCall(tableName, rows.length);
@@ -835,8 +853,9 @@ void defineAgenticWorkflow(
       [{ type: "text", text: JSON.stringify([{ group_id: 0, id: 0 }]) }],
     ]) {
       await updateActivity(
-        { tableName: "workflow_items", data: { group_id: 9, id: 9 } },
+        { tableName: "workflow_items", filter: { group_id: 0, id: 0 } },
         { content },
+        "find",
       );
       const textResultTable = await openActivityToolCall("workflow_items", 1);
       await expect(textResultTable.locator(".SmartCardCol")).toHaveCount(2);
@@ -866,7 +885,7 @@ void defineAgenticWorkflow(
         output: { content: [{ type: "text", text: "Deleted" }] },
         expectedText: "Deleted",
       },
-      ...["insert", "insertMany", "update", "delete"].map((toolName) => ({
+      ...["update", "delete"].map((toolName) => ({
         toolName,
         output: { content: [] },
         expectedText: "No result returned",
@@ -954,11 +973,16 @@ void defineAgenticWorkflow(
             source: { title: "Source", type: "custom", dataType: "string" },
             destination: {
               title: "Destination",
-              type: "custom",
-              dataType: "string",
+              type: "string",
               defaultValue: "Default destination",
             },
-            table: { title: "Table", type: "table-name", optional: true },
+            table: { title: "Table", type: "TableLookup", optional: true },
+            tables: { type: "TableLookup[]", optional: true },
+            columns: {
+              type: "ColumnLookup[]",
+              filter: { table: "workflow_items" },
+              optional: true,
+            },
             file: {
               title: "File",
               type: "file-path",
@@ -969,14 +993,59 @@ void defineAgenticWorkflow(
               title: "Filter",
               type: "table-filter",
               tableName: "workflow_items",
+              defaultValue: { id: 1 },
+              optional: true,
+            },
+            emptyFilter: {
+              title: "Empty filter",
+              type: "table-filter",
+              tableName: "workflow_items",
               optional: true,
             },
             columnValue: {
               title: "Column value",
-              type: "table-column-value",
-              tableName: "workflow_items",
-              columnName: "label",
+              type: "ValueLookup",
+              table: "workflow_items",
+              column: "label",
               optional: true,
+            },
+            columnValues: {
+              title: "Column values",
+              type: "ValueLookup[]",
+              table: "workflow_items",
+              column: "id",
+              optional: true,
+            },
+            column: {
+              title: "Column",
+              type: "ColumnLookup",
+              filter: { table: "workflow_items" },
+              optional: true,
+            },
+            legacyColumn: {
+              title: "Legacy column",
+              type: "table-column",
+              tableName: "workflow_items",
+              optional: true,
+            },
+            legacyReference: {
+              title: "Legacy reference",
+              type: "table-and-column",
+              optional: true,
+            },
+            mode: {
+              title: "Mode",
+              enum: ["preview", "run"],
+              defaultValue: "preview",
+            },
+            count: { title: "Count", type: "number", defaultValue: 0 },
+            enabled: { title: "Enabled", type: "boolean", defaultValue: false },
+            date: { title: "Date", type: "Date", defaultValue: "2026-11-16" },
+            nullableText: {
+              title: "Nullable text",
+              type: "string",
+              nullable: true,
+              defaultValue: "Default text",
             },
           },
         },
@@ -985,6 +1054,8 @@ void defineAgenticWorkflow(
     const runInputValues = {
       source: "Run source",
       destination: "Run destination",
+      filter: { id: 0 },
+      nullableText: null,
     };
     await db.agentic_workflow_runs!.update(
       { id: workflowRun.id },
@@ -1026,6 +1097,102 @@ void defineAgenticWorkflow(
     }
     await expect(sourceInput).toHaveValue(runInputValues.source);
     await expect(destinationInput).toHaveValue(runInputValues.destination);
+    /* Filters without saved or default values still expose the filter editor. */
+    const emptyFilterButton = workflowInputs.getByTitle(
+      "Empty filter (optional)",
+      { exact: true },
+    );
+    await emptyFilterButton.click();
+    await expect(page.getByTestId("FilterWrapper")).toHaveCount(0);
+    await expect(page.getByTestId("SmartAddFilter")).toBeVisible();
+    await page.getByTestId("RenderFilter.done").click();
+    /* Saved filters are visible, and clearing them overrides saved/default filters. */
+    const editFilter = workflowInputs.getByTitle("Filter (optional)", {
+      exact: true,
+    });
+    await editFilter.click();
+    const filterControl = page.getByTestId("FilterWrapper");
+    await expect(filterControl).toHaveCount(1);
+    await expect(filterControl.getByRole("spinbutton")).toHaveValue("0");
+    await filterControl.getByTestId("FilterWrapper.deleteFilter").click();
+    await expect(filterControl).toHaveCount(0);
+    await page.getByTestId("RenderFilter.done").click();
+    /* JSONB defaults preserve zero/false, dates stay strings, and null is not replaced. */
+    const countInput = workflowInputs.getByRole("spinbutton", {
+      name: "Count",
+      exact: true,
+    });
+    await expect(countInput).toHaveValue("0");
+    await expect(
+      workflowInputs.getByRole("checkbox", { name: "Enabled", exact: true }),
+    ).not.toBeChecked();
+    await expect(
+      workflowInputs.getByLabel("Date", { exact: true }),
+    ).toHaveValue("2026-11-16");
+    await expect(workflowInputs.locator('[data-key="mode"]')).toContainText(
+      "preview",
+    );
+    await expect(
+      workflowInputs.locator('[data-key="nullableText"]'),
+    ).not.toContainText("Default text");
+    await countInput.fill("2");
+    await countInput.fill("0");
+    /* Decimal formatting is normalized before server validation. */
+    await countInput.fill("1.50");
+
+    /* Invalid JSONB values fail before creating a run, including lookup filters. */
+    for (const invalidInput of [
+      { count: "0" },
+      { mode: "invalid" },
+      { columnValue: "missing workflow label" },
+      { column: { table: "workflow_items_single_key", column: "id" } },
+    ]) {
+      await expect(
+        methods!.startAgenticWorkflow!({
+          workflowId: workflow.id,
+          userInputValue: { ...runInputValues, ...invalidInput },
+          executionMode: "series",
+          autoApproveAllTools: true,
+        }),
+      ).rejects.toBeTruthy();
+    }
+    expect(
+      await db.agentic_workflow_runs!.count({ workflow_id: workflow.id }),
+    ).toBe(1);
+
+    /* Shared column controls preserve legacy callback values and the JSONB shape. */
+    for (const inputKey of ["column", "legacyColumn", "legacyReference"]) {
+      await workflowInputs
+        .locator(`[data-key="${inputKey}"]`)
+        .getByRole("button")
+        .first()
+        .click();
+      await page
+        .getByTestId("SearchList")
+        .getByText("workflow_items.label", { exact: true })
+        .click();
+    }
+    /* Lookup arrays without defaults can be opened, selected and cleared. */
+    for (const [inputKey, optionLabel] of [
+      ["tables", "workflow_items"],
+      ["columns", "workflow_items.label"],
+    ] as const) {
+      const input = workflowInputs.locator(`[data-key="${inputKey}"]`);
+      for (let selectionAttempt = 0; selectionAttempt < 2; selectionAttempt++) {
+        await input.locator("button.select-button").click();
+        const option = page
+          .getByTestId("SearchList")
+          .getByRole("option")
+          .filter({
+            has: page.getByText(optionLabel, { exact: true }),
+          });
+        await option.click();
+        await page.keyboard.press("Escape");
+        await expect(input.locator(".Select_Chips")).toContainText(optionLabel);
+        if (!selectionAttempt)
+          await input.getByTitle("Reset selection").click();
+      }
+    }
     await destinationInput.fill("Edited destination");
     await expect(sourceInput).toHaveValue(runInputValues.source);
     await sourceInput.fill("");
@@ -1041,6 +1208,9 @@ void defineAgenticWorkflow(
     );
     await expect(sourceInput).toHaveValue("");
     await expect(destinationInput).toHaveValue("Next destination");
+    await editFilter.click();
+    await expect(filterControl).toHaveCount(0);
+    await page.getByTestId("RenderFilter.done").click();
     expect(
       (await db.agentic_workflow_runs!.findOne({ id: workflowRun.id }))
         ?.user_input_value,
@@ -1066,6 +1236,19 @@ void defineAgenticWorkflow(
       )
       .toMatchObject({
         state: { status: "completed" },
+        user_input_value: {
+          filter: {},
+          mode: "preview",
+          count: 1.5,
+          enabled: false,
+          date: "2026-11-16",
+          nullableText: null,
+          column: { table: "workflow_items", column: "label" },
+          legacyColumn: "label",
+          legacyReference: { tableName: "workflow_items", columnName: "label" },
+          tables: ["workflow_items"],
+          columns: [{ table: "workflow_items", column: "label" }],
+        },
       });
 
     /* Deleting the original chat leaves the saved workflow usable. */

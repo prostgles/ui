@@ -5,8 +5,7 @@ import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 export type ChartValues = Map<string, ColumnChartRanges>;
 
 export type ColumnChartRanges =
-  | ColumnChartRange
-  | { type: "nested"; children: Map<string, ColumnChartRange> };
+  ColumnChartRange | { type: "nested"; children: ChartValues };
 
 type ColumnChartRange = {
   type: "number" | "date";
@@ -39,6 +38,8 @@ export const fetchChartRangeValues = async (
     const children = new Map<string, ColumnChartRange>();
     await Promise.all(
       column.nested.columns.map(async (child) => {
+        /* A deeper join collects its ranges against its own parent select. */
+        if (child.nested) return;
         const range = await fetchChartRangeValues({
           ...args,
           column: child,

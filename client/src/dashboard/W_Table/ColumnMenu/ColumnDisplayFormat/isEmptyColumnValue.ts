@@ -1,16 +1,35 @@
-import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
+import type {
+  ColumnConfigWithInfo,
+  NestedColumnConfig,
+} from "@common/ColumnConfig/ColumnConfig";
 import { isObject } from "prostgles-types";
 import { isFileAnnotationPreview } from "../../ManagedColumn/fileAnnotation";
-import { getColumnActions, getColumnFormat } from "./getFormatColumnSelect";
+import {
+  getColumnActions,
+  getColumnFormat,
+  getMappedValueColumn,
+} from "./getFormatColumnSelect";
+import { getAuditExecutionName } from "../../../AuditTrail/getAuditExecutionName";
 
 export const isEmptyColumnValue = (
-  column: Pick<ColumnConfigWithInfo, "name" | "format" | "info" | "nested">,
+  column: Pick<
+    ColumnConfigWithInfo,
+    "name" | "format" | "info" | "nested" | "computedConfig"
+  >,
   row: Record<string, unknown>,
 ): boolean => {
   const value = row[column.name];
   if (column.nested) return value == null;
   const format = getColumnFormat(column);
+  if (format?.type === "Mapped") {
+    return row[getMappedValueColumn(column, format)] == null;
+  }
+  const internalFormat =
+    format?.type === "Internal" ? format.params : undefined;
 
+  if (internalFormat?.component === "AuditExecutionName") {
+    return !getAuditExecutionName(row);
+  }
   if (format?.type === "Stopwatch") {
     return row[format.params.startColumn] == null;
   }
@@ -44,17 +63,17 @@ export const isEmptyColumnValue = (
       ((typeof url === "string" && url.trim()) || typeof url === "number")
     );
   }
-  if (format?.type === "Internal") {
-    const { params } = format;
-    if (params.component === "Alert") {
-      return !(params.field === "definition" && value === null);
+  if (internalFormat) {
+    if (internalFormat.component === "Alert") {
+      return !(internalFormat.field === "definition" && value === null);
     }
-    const joinedValue = row[params.dataKey];
+    if (!("dataKey" in internalFormat)) return true;
+    const joinedValue = row[internalFormat.dataKey];
     const joinedRow = Array.isArray(joinedValue) ? joinedValue[0] : joinedValue;
-    if (params.component === "FileAnnotation") {
+    if (internalFormat.component === "FileAnnotation") {
       return !isFileAnnotationPreview(joinedRow);
     }
-    if (params.component === "File") {
+    if (internalFormat.component === "File") {
       return !(
         isObject(joinedRow) &&
         typeof joinedRow.id === "string" &&
@@ -63,4 +82,27 @@ export const isEmptyColumnValue = (
     }
   }
   return true;
+};
+
+export const getNestedFallbackColumn = (
+  nested: NestedColumnConfig,
+  shownColumns: ColumnConfigWithInfo[],
+  rows: Record<string, unknown>[],
+) => {
+  if (!rows.length) return nested.fallbackColumn;
+  if (
+    !nested.fallbackOnEmpty ||
+    (nested.display && nested.display.type !== "values") ||
+    !shownColumns.length
+  )
+    return;
+  const empty = rows.every((row) =>
+    shownColumns.every(
+      ({ name, format }) =>
+        format?.type !== "Action" &&
+        format?.type !== "ActionColumns" &&
+        (row[name] == null || row[name] === ""),
+    ),
+  );
+  return empty ? nested.fallbackColumn : undefined;
 };

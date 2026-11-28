@@ -152,6 +152,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
         isReRun: Boolean(reRunToolUseId),
         mcp_tool_approval_requests_id: undefined,
         messageId: reRunInfo.reRunToolUseMessage.id,
+        jobRunId: undefined,
       });
 
       const { content } = result;

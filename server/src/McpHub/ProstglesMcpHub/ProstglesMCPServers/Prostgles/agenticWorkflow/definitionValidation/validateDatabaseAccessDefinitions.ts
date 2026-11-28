@@ -9,6 +9,7 @@ import type {
 import type { ProxyCallDataDefinitions } from "../runtimeSdk/defineAgenticWorkflowHandlers.types";
 import { parseDDLStatements } from "./parseDDLStatements";
 import { quoteIdent } from "./quoteIdent";
+import { assertWorkflowSqlAllowed } from "../assertWorkflowSqlAllowed";
 
 export const validateDatabaseAccessDefinitions = async ({
   databaseAccessDefinitions,
@@ -35,6 +36,7 @@ export const validateDatabaseAccessDefinitions = async ({
     );
   }
 
+  assertWorkflowSqlAllowed(connection_id, databaseAccessDefinitions?.mode);
   const result = await (async () => {
     if (databaseAccessDefinitions?.mode === "custom") {
       const { tablePermissions, ddlStatements } = databaseAccessDefinitions;

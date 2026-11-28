@@ -3,12 +3,16 @@ import type {
   InternalColumnFormat,
   TableOptions,
 } from "@common/managedTableSchema";
-import type { getAlertTableNames } from "./getAlertTables";
+import {
+  alertChannelsJoinName,
+  type getAlertTableNames,
+} from "./getAlertTables";
 
 export const getAlertTableOptions = (
   names: ReturnType<typeof getAlertTableNames>,
 ): Record<string, Partial<TableOptions>> => ({
   [names.alerts]: {
+    label: "Alerts",
     managedTableType: "alerts",
     icon: "BellOutline",
     defaultColumns: [
@@ -24,33 +28,25 @@ export const getAlertTableOptions = (
     referenceDisplay: { columns: [{ name: "name" }] },
     card: {
       headerColumn: "name",
-      summaryFields: [
-        "enabled",
-        "user_filter",
-        "channels",
-        "definition",
-        "schedule",
-        "actions",
-      ],
+      subHeaderColumns: ["enabled", "schedule", "channels"],
+      summaryFields: ["definition", "user_filter", "actions"],
       layoutSections: [
         { items: ["id", "config_key", "created_by", "revision", "created_at"] },
       ],
     },
     columns: {
-      actions: {
-        label: "Actions",
-        format: {
-          type: "ActionColumns",
-          params: {
-            actions: [
-              { methodName: "previewAlert" },
-              { methodName: "sendTestAlert" },
-            ],
-          },
-        },
-      },
       name: { width: 220 },
       enabled: {
+        format: {
+          type: "Mapped",
+          params: {
+            column: "enabled",
+            values: {
+              true: { title: "Enabled" },
+              false: { title: "Disabled" },
+            },
+          },
+        },
         style: {
           type: "Conditional",
           defaultStyle: {
@@ -73,6 +69,12 @@ export const getAlertTableOptions = (
       },
       channels: {
         defaultRenderAs: getAlertColumnFormat("channels"),
+        nested: {
+          path: [{ table: names.channels, on: alertChannelsJoinName }],
+          columns: [{ name: "id", show: true }],
+          fallbackColumn: "channels",
+          display: { type: "drillable-records" },
+        },
       },
       definition: {
         label: "Rule",
@@ -88,6 +90,7 @@ export const getAlertTableOptions = (
     },
   },
   [names.deliveries]: {
+    label: "Alert deliveries",
     managedTableType: "alert-deliveries",
     icon: "BellCheckOutline",
     defaultColumns: [
@@ -155,6 +158,7 @@ export const getAlertTableOptions = (
       },
     },
   },
+  [names.channels]: { label: "Alert channels", card: { headerColumn: "id" } },
 });
 
 const getAlertColumnFormat = (field: AlertFieldName): InternalColumnFormat => ({

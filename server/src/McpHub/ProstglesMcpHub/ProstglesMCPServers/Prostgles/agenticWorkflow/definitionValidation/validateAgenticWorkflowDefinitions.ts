@@ -3,6 +3,7 @@ import { createWorkflowExecutionHandlers } from "../proxyHandlers/createWorkflow
 import type { ProxyCallDataDefinitions } from "../runtimeSdk/defineAgenticWorkflowHandlers.types";
 import { validateDatabaseAccessDefinitions } from "./validateDatabaseAccessDefinitions";
 import type { DBSSchema } from "@common/publishUtils";
+import { validateUserInputDefinitions } from "./validateUserInputDefinitions";
 
 export const validateAgenticWorkflowDefinitions = async (
   { definitions, usedTables }: ProxyCallDataDefinitions,
@@ -51,20 +52,7 @@ export const validateAgenticWorkflowDefinitions = async (
     "Validation error for databaseHandler usage:",
   );
 
-  Object.entries(userInput || {}).forEach(([inputName, inputDefinition]) => {
-    if (
-      inputDefinition.type === "table-filter" ||
-      inputDefinition.type === "table-column" ||
-      inputDefinition.type === "table-column-value" ||
-      inputDefinition.type === "table-column-values"
-    ) {
-      const tableName = inputDefinition.tableName;
-      ensureTablesExistInFutureSchema(
-        [tableName],
-        `Validation error for userInput definition ${inputName}:`,
-      );
-    }
-  });
+  if (userInput) validateUserInputDefinitions(tablesOrViews, userInput);
 
   const result = await createWorkflowExecutionHandlers(
     {

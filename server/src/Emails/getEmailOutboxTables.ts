@@ -13,7 +13,6 @@ export const getEmailOutboxTables = (
   const names = getEmailOutboxTableNames(options);
   return {
     templates: {
-      info: { label: "Email templates" },
       columns: {
         key: "TEXT PRIMARY KEY CHECK (length(trim(key)) > 0)",
         subject: "TEXT NOT NULL",
@@ -48,7 +47,6 @@ export const getEmailOutboxTables = (
       },
     },
     outbox: {
-      info: { label: "Email outbox" },
       publishRestrictions: { insert: false, update: false, delete: false },
       columns: {
         id: "UUID PRIMARY KEY DEFAULT gen_random_uuid()",

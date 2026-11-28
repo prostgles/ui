@@ -1,12 +1,10 @@
-import type { DBSSchema } from "@common/publishUtils";
+import type { UserInputDefinition } from "@common/mcp/userInputSchema";
 import { useState } from "react";
 import type { SingleGroupFilter } from "src/dashboard/AccessControl/OptionControllers/FilterControl";
 
 export type UseAgenticWorkflowUserInputReturn = ReturnType<typeof useUserInput>;
 export const useUserInput = (
-  userInput:
-    | DBSSchema["agentic_workflows"]["definition_data"]["userInput"]
-    | undefined,
+  userInput: UserInputDefinition | undefined,
   lastValueUsed: Record<string, unknown> | undefined,
 ) => {
   const [editedUserInputValue, setUserInputValue] =

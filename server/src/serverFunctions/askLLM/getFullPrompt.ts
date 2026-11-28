@@ -1,3 +1,4 @@
+import { getFilePagesTableName } from "@common/managedTableSchema";
 import { LLM_PROMPT_VARIABLES, wrapCode } from "@common/llmUtils";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import { prostglesApiTypes } from "@common/prostglesApiTypes";
@@ -42,7 +43,7 @@ export const getFullPrompt = async ({
         `Replace file bytes through ${getProstglesMCPFullToolName("db", "update")} with a filter, original_name and data in the same upload format. Delete through ${getProstglesMCPFullToolName("db", "delete")}.`,
         `In workflows use tableHandlers[${JSON.stringify(fileTableName)}].insert(file, { returning: { id: 1, url: 1 } }) or .insertMany(files, ...), with the file table included in databaseAccessDefinitions.tablePermissions. Read mounted input files with node:fs and pass their bytes; mounting a file alone does not upload it.`,
         `Read file bytes through the returned url (resolve relative URLs against the Prostgles application URL and use authorized access). The database data column is a placeholder, not the stored bytes. DOCKER_MCP_ENDPOINT is a tool proxy, not the file-serving base URL.`,
-        `Text extraction is ${(fileTableConfig.extractText ?? !!fileTableConfig.annotationsTable) ? "enabled" : "disabled"}. When enabled, the document (docling) service asynchronously populates text_content and docling_metadata for supported files. For paginated documents, text_content is a plain-text page array matching annotation anchors, excluding headers and footers; documents without page metadata retain Markdown text. Do not assume they are populated immediately; $array_element can access individual array elements using one-based PDF page numbers.`,
+        `Text extraction is ${fileTableConfig.extractText ? "enabled" : "disabled"}. When extraction succeeds, query ${JSON.stringify(getFilePagesTableName(fileTableName))} by file_id, file_version (1 for unversioned files), and one-based page_number. Use page_text for annotation anchors. text_format distinguishes plain text from Markdown. The original Docling JSON is stored in docling_metadata.`,
       ].join("\n");
   const schemaWithInfo =
     !schema ?

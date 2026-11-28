@@ -24,7 +24,6 @@ import type {
   AggregateOptions,
   ColumnConfig,
   ColumnConfigNested,
-  NestedColumn,
 } from "@common/ColumnConfig/ColumnConfig";
 import { getColumnListItem } from "../ColumnSelect/getColumnListItem";
 import { FunctionSelector } from "../FunctionSelector/FunctionSelector";
@@ -87,10 +86,7 @@ export class AddComputedColMenu extends RTComp<
     }
   }
 
-  onAdd = (
-    newCol: ColumnConfig | NestedColumn<ColumnConfig>,
-    addTo: AddComputedColMenuS["addTo"],
-  ) => {
+  onAdd = (newCol: ColumnConfig, addTo: AddComputedColMenuS["addTo"]) => {
     const tableOrError = this.table;
     if (tableOrError.error !== undefined) {
       console.error(tableOrError.error);
@@ -106,20 +102,12 @@ export class AddComputedColMenu extends RTComp<
       void updateWCols(w, newColumns);
     } else {
       if (nestedColumnOpts?.type === "new") {
-        if (newCol.nested) {
-          throw new Error(
-            "Cannot add a nested column to another nested column.",
-          );
-        }
         const { config } = nestedColumnOpts;
         const updatedNestedColumn: ColumnConfigNested = {
           ...config,
           nested: {
             ...config.nested,
-            columns: [
-              ...config.nested.columns,
-              newCol as NestedColumn<ColumnConfig>,
-            ],
+            columns: [...config.nested.columns, newCol],
           },
         };
         nestedColumnOpts.onChange(updatedNestedColumn);

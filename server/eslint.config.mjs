@@ -48,7 +48,10 @@ export default defineConfig(
       "@typescript-eslint/no-empty-object-type": "off",
       "no-async-promise-executor": "off",
       "@typescript-eslint/no-var-requires": "off",
-      "@typescript-eslint/no-unnecessary-condition": "error",
+      "@typescript-eslint/no-unnecessary-condition": [
+        "error",
+        { allowConstantLoopConditions: "only-allowed-literals" },
+      ],
       "@typescript-eslint/no-floating-promises": "error",
       "no-unused-vars": "off",
       "no-empty": "off",

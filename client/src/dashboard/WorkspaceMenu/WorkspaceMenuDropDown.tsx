@@ -24,8 +24,9 @@ export const WorkspaceMenuDropDown = (props: WorkspaceMenuContentProps) => {
         marginRight: "1em",
       }}
       positioning="beneath-left"
-      button={
+      button={(onClick) => (
         <Btn
+          onClick={onClick}
           title="Manage Workspaces"
           iconPath={mdiChevronDown}
           iconPosition="right"
@@ -41,18 +42,14 @@ export const WorkspaceMenuDropDown = (props: WorkspaceMenuContentProps) => {
           }
           style={{ fontSize: "18px" }}
         />
-      }
+      )}
       contentStyle={{
         overflow: "hidden",
         padding: 0,
         borderRadius: 0,
       }}
       render={(onClose) => (
-        <WorkspaceMenuList
-          {...props}
-          onClose={onClose}
-          roundedItems={false}
-        />
+        <WorkspaceMenuList {...props} onClose={onClose} roundedItems={false} />
       )}
       footerStyle={{ padding: ".5em" }}
       footer={

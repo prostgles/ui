@@ -45,7 +45,11 @@ export const SmartCardHeader = ({
         hideEmptySubHeaders={cardMode === "summary"}
         renderHeader={(fallback) => {
           const value =
-            headerColumn && headerColumn !== avatarColumn ?
+            (
+              headerColumn &&
+              headerColumn !== avatarColumn &&
+              !(renderTitle && headerColumn.nested)
+            ) ?
               renderField(headerColumn.name, fallback)
             : fallback;
           return renderTitle ? renderTitle(value) : value;

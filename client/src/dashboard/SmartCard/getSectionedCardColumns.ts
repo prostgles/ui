@@ -2,6 +2,7 @@ import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import type { TableOptions } from "@common/managedTableSchema";
 import type { CSSProperties } from "react";
 import type { CardMode } from "@common/ColumnConfig/cardLayout";
+import { getColumnActions } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 export type CardFieldSection = {
   index: number;
@@ -11,7 +12,7 @@ export type CardFieldSection = {
 };
 
 export const getSectionedCardColumns = <
-  Column extends Pick<ColumnConfigWithInfo, "name">,
+  Column extends Pick<ColumnConfigWithInfo, "name" | "info" | "format">,
 >({
   card,
   columns,
@@ -26,6 +27,7 @@ export const getSectionedCardColumns = <
   cardMode: CardMode;
 }) => {
   const usedColumns = new Set(headerColumns);
+  const headerActionColumns: Column[] = [];
   const bodyColumns: {
     column: Column;
     hideLabel: boolean;
@@ -42,12 +44,15 @@ export const getSectionedCardColumns = <
     const column = resolveColumn(name);
     if (!column || usedColumns.has(column)) return;
     usedColumns.add(column);
-    if (!visible) return;
+    if (!visible) {
+      if (getColumnActions(column)) headerActionColumns.push(column);
+      return;
+    }
     const fieldStyle: CSSProperties & { "--card-field-span": number } = {
       ...(labelPlacement === "inline" && {
         flexDirection: "row",
         alignItems: "baseline",
-        gap: ".5em",
+        columnGap: ".75em",
       }),
       ...(cardSection && { minWidth: 0 }),
       maxWidth: "100%",
@@ -91,8 +96,14 @@ export const getSectionedCardColumns = <
     columns: 2,
     layout: "grid",
   };
-  additionalColumns.forEach(({ name }) =>
-    addColumn(name, cardMode === "expanded", additionalSection),
-  );
-  return { bodyColumns, hasAdditionalFields: !!additionalColumns.length };
+  if (cardMode === "expanded") {
+    additionalColumns.forEach(({ name }) =>
+      addColumn(name, true, additionalSection),
+    );
+  }
+  return {
+    bodyColumns,
+    headerActionColumns,
+    hasAdditionalFields: !!additionalColumns.length,
+  };
 };

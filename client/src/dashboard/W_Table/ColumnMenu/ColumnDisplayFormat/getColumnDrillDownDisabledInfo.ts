@@ -23,6 +23,7 @@ export const getColumnDrillDownDisabledInfo = (
     formatType &&
     ![
       "NONE",
+      "Mapped",
       "Currency",
       "Metric Prefix",
       "Age",

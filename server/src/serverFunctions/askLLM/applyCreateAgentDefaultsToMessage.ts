@@ -1,6 +1,7 @@
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { DBS } from "@src/index";
+import { findAgentModel } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/proxyHandlers/getAgentConfigWithDefaults";
 import { getJSONBSchemaValidationError } from "prostgles-types";
 import type { LLMMessage } from "./askLLM";
 import { getCreateAgentInputWithDefaults } from "./getCreateAgentInputWithDefaults";
@@ -23,10 +24,12 @@ export const applyCreateAgentDefaultsToMessage = async (
       { allowExtraProperties: true },
     );
     if (inputValidation.error !== undefined) continue;
-    content.input = await getCreateAgentInputWithDefaults(
+    const input = await getCreateAgentInputWithDefaults(
       inputValidation.data,
       chatId,
       dbs,
     );
+    const model = await findAgentModel(dbs, input.modelName);
+    content.input = { ...input, modelName: model?.name ?? input.modelName };
   }
 };

@@ -15,22 +15,28 @@ let loadGasPrices = false;
 let realtimeFutures = false;
 
 export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
-  const getMarketCaps = async () => {
-    const marketCaps = await fetch(
-      "https://prostgles.com/static/market_caps.json",
-      // "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250",
-    ).then((d) => d.json());
-    const batchUpdate = marketCaps.map(({ id, ...otherData }) => [
-      { id },
-      otherData,
-    ]);
-    console.log(`marketCaps ${marketCaps.length} items`);
-    console.log(`batchUpdate ${batchUpdate.length} items`);
-    await db.market_caps.updateBatch(batchUpdate);
-    await db.market_caps.insertMany(marketCaps, { onConflict: "DoUpdate" });
+  const refreshMarketCaps = async () => {
+    try {
+      const response = await fetch(
+        "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250",
+        { signal: AbortSignal.timeout(10 * SECOND) },
+      );
+      if (!response.ok) {
+        await response.text();
+        throw new Error(`CoinGecko returned HTTP ${response.status}`);
+      }
+      const marketCaps: unknown = await response.json();
+      if (!Array.isArray(marketCaps)) {
+        throw new Error("Expected an array of CoinGecko market data");
+      }
+      if (marketCaps.length) {
+        await db.market_caps.insertMany(marketCaps, { onConflict: "DoUpdate" });
+      }
+    } catch (error) {
+      console.warn("Could not refresh crypto market caps", error);
+    }
   };
-  const marketCapsInterval = setInterval(getMarketCaps, 30 * SECOND);
-  getMarketCaps();
+  void refreshMarketCaps();
 
   await db.symbols.insertMany([...FUNDING_SYMBOLS.map((pair) => ({ pair }))], {
     onConflict: "DoNothing",
@@ -175,6 +181,9 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
     60 * 60 * SECOND,
   );
 
+  const marketCapsInterval = setInterval(() => {
+    void refreshMarketCaps();
+  }, 30 * SECOND);
   return () => {
     clearInterval(marketCapsInterval);
     if (gasPricesInterval) clearInterval(gasPricesInterval);

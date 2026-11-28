@@ -33,8 +33,8 @@ export const getJobActionFunctions = (
       return (
         allowedActions?.includes(methodName) &&
         binding?.jobName === job.jobName &&
-        binding.tableName === job.tableName &&
-        binding.columnName === job.columnName
+        binding.jobsTableName === job.jobsTableName &&
+        binding.rowJobIdColumn === job.rowJobIdColumn
       );
     })
     .flatMap((action) =>
@@ -45,6 +45,6 @@ export const getJobActionFunctions = (
     )
     .sort(
       (first, second) =>
-        Number(second.method.jobControl?.operation === "startOrRetry") -
-        Number(first.method.jobControl?.operation === "startOrRetry"),
+        Number(!!second.method.jobControl?.operations.startOrRetry) -
+        Number(!!first.method.jobControl?.operations.startOrRetry),
     );

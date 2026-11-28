@@ -658,10 +658,10 @@ export const createAccessRuleForTestDB = async (
 export const enableAskLLM = async (
   page: PageWIds,
   maxRequestsPerDay: number,
-  credsProvided = false,
+  providerApiUrl: string | undefined,
 ) => {
   await page.getByTestId("AskLLMAccessControl").click();
-  if (!credsProvided) {
+  if (providerApiUrl) {
     await page.getByTestId("SetupLLMCredentials.api").click();
     // await page.getByTestId("AddLLMCredentialForm").click();
     await page.getByTestId("dashboard.window.rowInsertTop").click();
@@ -677,7 +677,7 @@ export const enableAskLLM = async (
       api_key: "nothing",
       provider_id: {
         id: "Custom",
-        api_url: "http://localhost:3004/mocked-llm",
+        api_url: providerApiUrl,
         logo_url: "/icons/CloudQuestionOutline.svg",
         llm_models: [
           {
@@ -686,7 +686,6 @@ export const enableAskLLM = async (
         ],
       },
     });
-    // await page.locator(`#endpoint`).fill("http://localhost:3004/mocked-llm");
     // await page.getByTestId("AddLLMCredentialForm.Save").click();
   }
   await page.getByTestId("AskLLMAccessControl.AllowAll").click();

@@ -1,15 +1,15 @@
 import { FlexRowWrap } from "@components/Flex";
 import { _PG_date, type AnyObject } from "prostgles-types";
 import React from "react";
+import { CardBodyActions } from "../../../SmartCard/CardBodyActions";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import type { IndexedRow } from "../CardView";
 import { CARD_ITEM_PADDING } from "../constants";
 import type { CardViewRowProps } from "./CardViewRow";
-import { getColumnActions } from "../../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 export const CardBody = ({
   bodyColumns,
-  visibleCols,
+  bodyByColumn,
   cardCellMinWidth,
   cardRows,
   row,
@@ -22,7 +22,7 @@ export const CardBody = ({
   "cardCellMinWidth" | "cardRows"
 > & {
   bodyColumns: CardViewRowProps["cardFields"]["bodyColumns"];
-  visibleCols: CardViewRowProps["cols"];
+  bodyByColumn: Map<string, React.ReactNode>;
   row: AnyObject;
   maxCardRowHeight: number | undefined;
   hideCardFieldNames: boolean | undefined;
@@ -30,16 +30,13 @@ export const CardBody = ({
   rowIndex: number;
   indexedRows: IndexedRow[];
 }) => {
-  const displayedColumns = bodyColumns.filter(({ column }) =>
-    visibleCols.includes(column),
-  );
-  const actionColumns = displayedColumns.filter(({ column }) =>
-    getColumnActions(column),
+  const displayedColumns = bodyColumns.filter(
+    ({ column }) => bodyByColumn.get(column.name) !== null,
   );
   const actionNodes: React.ReactNode[] = [];
   const columnNodeList = displayedColumns.map((displayedColumn, ci) => {
     const { column: c, hideLabel, style } = displayedColumn;
-    const isAction = actionColumns.includes(displayedColumn);
+    const isAction = bodyByColumn.has(c.name);
     const value = row[c.name] as unknown;
     const renderedVal = <RenderValue column={c} value={value} />;
     const columnNode = (
@@ -70,7 +67,7 @@ export const CardBody = ({
           </div>
         )}
         <div
-          className={isAction ? "CardActionValue" : " o-auto "}
+          className={isAction ? "flex-row-wrap min-w-0 gap-p5" : " o-auto "}
           title={
             (
               typeof value === "string" &&
@@ -108,7 +105,7 @@ export const CardBody = ({
     <FlexRowWrap
       className={
         "CardBody jc-start ai-start f-0 min-w-0" +
-        (actionColumns.length === displayedColumns.length ?
+        (actionNodes.length === displayedColumns.length ?
           " CardBody--actions-only"
         : "")
       }
@@ -117,11 +114,7 @@ export const CardBody = ({
       }}
     >
       {columnNodeList}
-      {!!actionNodes.length && (
-        <FlexRowWrap className="CardActions as-end ml-auto gap-p5">
-          {actionNodes}
-        </FlexRowWrap>
-      )}
+      <CardBodyActions actions={actionNodes} />
     </FlexRowWrap>
   );
 };

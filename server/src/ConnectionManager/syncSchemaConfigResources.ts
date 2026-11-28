@@ -7,6 +7,7 @@ import type { SchemaConfig, SchemaConfigAccessControl } from "../schemaConfig";
 import { statePrgl } from "../init/startProstgles";
 import { getConfiguredWorkflow } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
 import { logTimedStep } from "../utils/logTimedStep";
+import { syncConfiguredLlmCredential } from "./syncConfiguredLlmCredential";
 
 /** Persist configured resources and return workflow sync for the ready connection. */
 export const syncSchemaConfigResources = async ({
@@ -67,14 +68,15 @@ export const syncSchemaConfigResources = async ({
   );
   if (!admin) throw new Error("An admin must own configured resources");
   if (!statePrgl) throw new Error("State database is not ready");
-  const { withClientDbTx } = await statePrgl.getClientDBHandlers(
+  const { getClientDbForTransaction } = await statePrgl.getClientDBHandlers(
     { userId: admin.id },
     undefined,
   );
   const finishResourceSync = logTimedStep(
     "Synchronizing configured workspaces and access rules",
   );
-  await withClientDbTx(async (tx) => {
+  await dbs.tx(async (stateTx) => {
+    const tx = getClientDbForTransaction(stateTx);
     if (typeDefinitions.length) {
       await tx.user_types.insertMany(typeDefinitions, {
         onConflict: "DoNothing",
@@ -104,27 +106,11 @@ export const syncSchemaConfigResources = async ({
       $notExistsJoined: { access_control_connections: {} },
     });
     if (llmCredential) {
-      const finishCredentialValidation = logTimedStep(
-        "Validating configured LLM credentials (model lookup and test request)",
+      const finishCredentialSync = logTimedStep(
+        "Synchronizing configured LLM credential",
       );
-      const { provider_id: provider, ...credential } = llmCredential;
-      /* Credential updates cannot change provider_id, so upsert the provider separately. */
-      const providerId =
-        typeof provider === "object" && "id" in provider ?
-          (
-            await tx.llm_providers.insert(provider, {
-              onConflict: "DoUpdate",
-              returning: { id: 1 },
-            })
-          ).id
-        : provider;
-      await tx.llm_credentials.delete({});
-      await tx.llm_credentials.insert({
-        ...credential,
-        provider_id: providerId,
-        user_id: admin.id,
-      });
-      finishCredentialValidation();
+      await syncConfiguredLlmCredential(stateTx, llmCredential, admin.id);
+      finishCredentialSync();
     }
     const allowedLLMReferences = rules.flatMap((rule) => rule.allowedLLM ?? []);
     const [sharedWorkspaces, publishedMethods, credentials, prompts] =

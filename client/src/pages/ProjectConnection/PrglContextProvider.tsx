@@ -3,7 +3,7 @@ import { CommandPalette } from "src/app/CommandPalette/CommandPalette";
 import { createStore } from "src/hooks/createStore";
 import type { Prgl } from "../../App";
 import { LLMSetupProvider } from "src/dashboard/AskLLM/Setup/LLMSetupProvider";
-import { JobActionPopupProvider } from "../../dashboard/ActionPopup/JobActionPopupProvider";
+import { RowActionPopupProvider } from "../../dashboard/ActionPopup/RowActionPopupProvider";
 
 export const PrglContext = createContext<Prgl | undefined>(undefined);
 
@@ -27,9 +27,9 @@ export const PrglProvider = ({
           isElectron={prgl.serverState.isElectron}
           prglLoaded={prgl}
         />
-        <JobActionPopupProvider key={prgl.connectionId}>
+        <RowActionPopupProvider key={prgl.connectionId}>
           {children}
-        </JobActionPopupProvider>{" "}
+        </RowActionPopupProvider>{" "}
       </LLMSetupProvider>
     </PrglContext.Provider>
   );

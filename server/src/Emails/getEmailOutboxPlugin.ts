@@ -1,6 +1,6 @@
 import type { PluginDefinition } from "@src/Plugins/Plugins";
 import type { ProstglesContext } from "@src/schemaConfig";
-import { createJobDefiner } from "prostgles-server";
+import { createJobDefiner } from "@src/cli/overrides/createJobDefiner";
 import type { DatabaseConfigs } from "..";
 import { deliverOutboxEmail } from "./deliverOutboxEmail";
 import type { EmailOutboxOptions } from "./EmailOutboxTypes";
@@ -26,12 +26,17 @@ export const getEmailOutboxPlugin = (
   );
   const defineJob = createJobDefiner<void, ProstglesContext>();
   return {
+    tableOptions: {
+      [names.templates]: { label: "Email templates" },
+      [names.outbox]: { label: "Email outbox" },
+    },
     tableConfig: {
       [names.templates]: tables.templates,
       [names.outbox]: tables.outbox,
     },
     jobDefinitions: {
       __prostgles_emailDelivery: defineJob({
+        display: { title: "Deliver email", icon: "EmailOutline" },
         trigger: {
           type: "row",
           table: names.outbox,
