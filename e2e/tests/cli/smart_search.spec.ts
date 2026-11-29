@@ -238,7 +238,9 @@ test("table search ranks labeled results and filters by the full typed value", a
       .getByTestId("SearchList")
       .filter({ has: page.locator("input#search-all") })
       .getByTestId("SearchList.List");
-    await table.getByTestId("dashboard.window.toggleFilterBar").click();
+    const searchButton = table.getByTestId("dashboard.window.toggleFilterBar");
+    await searchButton.click();
+    await expect(search).toBeFocused();
 
     /* Later columns must outrank earlier substring matches, ignoring case. */
     await search.fill("PEN");
@@ -327,6 +329,10 @@ test("table search ranks labeled results and filters by the full typed value", a
         await expect(
           table.locator(".silver-grid-item-header--icon input#search-all"),
         ).toHaveCount(layout_mode === "fixed" ? 1 : 0);
+        await searchButton.click();
+        await expect(search).toHaveCount(0);
+        await searchButton.click();
+        await expect(search).toBeFocused();
         await search.fill("text match");
         await expect(searchResults).toContainText("No results");
         await search.press("Enter");

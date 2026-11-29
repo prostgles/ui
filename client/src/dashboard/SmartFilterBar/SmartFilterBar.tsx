@@ -41,6 +41,7 @@ export type SmartFilterBarProps = PrglCore & {
   rowCount: number | undefined;
   hideSort?: boolean;
   filtersOnly?: boolean;
+  focusSearchOnOpen?: React.MutableRefObject<boolean>;
   extraFilters?: AnyObject[];
   fixedData?: AnyObject;
 } & (
@@ -163,6 +164,7 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
         )}
         <FlexRow className={"gap-0 f-1 mx-p5 jc-center mr-p5 ai-center"}>
           <SmartFilterBarSearch
+            focusSearchOnOpen={props.focusSearchOnOpen}
             db={db}
             tableName={table.name}
             columns={getColumnsWithInfo(table.name, tables, selectedColumns)}

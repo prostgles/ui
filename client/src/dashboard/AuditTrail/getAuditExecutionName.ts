@@ -1,7 +1,6 @@
-import { getFunctionOptions } from "@common/functionOptions";
+import { getFunctionLabel } from "@common/functionOptions";
 import type {
   AuditTableRow,
-  ClientServerFunction,
   ServerFunctionHandler,
 } from "prostgles-types";
 
@@ -46,11 +45,4 @@ export const getAuditExecutionName = (
     }
   }
   return directLabel ?? functionOrJobName;
-};
-
-const getFunctionLabel = (method: ClientServerFunction | undefined) => {
-  const options = getFunctionOptions(method);
-  const buttonText = options?.action.defaultValue?.text?.trim();
-  if (method?.jobControl && buttonText) return buttonText;
-  return options?.title?.trim() || buttonText || undefined;
 };

@@ -9,7 +9,10 @@ import { colIs } from "../SmartForm/SmartFormField/fieldUtils";
 import type { SmartFilterBarProps } from "./SmartFilterBar";
 import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 
-type P = Pick<SmartFilterBarProps, "db" | "tables" | "style"> & {
+type P = Pick<
+  SmartFilterBarProps,
+  "db" | "tables" | "style" | "focusSearchOnOpen"
+> & {
   tableName: string;
   placeholder?: string;
   columns?: ColumnConfig[];
@@ -30,7 +33,12 @@ export const SmartFilterBarSearch = ({
   style,
   columns,
   variant,
+  focusSearchOnOpen,
 }: P) => {
+  const autoFocus = focusSearchOnOpen?.current;
+  React.useEffect(() => {
+    if (focusSearchOnOpen) focusSearchOnOpen.current = false;
+  }, [focusSearchOnOpen]);
   const table = useMemoDeep(
     () => tables.find((t) => t.name === tableName),
     [tables, tableName],
@@ -40,6 +48,7 @@ export const SmartFilterBarSearch = ({
   }
   return (
     <SmartSearch
+      autoFocus={autoFocus}
       placeholder={placeholder}
       variant={variant}
       tables={tables}

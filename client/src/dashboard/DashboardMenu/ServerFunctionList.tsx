@@ -1,4 +1,4 @@
-import { getEntries } from "@common/utils";
+import { getFunctionLabel } from "@common/functionOptions";
 import Btn from "@components/Btn";
 import { SearchList } from "@components/SearchList/SearchList";
 import { mdiFunction, mdiPlus } from "@mdi/js";
@@ -14,10 +14,7 @@ type P = {
 export const ServerFunctionList = ({ onPressFunction }: P) => {
   const { methods, sql, connectionId } = usePrgl();
   const [showNewFunction, setShowNewFunction] = useState(false);
-  const detailedMethods = getEntries(methods).map(([name, info]) => ({
-    ...info,
-    name: name as string,
-  }));
+  const detailedMethods = Object.entries(methods);
 
   if (!detailedMethods.length && !sql) {
     return null;
@@ -57,16 +54,19 @@ export const ServerFunctionList = ({ onPressFunction }: P) => {
           className={"search-list-functions f-1 min-h-0 max-h-fit "}
           style={ensureFadeDoesNotShowForOneItem}
           placeholder={"Search " + detailedMethods.length + " functions"}
-          items={detailedMethods.map((t) => ({
-            iconLeft: {
-              type: "Icon",
-              path: mdiFunction,
-            },
-            key: t.name,
-            label: t.name,
-            subLabel: t.description,
-            onPress: () => onPressFunction(t.name),
-          }))}
+          items={detailedMethods.map(([name, method]) => {
+            const label = getFunctionLabel(method) ?? name;
+            return {
+              iconLeft: { type: "Icon", path: mdiFunction },
+              key: name,
+              label,
+              subLabel:
+                label === name ?
+                  method.description
+                : [name, method.description].filter(Boolean).join("\n"),
+              onPress: () => onPressFunction(name),
+            };
+          })}
         />
       )}
     </DashboardMenuSection>

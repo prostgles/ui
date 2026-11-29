@@ -37,6 +37,7 @@ export type SmartSearchOnChangeArgs = {
 };
 
 type P = {
+  autoFocus?: boolean;
   id?: string;
   db: Prgl["db"];
   tableName: string;
@@ -207,6 +208,7 @@ export class SmartSearch extends RTComp<P, S> {
     const searchNode = (
       <SearchList
         {...rerenderProps}
+        autoFocus={this.props.autoFocus}
         label={label}
         defaultValue={defaultValue}
         style={style}

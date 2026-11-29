@@ -46,6 +46,7 @@ export type ProstglesQuickMenuProps = Pick<
    */
   show?: { filter?: boolean; link?: boolean };
   headerSearch?: { extraFilters: AnyObject[] };
+  focusSearchOnOpen?: React.MutableRefObject<boolean>;
   onInsertRow?: VoidFunction;
   chartableSQL: ChartableSQL | undefined;
 };
@@ -56,6 +57,7 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
     setLinkMenu,
     show,
     headerSearch,
+    focusSearchOnOpen,
     chartableSQL,
     myLinks,
     childWindows,
@@ -110,10 +112,9 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
         iconPath={mdiMagnify}
         color={hasActiveFilters ? "action" : undefined}
         onClick={() => {
-          void w.$update(
-            { options: { showFilters: !w.options.showFilters } },
-            { deepMerge: true },
-          );
+          const showFilters = !w.options.showFilters;
+          if (focusSearchOnOpen) focusSearchOnOpen.current = showFilters;
+          void w.$update({ options: { showFilters } }, { deepMerge: true });
         }}
       />
     );
@@ -133,8 +134,22 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
         style={{ maxWidth: "fit-content", margin: "2px 0", gap: "1px" }}
         ref={divRef}
       >
+        {w.type === "table" && props.onInsertRow && (
+          <Btn
+            title={t.W_Table["Insert row"]}
+            data-command="dashboard.window.rowInsert"
+            data-key={w.table_name}
+            size="small"
+            variant="icon"
+            iconPath={mdiPlus}
+            color="action"
+            onClick={props.onInsertRow}
+          />
+        )}
+        {filterButton}
         {headerSearch && filterButton && w.options.showFilters && (
           <SmartFilterBarSearch
+            focusSearchOnOpen={focusSearchOnOpen}
             variant="search-no-shadow"
             db={db}
             tables={tables}
@@ -160,19 +175,6 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
             tableName={w.table_name}
           />
         )}
-        {w.type === "table" && props.onInsertRow && (
-          <Btn
-            title={t.W_Table["Insert row"]}
-            data-command="dashboard.window.rowInsert"
-            data-key={w.table_name}
-            size="small"
-            variant="icon"
-            iconPath={mdiPlus}
-            color="action"
-            onClick={props.onInsertRow}
-          />
-        )}
-        {filterButton}
         {filterButton &&
           (hasMinimisedCharts || showTableViewOptions || showAddChartMenu) && (
             <div

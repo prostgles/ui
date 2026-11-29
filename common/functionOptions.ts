@@ -62,6 +62,13 @@ export const getFunctionOptions = (
   };
 };
 
+export const getFunctionLabel = (method: ClientServerFunction | undefined) => {
+  const options = getFunctionOptions(method);
+  const buttonText = options?.action.defaultValue?.text?.trim();
+  if (method?.jobControl && buttonText) return buttonText;
+  return options?.title?.trim() || buttonText || undefined;
+};
+
 export const getFunctionActionValueKey = (key: string) =>
   `${key}__function_state`;
 

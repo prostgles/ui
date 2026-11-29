@@ -66,6 +66,7 @@ const W_Table = (props: W_TableProps) => {
     pagination,
   } = useTableData({ ...props, w });
   const tableRef = useRef<HTMLDivElement>(null);
+  const focusSearchOnOpen = useRef(false);
   const [tooManyColumnsWarningWasShown, setTooManyColumnsWarningWasShown] =
     useState(false);
   const [rowPanelState] = useState(() =>
@@ -182,6 +183,7 @@ const W_Table = (props: W_TableProps) => {
           childWindows: props.childWindows,
           getLinksAndWindows: props.getLinksAndWindows,
           show: isFixedLayout ? { filter: true } : undefined,
+          focusSearchOnOpen,
           onInsertRow:
             showInsertButton ?
               () => rowPanelState.set({ type: "insert" })
@@ -287,6 +289,7 @@ const W_Table = (props: W_TableProps) => {
                 extraFilters={props.externalFilters}
                 hideSort={!cardOpts}
                 filtersOnly={isFixedLayout}
+                focusSearchOnOpen={focusSearchOnOpen}
                 showInsertUpdateDelete={{ onSuccess: refresh }}
               />
             </FlexCol>
