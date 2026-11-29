@@ -3,6 +3,10 @@ import { getE2ETemplate } from "./cliE2ETemplate";
 import { fixIndent } from "@common/utils";
 import { randomBytes } from "crypto";
 import type { SchemaConfig, SchemaConfigConnection } from "../schemaConfig";
+import {
+  COMPOSE_APP_SERVICE_NAME,
+  getInstanceDockerNetworks,
+} from "../dockerRuntime";
 import packageJson from "../../package.json";
 import { fromEntries, pickKeys } from "prostgles-types";
 import { dirname, join, resolve } from "path";
@@ -390,8 +394,11 @@ const readCliAsset = (filename: (typeof cliAssetFileNames)[number]) => {
   return readFileSync(filePath, "utf8");
 };
 
-export const getCliComposeFiles = ({ configId }: { configId: string }) =>
-  ({
+export const getCliComposeFiles = ({ configId }: { configId: string }) => {
+  const instanceId = "${PROSTGLES_INSTANCE_ID:-${COMPOSE_PROJECT_NAME}}";
+  const { networkName, internalNetworkName } =
+    getInstanceDockerNetworks(instanceId);
+  return {
     [cliFileNames.dbDockerfile]: readCliAsset(cliFileNames.dbDockerfile),
     [cliFileNames.dockerfile]: `${readCliAsset(cliFileNames.dockerfile).trimEnd()}\n\n${fixIndent(`
       FROM runtime AS app
@@ -409,7 +416,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) =>
       name: ${configId}
 
       services:
-        app:
+        ${COMPOSE_APP_SERVICE_NAME}:
           build:
             context: .
             pull: true
@@ -418,6 +425,9 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) =>
           depends_on:
             db:
               condition: service_healthy
+          env_file:
+            - path: .env
+              required: false
           environment:
             IS_DOCKER: "yes"
             NODE_ENV: production
@@ -428,8 +438,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) =>
             PROSTGLES_PG_SERVER_URL: postgres://postgres:\${PROSTGLES_DOCKER_DB_PASSWORD:?Set PROSTGLES_DOCKER_DB_PASSWORD in .env}@db:5432
             PROSTGLES_STATE_DB_NAME: prostgles_state
             PROSTGLES_APP_DB_NAME: ${configId}
-            PROSTGLES_DOCKER_NETWORK: \${PROSTGLES_DOCKER_NETWORK:-${configId}-runtime}
-            PROSTGLES_INSTANCE_ID: \${PROSTGLES_INSTANCE_ID:-${configId}}
+            PROSTGLES_INSTANCE_ID: ${instanceId}
           ports:
             - "\${PROSTGLES_DOCKER_IP:-127.0.0.1}:\${PROSTGLES_DOCKER_PORT:-3004}:3004"
           volumes:
@@ -437,6 +446,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) =>
             - /var/run/docker.sock:/var/run/docker.sock
           networks:
             - runtime
+            - internal
 
         db:
           build:
@@ -464,8 +474,12 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) =>
 
       networks:
         runtime:
-          name: \${PROSTGLES_DOCKER_NETWORK:-${configId}-runtime}
-          driver: bridge`,
+          name: ${networkName}
+          driver: bridge
+        internal:
+          name: ${internalNetworkName}
+          driver: bridge
+          internal: true`,
     [cliFileNames.dockerIgnore]: `
       .env
       .git
@@ -473,7 +487,8 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) =>
       build
       node_modules
       *.log`,
-  }) as const;
+  } as const;
+};
 
 const getPackageJson = ({
   configId,

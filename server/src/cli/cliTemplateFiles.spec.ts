@@ -23,19 +23,7 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   assert.match(compose, /^name: my-app$/m);
   assert.match(compose, /^ {2}app:$/m);
   assert.match(compose, /^ {2}db:$/m);
-  assert.match(
-    compose,
-    /PROSTGLES_DOCKER_NETWORK: \$\{PROSTGLES_DOCKER_NETWORK:-my-app-runtime\}/,
-  );
-  assert.match(
-    compose,
-    /PROSTGLES_INSTANCE_ID: \$\{PROSTGLES_INSTANCE_ID:-my-app\}/,
-  );
   assert.match(compose, /\/var\/run\/docker\.sock:\/var\/run\/docker\.sock/);
-  assert.match(
-    compose,
-    /^ {4}name: \$\{PROSTGLES_DOCKER_NETWORK:-my-app-runtime\}$/m,
-  );
   assert.ok(dockerfile.includes("AS runtime"));
   assert.ok(dockerfile.includes("FROM runtime AS app"));
   assert.ok(!dockerfile.includes("prostgles/ui-runtime"));

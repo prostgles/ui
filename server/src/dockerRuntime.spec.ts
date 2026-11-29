@@ -32,9 +32,13 @@ void test("uses container DNS without publishing managed service ports", () => {
 });
 
 void test("preserves loopback publishing outside a Docker runtime", () => {
+  const { containerName, networkName } = getServiceDockerResources("myService", {
+    PROSTGLES_INSTANCE_ID: "local-test",
+  });
   assert.deepEqual(
     getServiceDockerConnectivity({
-      containerName: "prostgles-service-my-service",
+      containerName,
+      networkName,
       containerPort: 8080,
       hostPort: 49123,
     }),
@@ -48,13 +52,13 @@ void test("preserves loopback publishing outside a Docker runtime", () => {
 void test("namespaces service Docker resources in a configured runtime", () => {
   assert.deepEqual(
     getServiceDockerResources("myService", {
-      PROSTGLES_DOCKER_NETWORK: "my-app-runtime",
+      IS_DOCKER: "yes",
       PROSTGLES_INSTANCE_ID: "My App",
     }),
     {
       containerName: "my-app-service-my-service",
       imageName: "my-app-service-my-service",
-      networkName: "my-app-runtime",
+      networkName: "My App-runtime",
       volumePrefix: "my-app-service-my-service",
     },
   );

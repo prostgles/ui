@@ -3,7 +3,7 @@ import {
   createTestDeployment,
   type TestDeployment,
 } from "../../../server/dist/server/src/testing";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
   copyFileSync,
@@ -35,6 +35,7 @@ import {
   DEFAULT_AGENT_MODEL,
 } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 import { parseOpenAIResponse } from "../../../server/dist/server/src/serverFunctions/askLLM/openAIResponses";
+import { getDockerRuntime } from "../../../server/dist/server/src/dockerRuntime";
 
 type RunOptions = {
   capture?: boolean;
@@ -1909,6 +1910,80 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
   }
 });
 
+test("Compose loads custom app settings from .env and applies container overrides", async () => {
+  const { saveCliComposeFiles } =
+    await import("../../../server/dist/server/src/cli/cliTemplateFiles");
+  const appRoot = test.info().outputPath("app");
+  await saveCliComposeFiles({ configId: "billing", targetPath: appRoot });
+  writeFileSync(
+    join(appRoot, ".env"),
+    [
+      "BILLING_REGION=eu-west-1",
+      "NODE_ENV=development",
+      "PRGL_PASSWORD=test",
+      "PROSTGLES_DOCKER_DB_PASSWORD=test",
+    ].join("\n"),
+  );
+  const config = execFileSync(
+    "docker",
+    ["compose", "config", "--format", "json"],
+    { cwd: appRoot, encoding: "utf8" },
+  );
+  expect(JSON.parse(config)).toMatchObject({
+    services: {
+      app: {
+        environment: { BILLING_REGION: "eu-west-1", NODE_ENV: "production" },
+      },
+    },
+  });
+});
+
+test("Compose and the app derive both Docker networks from the instance ID", async () => {
+  const { saveCliComposeFiles } =
+    await import("../../../server/dist/server/src/cli/cliTemplateFiles");
+  const appRoot = test.info().outputPath("app");
+  await saveCliComposeFiles({ configId: "billing", targetPath: appRoot });
+  for (const [project, configuredInstanceId] of [
+    ["billing", ""],
+    ["support", ""],
+    ["support", "support_CI"],
+  ] as const) {
+    const instanceId = configuredInstanceId || project;
+    const compose = execFileSync(
+      "docker",
+      ["compose", "-p", project, "config", "--format", "json"],
+      {
+        cwd: appRoot,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PROSTGLES_INSTANCE_ID: configuredInstanceId,
+          PROSTGLES_DOCKER_DB_PASSWORD: "test",
+          PRGL_PASSWORD: "test",
+        },
+      },
+    );
+    const { networkName, internalNetworkName, mcpHostname } = getDockerRuntime({
+      IS_DOCKER: "yes",
+      PROSTGLES_INSTANCE_ID: instanceId,
+    });
+    expect(networkName).toBe(`${instanceId}-runtime`);
+    expect(internalNetworkName).toBe(`${instanceId}-runtime-internal`);
+    expect(JSON.parse(compose)).toMatchObject({
+      networks: {
+        runtime: { name: networkName },
+        internal: { name: internalNetworkName, internal: true },
+      },
+      services: {
+        [mcpHostname]: {
+          environment: { PROSTGLES_INSTANCE_ID: instanceId },
+          networks: { runtime: null, internal: null },
+        },
+      },
+    });
+  }
+});
+
 test("runs a generated config project with temporary databases and Docker Compose", async () => {
   test.setTimeout(900_000);
 
@@ -2207,6 +2282,22 @@ test("runs a generated config project with temporary databases and Docker Compos
           .catch(() => false),
       "the generated app",
     );
+
+    /* A workflow container can resolve the app's MCP proxy on its isolated network. */
+    const appServerPath = "./node_modules/@prostgles/app/dist/server/src";
+    await run("docker", [
+      "compose",
+      "exec",
+      "-T",
+      "app",
+      "sh",
+      "-ec",
+      `network=$(node -p 'require("${appServerPath}/McpHub/DockerSandbox/getDockerRunArgs").getNetworkName("bridge-internal")')
+       hostname=$(node -p 'require("${appServerPath}/dockerRuntime").getDockerRuntime().mcpHostname')
+       test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
+       image=$(docker inspect --format '{{.Image}}' "$HOSTNAME")
+       docker run --rm --network "$network" "$image" node -e 'require("node:dns").promises.lookup(process.argv[1])' "$hostname"`,
+    ]);
 
     // Verify the app image includes working PostgreSQL backup/restore tools.
     const backupRestore = await run(

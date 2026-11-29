@@ -310,10 +310,10 @@ export const createTestDeployment = async <
     PROSTGLES_STATE_DB_NAME: databases.state.name,
     PROSTGLES_APP_DB_NAME: databases.project.name,
     PROSTGLES_INSTANCE_ID: instanceId,
-    PROSTGLES_DOCKER_NETWORK: "",
     PROSTGLES_UI_HOST: "127.0.0.1",
     PROSTGLES_UI_PORT: String(port),
   };
+  delete environment.IS_DOCKER;
   delete environment.PRGL_TEST;
   delete environment.PRGL_TEST_LOG_PATH;
 

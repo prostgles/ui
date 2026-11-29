@@ -52,7 +52,8 @@ export const getNetworkName = (
   networkMode: CreateContainerParams["networkMode"] = "none",
 ) => {
   return (
-    networkMode === "bridge-internal" ? INTERNAL_BRIDGE_NETWORK_NAME
+    networkMode === "bridge-internal" ?
+      (getDockerRuntime().internalNetworkName ?? INTERNAL_BRIDGE_NETWORK_NAME)
     : isDocker && networkMode === "bridge" ?
       (getDockerRuntime().networkName ?? DEFAULT_DOCKER_NETWORK_NAME)
     : networkMode

@@ -3,6 +3,7 @@ import { getEntries } from "@common/utils";
 import type { CreateContainerParams } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas";
 import { callMCPServerTool } from "@src/McpHub/callMCPServerTool";
 import { isDocker } from "@src/McpHub/utils";
+import { getDockerRuntime } from "@src/dockerRuntime";
 import { statePrgl } from "@src/init/startProstgles";
 import { isPortFree } from "@src/utils/isPortFree";
 import express, {
@@ -222,7 +223,7 @@ const createDockerMCPServerProxy = async () => {
         : bridgeGatewayIP;
       const baseUrl =
         isDocker ?
-          `http://prostgles-ui-docker-mcp:${port}`
+          `http://${getDockerRuntime().mcpHostname}:${port}`
         : `http://${gateway}:${port}`;
       return baseUrl;
     },
