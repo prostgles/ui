@@ -1,3 +1,4 @@
+import { USER_TYPES } from "../../../common/authTypesAndConstants";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { expect, test } from "./fixtures";
@@ -415,24 +416,17 @@ test("Component previews preserve button heights, filters and JSONB interactions
       );
 
       /* Large lookups search titles and retain selections outside the first results. */
-      await Promise.all(
-        Array.from({ length: 25 }, (_, index) =>
-          db.users!.insert({
-            username: `jsonb-lookup-user-${index.toString().padStart(2, "0")}`,
-            password: "lookup-test-password",
-            type: "default",
-          }),
-        ),
+      const lookupUsers = await db.users!.insertMany(
+        Array.from({ length: 25 }, (_, index) => ({
+          username: `jsonb-lookup-user-${index.toString().padStart(2, "0")}`,
+          type: USER_TYPES.PUBLIC,
+          password: "",
+        })),
+        { returning: { id: 1, username: 1 } },
       );
-      const selectedUser = await db.users!.findOne({
-        username: "jsonb-lookup-user-24",
-      });
-      if (!selectedUser) throw new Error("Expected the last lookup test user");
-      const secondSelectedUser = await db.users!.findOne({
-        username: "jsonb-lookup-user-23",
-      });
-      if (!secondSelectedUser)
-        throw new Error("Expected another lookup test user");
+      const [selectedUser, secondSelectedUser] = lookupUsers.slice(-2);
+      if (!selectedUser || !secondSelectedUser)
+        throw new Error("Expected two seeded lookup users");
       await page.reload();
       for (const label of [
         "ValueLookup · title",

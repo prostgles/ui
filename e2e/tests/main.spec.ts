@@ -2627,6 +2627,11 @@ test.describe("Main test", () => {
       .getByTestId("ProjectConnection.error")
       .waitFor({ state: "visible", ...TWENTY_SECONDS_OR_MORE });
     await expect(page).toHaveURL(requestedUrl);
+
+    await page.goto("/login");
+    await expect(page).toHaveURL("/connections");
+    await page.goto("/login?returnURL=%2Faccount");
+    await expect(page).toHaveURL("/account");
   });
 
   test("Open redirect returnUrl", async ({ page: p }) => {

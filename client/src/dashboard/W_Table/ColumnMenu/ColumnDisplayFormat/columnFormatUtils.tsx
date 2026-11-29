@@ -10,7 +10,7 @@ import type {
   FilesTableRow,
 } from "@components/MediaViewer/managedTableUtils";
 import { MediaViewer } from "@components/MediaViewer/MediaViewer";
-import { MonacoLogs } from "@components/MonacoLogs/MonacoLogs";
+import { MonacoLogsWithFullscreen } from "@components/MonacoLogs/MonacoLogsWithFullscreen";
 import { QRCodeImage } from "@components/QRCodeImage";
 import {
   includes,
@@ -574,7 +574,7 @@ export const DISPLAY_FORMATS = [
   {
     type: "Logs",
     tsDataType: ["string", "string[]"],
-    render: (rawValue, row) => {
+    render: (rawValue, _row, { column }) => {
       const strValue = Array.isArray(rawValue) ? rawValue.join("\n") : rawValue;
       if (!strValue) {
         return null;
@@ -582,7 +582,12 @@ export const DISPLAY_FORMATS = [
       if (typeof strValue !== "string") {
         return <div>Invalid value log data type: {typeof strValue}</div>;
       }
-      return <MonacoLogs logs={strValue} />;
+      return (
+        <MonacoLogsWithFullscreen
+          logs={strValue}
+          label={column.label ?? column.info?.label ?? column.name}
+        />
+      );
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Logs" }>>,
 ] as ColumnRenderer[];

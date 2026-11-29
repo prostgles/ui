@@ -2,7 +2,7 @@ import { logOutgoingHttpRequests } from "./logOutgoingHttpRequests";
 logOutgoingHttpRequests(false);
 
 import { sidKeyName } from "@common/authTypesAndConstants";
-import { API_ENDPOINTS } from "@common/utils";
+import { API_ENDPOINTS, ROUTES } from "@common/utils";
 import { getAuthSetupData } from "@src/authConfig/subscribeToAuthSetupChanges";
 import cookieParser from "cookie-parser";
 import express, { json, urlencoded } from "express";
@@ -76,6 +76,11 @@ export const initExpressAndIOServers = () => {
   );
 
   app.use(cookieParser());
+
+  /* Bookmarks saved before the move to /auth/login may still use /login with a returnURL. */
+  app.get("/login", (req, res) => {
+    res.redirect(ROUTES.LOGIN + req.url.slice(req.path.length));
+  });
 
   addDevImageProxyRoute(app);
 
