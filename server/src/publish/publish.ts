@@ -13,7 +13,10 @@ import type { PublishFullyTyped } from "prostgles-server/dist/DBSchemaBuilder/DB
 import type { Publish } from "prostgles-server/dist/PublishParser/PublishParser";
 import { getKeys, type FullFilter } from "prostgles-types";
 import { checkClientIP } from "../authConfig/sessionUtils";
-import { fetchUserAccessControlRules } from "../ConnectionManager/fetchUserAccessControlRules";
+import {
+  fetchUserAccessControlRules,
+  getAllowedLlmIds,
+} from "../ConnectionManager/fetchUserAccessControlRules";
 import { getAllowedConnectionsFilter } from "./getAllowedConnectionsFilter";
 import { getBusinessAccessPublish } from "./getBusinessAccessPublish";
 import { getPublishLLM } from "./getPublishLLM";
@@ -49,6 +52,8 @@ export const publish: Publish<
 
   const accessRules =
     isAdmin ? undefined : await fetchUserAccessControlRules(db, user);
+
+  const allowedLlmIds = getAllowedLlmIds(accessRules ?? []);
 
   const createEditDashboards =
     isAdmin ||
@@ -138,14 +143,6 @@ export const publish: Publish<
 
   const forcedData = { user_id: user.id };
 
-  // const forcedFilterLLM = {
-  //   $existsJoined: {
-  //     access_control_allowed_llm: {
-  //       access_control_id: { $in: accessRules?.map((ac) => ac.id) ?? [] },
-  //     },
-  //   },
-  // };
-
   let dashboardTables: Publish<DBGeneratedSchema> = {
     /* DASHBOARD */
     ...dashboardMainTables,
@@ -182,7 +179,7 @@ export const publish: Publish<
       },
       update: "*",
     },
-    ...getPublishLLM(user_id, user.type, accessRules),
+    ...getPublishLLM(user_id, user.type, allowedLlmIds),
     credential_types: isAdmin && { select: "*" },
     access_control: isAdmin && "*",
     database_configs:
@@ -411,7 +408,7 @@ export const publish: Publish<
   if (user.type === USER_TYPES.CONNECTION_ADMIN) {
     dashboardTables = {
       ...dashboardTables,
-      ...getBusinessAccessPublish(user_id),
+      ...getBusinessAccessPublish(user_id, allowedLlmIds),
     };
   }
 

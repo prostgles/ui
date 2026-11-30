@@ -1,6 +1,9 @@
 import { expect, test } from "../utils/fixtures";
 import { monacoType, openTable } from "../utils/utils";
-import { createActionColumn } from "../../../server/dist/server/src/schemaConfig";
+import {
+  createActionColumn,
+  type SchemaConfig,
+} from "../../../server/dist/server/src/schemaConfig";
 import {
   appendFileSync,
   existsSync,
@@ -13,7 +16,10 @@ import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import ts from "../../../server/node_modules/typescript";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
-import { createConfigTestProject } from "../utils/createConfigTestProject";
+import {
+  createConfigTestProject,
+  redirectConfigTestFetch,
+} from "../utils/createConfigTestProject";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 
 test("MCP proxy starts lazily without retaining the initiating execution", async () => {
@@ -94,6 +100,18 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     if (request.method === "GET" && request.url === "/v1/models") {
       modelListKeys.push(request.headers.authorization);
       response.end(JSON.stringify({ data: [{ id: workflowModelName }] }));
+      return;
+    }
+    if (request.url === "/catalog") {
+      response.end(
+        JSON.stringify({
+          openai: {
+            models: {
+              [workflowModelName]: { id: workflowModelName, tool_call: true },
+            },
+          },
+        }),
+      );
       return;
     }
     if (request.url !== "/v1/responses") {
@@ -177,25 +195,16 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         manageNotice: { action: { defaultValue: { text: "Process notice" } } },
       },
     },
-    llmCredential: {
-      provider_id: {
-        id: "OpenAI",
-        api_url: `http://127.0.0.1:${address.port}/v1/responses`,
-        extra_body: { max_tokens: 9000 },
-        llm_models: [
-          {
-            name: workflowModelName,
-            mcp_tool_support: true,
-            chat_suitability_rank: 0,
-          },
-        ],
+    llmCredentials: [
+      {
+        provider: "OpenAI",
+        apiKey: "unused-test-key",
+        extraBody: {
+          max_completion_tokens: 8000,
+          reasoning: { effort: "high" },
+        },
       },
-      api_key: "unused-test-key",
-      extra_body: {
-        max_completion_tokens: 8000,
-        reasoning: { effort: "high" as const },
-      },
-    },
+    ],
     workflows: {
       updateNotice: { source: "src/workflows/updateNotice/src/index.ts" },
     },
@@ -219,11 +228,17 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         },
       },
     },
-  };
+  } satisfies SchemaConfig;
   const configPath = createConfigTestProject(
     config,
     test.info().outputPath("config"),
   );
+  const providerUrl = `http://127.0.0.1:${address.port}`;
+  redirectConfigTestFetch(configPath, {
+    "https://api.openai.com/v1/models": `${providerUrl}/v1/models`,
+    "https://api.openai.com/v1/responses": `${providerUrl}/v1/responses`,
+    "https://models.dev/api.json": `${providerUrl}/catalog`,
+  });
   const sourcePath = join(configPath, config.workflows.updateNotice.source);
   mkdirSync(join(configPath, "src/workflows/updateNotice/src"), {
     recursive: true,
@@ -300,8 +315,12 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
           "INSERT INTO notices (id, external_id, title) VALUES (1, 'notice-1', 'original'), (2, 'notice-2', 'original')",
         );
         expect(modelListKeys).toEqual([
-          `Bearer ${config.llmCredential.api_key}`,
+          `Bearer ${config.llmCredentials[0].apiKey}`,
         ]);
+        await stateDatabase.query(
+          "UPDATE llm_providers SET extra_body = $1 WHERE id = 'OpenAI'",
+          [{ max_tokens: 9000 }],
+        );
         expect(requests).toHaveLength(0);
         /* A prefixed model with credentials must not take precedence over the exact OpenAI name. */
         await stateDatabase.query(

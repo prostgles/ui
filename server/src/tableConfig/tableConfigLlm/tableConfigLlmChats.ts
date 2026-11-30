@@ -101,14 +101,6 @@ export const tableConfigLlmChats: TableConfig<{ en: 1 }> = {
         sqlDefinition: `INTEGER REFERENCES llm_prompts(id) ON DELETE SET NULL`,
       },
       created: `TIMESTAMPTZ NOT NULL DEFAULT NOW()`,
-      disabled_message: {
-        sqlDefinition: `TEXT`,
-        info: { hint: "Message shown when chat is disabled" },
-      },
-      disabled_until: {
-        sqlDefinition: `TIMESTAMPTZ`,
-        info: { hint: "If set then chat is disabled until this time" },
-      },
       status: {
         nullable: true,
         jsonbSchema: {

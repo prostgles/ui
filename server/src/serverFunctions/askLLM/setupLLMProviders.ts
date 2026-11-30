@@ -1,17 +1,20 @@
 import type { DBSSchemaForInsert } from "@common/publishUtils";
+import { getEntries } from "prostgles-types";
 import type { DBS } from "../..";
 import { prostglesSignupModel } from "./fetchModels";
 import { openAIEndpoints } from "./openAIResponses";
 
-export type LLMProviderName =
-  | "OpenAI"
-  | "Anthropic"
-  | "Google"
-  | "Hetzner"
-  | "Ollama"
-  | "OpenRouter"
-  | "Prostgles"
-  | "Custom";
+export const llmProviderNames = [
+  "OpenAI",
+  "Anthropic",
+  "Google",
+  "Hetzner",
+  "Ollama",
+  "OpenRouter",
+  "Prostgles",
+  "Custom",
+] as const;
+export type LLMProviderName = (typeof llmProviderNames)[number];
 
 /**
  * https://www.anthropic.com/pricing#api
@@ -23,17 +26,15 @@ export const setupLLMProviders = async (dbs: DBS) => {
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
   if (!dbs.llm_providers) return;
   if (!(await dbs.llm_providers.findOne())) {
-    await dbs.llm_providers.insertMany([
-      {
-        id: "OpenAI",
+    const providers = {
+      OpenAI: {
         api_pricing_url: "https://platform.openai.com/docs/pricing",
         api_docs_url: "https://platform.openai.com/docs/api-reference",
         api_url: openAIEndpoints.responses,
         logo_url: "/logos/openai.svg",
         llm_models: [],
       },
-      {
-        id: "Anthropic",
+      Anthropic: {
         api_url: "https://api.anthropic.com/v1/messages",
         api_docs_url: "https://docs.anthropic.com/en/api/getting-started",
         api_pricing_url: "https://www.anthropic.com/pricing#api",
@@ -43,8 +44,7 @@ export const setupLLMProviders = async (dbs: DBS) => {
         },
         llm_models: [],
       },
-      {
-        id: "Google",
+      Google: {
         api_pricing_url: "https://ai.google.dev/gemini-api/docs/pricing",
         api_docs_url: "https://ai.google.dev/gemini-api/docs",
         api_url:
@@ -52,15 +52,13 @@ export const setupLLMProviders = async (dbs: DBS) => {
         logo_url: "/logos/google.svg",
         llm_models: [],
       },
-      {
-        id: "Hetzner",
+      Hetzner: {
         api_url: "https://inference.hetzner.com/api/v1/chat/completions",
         api_docs_url: "https://experiments.hetzner.com/docs/inference",
         logo_url: "/logos/hetzner.svg",
         llm_models: [],
       },
-      {
-        id: "Ollama",
+      Ollama: {
         api_url: "http://localhost:11434/v1/chat/completions",
         api_docs_url: "https://github.com/ollama/ollama/blob/main/docs/api.md",
         logo_url: "/logos/ollama.svg",
@@ -95,8 +93,7 @@ export const setupLLMProviders = async (dbs: DBS) => {
           stream: false,
         },
       },
-      {
-        id: "OpenRouter",
+      OpenRouter: {
         api_url: "https://openrouter.ai/api/v1/chat/completions",
         api_docs_url: "https://openrouter.ai/docs/quickstart",
         api_pricing_url:
@@ -113,24 +110,27 @@ export const setupLLMProviders = async (dbs: DBS) => {
           },
         ],
       },
-      {
-        id: "Prostgles",
+      Prostgles: {
         api_url: "https://cloud.prostgles.com/api/v1",
         logo_url: "/v2.svg",
         llm_models: [prostglesSignupModel],
       },
-      {
-        id: "Custom",
+      Custom: {
         api_url: "",
         api_docs_url: "",
         api_pricing_url: "",
         logo_url: "/icons/CloudQuestionOutline.svg",
         llm_models: [],
       },
-    ] satisfies (DBSSchemaForInsert["llm_providers"] & {
-      id: LLMProviderName;
-      llm_models: Omit<DBSSchemaForInsert["llm_models"], "provider_id">[];
-    })[]);
+    } satisfies Record<
+      LLMProviderName,
+      Omit<DBSSchemaForInsert["llm_providers"], "id"> & {
+        llm_models: Omit<DBSSchemaForInsert["llm_models"], "provider_id">[];
+      }
+    >;
+    await dbs.llm_providers.insertMany(
+      getEntries(providers).map(([id, provider]) => ({ id, ...provider })),
+    );
   } else {
     await dbs.llm_providers.update(
       { id: "OpenAI", api_url: openAIEndpoints.chatCompletions },

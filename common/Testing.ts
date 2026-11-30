@@ -389,7 +389,7 @@ export const COMMANDS = {
   SetupLLMCredentials: "",
   "SetupLLMCredentials.free": "",
   "SetupLLMCredentials.api": "",
-  "AskLLMAccessControl.llm_daily_limit": "",
+  "AskLLMAccessControl.budgetUsd": "",
 
   DeckGLFeatureEditor: "",
   "MapBasemapOptions.Projection": "",

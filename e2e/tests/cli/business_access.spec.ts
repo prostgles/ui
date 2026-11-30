@@ -115,13 +115,11 @@ test("business admins manage global users, types and rules without state adminis
     )
       throw new Error("AI delegation fixtures missing");
     const allowedLLM = {
-      llm_credential_id: allowedCredential.id as number,
-      llm_prompt_id: allowedPrompt.id as number,
-    };
-    await admin.db.access_control_allowed_llm!.insert({
-      access_control_id: ownerRule.id,
-      ...allowedLLM,
-    });
+      allowed_credential_ids: [allowedCredential.id as number],
+      allowed_prompt_ids: [allowedPrompt.id as number],
+    } satisfies Partial<DBSSchema["access_control"]>;
+    const noLlmAccess = { allowed_credential_ids: [], allowed_prompt_ids: [] };
+    await admin.db.access_control!.update({ id: ownerRule.id }, allowedLLM);
 
     await test.step("only authorized business connections are available", async () => {
       expect(await owner.db.connections!.count()).toBe(1);
@@ -392,13 +390,13 @@ test("business admins manage global users, types and rules without state adminis
     await test.step("business admins delegate only granted AI resources", async () => {
       expect(await owner.db.llm_credentials!.find()).toEqual([
         {
-          id: allowedLLM.llm_credential_id,
+          id: allowedCredential.id,
           name: "Delegable key",
           provider_id: "OpenAI",
         },
       ]);
       expect(await owner.db.llm_prompts!.find()).toEqual([
-        { id: allowedLLM.llm_prompt_id, name: "Delegable prompt" },
+        { id: allowedPrompt.id, name: "Delegable prompt" },
       ]);
       for (const table of [owner.db.llm_credentials, owner.db.llm_prompts]) {
         for (const method of ["insert", "update", "delete"]) {
@@ -406,33 +404,26 @@ test("business admins manage global users, types and rules without state adminis
         }
       }
       expect(owner.db.llm_providers).toBeUndefined();
-      expect(outsider.db.access_control_allowed_llm).toBeUndefined();
-      for (const access_control_id of [readerRule.id, ownerRule.id]) {
+      expect(outsider.db.access_control).toBeUndefined();
+      for (const id of [readerRule.id, ownerRule.id]) {
         for (const restrictedResource of [
-          { llm_credential_id: restrictedCredential.id as number },
-          { llm_prompt_id: restrictedPrompt.id as number },
+          { allowed_credential_ids: [restrictedCredential.id as number] },
+          { allowed_prompt_ids: [restrictedPrompt.id as number] },
         ]) {
           await expect(
-            owner.db.access_control_allowed_llm!.insert({
-              access_control_id,
-              ...allowedLLM,
-              ...restrictedResource,
-            }),
+            owner.db.access_control!.update({ id }, restrictedResource),
           ).rejects.toBeTruthy();
         }
       }
-      const readerGrant = { access_control_id: readerRule.id, ...allowedLLM };
-      await owner.db.access_control_allowed_llm!.insert(readerGrant);
+      await owner.db.access_control!.update({ id: readerRule.id }, allowedLLM);
       expect(await readerState.db.llm_credentials!.count()).toBe(1);
-      await owner.db.access_control_allowed_llm!.delete(readerGrant);
+      await owner.db.access_control!.update({ id: readerRule.id }, noLlmAccess);
       expect(await readerState.db.llm_credentials!.count()).toBe(0);
-
-      const ownerGrant = { access_control_id: ownerRule.id, ...allowedLLM };
-      await admin.db.access_control_allowed_llm!.delete(ownerGrant);
+      await admin.db.access_control!.update({ id: ownerRule.id }, noLlmAccess);
       await expect(
-        owner.db.access_control_allowed_llm!.insert(ownerGrant),
+        owner.db.access_control!.update({ id: ownerRule.id }, allowedLLM),
       ).rejects.toBeTruthy();
-      await admin.db.access_control_allowed_llm!.insert(ownerGrant);
+      await admin.db.access_control!.update({ id: ownerRule.id }, allowedLLM);
     });
 
     await test.step("only instance admins can grant SQL through rules or user types", async () => {
@@ -569,23 +560,13 @@ test("business admins manage global users, types and rules without state adminis
         connection_id: alias.id,
         access_control_id: readerRule.id,
       });
-      const stateSharedGrant = {
-        access_control_id: readerRule.id,
-        ...allowedLLM,
-      };
-      await expect(
-        owner.db.access_control_allowed_llm!.insert(stateSharedGrant),
-      ).rejects.toBeTruthy();
-      await admin.db.access_control_allowed_llm!.insert(stateSharedGrant);
       expect(
-        await owner.db.access_control_allowed_llm!.delete(stateSharedGrant, {
-          returning: "*",
-        }),
+        await owner.db.access_control!.update(
+          { id: readerRule.id },
+          allowedLLM,
+          { returning: "*" },
+        ),
       ).toEqual([]);
-      expect(
-        await admin.db.access_control_allowed_llm!.count(stateSharedGrant),
-      ).toBe(1);
-      await admin.db.access_control_allowed_llm!.delete(stateSharedGrant);
       expect(
         await owner.db.access_control!.find({ id: readerRule.id }),
       ).toEqual([]);
@@ -791,19 +772,17 @@ test("business admins manage global users, types and rules without state adminis
       await page.getByTestId("AskLLMAccessControl").click();
       await page.getByTestId("AskLLMAccessControl.AllowAll").click();
       await page
-        .getByTestId("AskLLMAccessControl.llm_daily_limit")
+        .getByTestId("AskLLMAccessControl.budgetUsd")
         .locator("input")
         .fill("3");
       await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByTestId("config.ac.save").click();
       await expect
-        .poll(() =>
-          admin.db.access_control_allowed_llm!.count({
-            access_control_id: readerRule.id,
-            ...allowedLLM,
-          }),
-        )
-        .toBe(1);
+        .poll(() => admin.db.access_control!.findOne({ id: readerRule.id }))
+        .toMatchObject({
+          ...allowedLLM,
+          llm_budget: { amount_usd: 3, interval: "1 day" },
+        });
       await expect(page.getByTestId("config.ac.edit.user")).toBeHidden();
       await page
         .locator(".ExistingAccessRules_Item")
@@ -814,12 +793,8 @@ test("business admins manage global users, types and rules without state adminis
       await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByTestId("config.ac.save").click();
       await expect
-        .poll(() =>
-          admin.db.access_control_allowed_llm!.count({
-            access_control_id: readerRule.id,
-          }),
-        )
-        .toBe(0);
+        .poll(() => admin.db.access_control!.findOne({ id: readerRule.id }))
+        .toMatchObject(noLlmAccess);
       await expect(page.getByTestId("config.ac.edit.user")).toBeHidden();
       await page
         .locator(".ExistingAccessRules_Item")
@@ -827,24 +802,17 @@ test("business admins manage global users, types and rules without state adminis
         .click();
       await page.getByTestId("AskLLMAccessControl").click();
       await page
-        .getByTestId("AskLLMAccessControl.llm_daily_limit")
+        .getByTestId("AskLLMAccessControl.budgetUsd")
         .locator("input")
         .fill("4");
       await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByTestId("config.ac.save").click();
       await expect
-        .poll(
-          async () =>
-            (await admin.db.access_control!.findOne({ id: ownerRule.id }))!
-              .llm_daily_limit,
-        )
-        .toBe(4);
-      expect(
-        await admin.db.access_control_allowed_llm!.count({
-          access_control_id: ownerRule.id,
+        .poll(() => admin.db.access_control!.findOne({ id: ownerRule.id }))
+        .toMatchObject({
           ...allowedLLM,
-        }),
-      ).toBe(1);
+          llm_budget: { amount_usd: 4, interval: "1 day" },
+        });
       await page.goto(`${deployment.endpoint}/users`);
       await expect(
         page.getByText("owner", { exact: true }).first(),

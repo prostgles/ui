@@ -230,14 +230,14 @@ test("checkFilterDetailed works with grouped existsJoined", async ({
     });
     await state.db.access_control!.update(
       { id: accessRule.id },
-      { llm_daily_limit: 123 },
+      { llm_budget: { amount_usd: 1.23, interval: "2 hours" } },
     );
     expect(
       await state.db.access_control!.findOne({ id: accessRule.id }),
-    ).toMatchObject({ llm_daily_limit: 123 });
+    ).toMatchObject({ llm_budget: { amount_usd: 1.23, interval: "2 hours" } });
     await state.db.access_control!.update(
       { id: accessRule.id },
-      { llm_daily_limit: accessRule.llm_daily_limit },
+      { llm_budget: accessRule.llm_budget },
     );
     const windowFilter = {
       ...membershipFilter.$and[0]!,
@@ -1815,8 +1815,8 @@ module.exports.functions = {
         INSERT INTO llm_credentials (user_id, provider_id, name)
         SELECT $1, id, 'cascade-test' FROM provider RETURNING id
       )
-      INSERT INTO access_control_allowed_llm (access_control_id, llm_credential_id, llm_prompt_id)
-      SELECT $2, credential.id, llm_prompts.id FROM credential CROSS JOIN llm_prompts LIMIT 1`,
+      UPDATE access_control SET allowed_credential_ids = ARRAY(SELECT id FROM credential),
+        allowed_prompt_ids = ARRAY(SELECT id FROM llm_prompts LIMIT 1) WHERE id = $2`,
       [
         (await state.db.users!.findOne({ username: "admin" }))!.id,
         siblingRule.id,
@@ -1852,14 +1852,11 @@ module.exports.functions = {
       ).toBe(1);
     }
     expect(await state.db.access_control!.find(connectionFilter)).toEqual([]);
-    const grantFilter = { access_control_id: siblingRule.id };
-    expect(await state.db.access_control_allowed_llm!.count(grantFilter)).toBe(
-      1,
-    );
+    expect(
+      preservedRules.find(({ id }) => id === siblingRule.id)
+        ?.allowed_credential_ids,
+    ).toHaveLength(1);
     await state.db.access_control!.delete({ id: siblingRule.id });
-    expect(await state.db.access_control_allowed_llm!.count(grantFilter)).toBe(
-      0,
-    );
     const revoked = await deployment.connectStateAs("default");
     expect(await revoked.db.connections!.find({ id: connection.id })).toEqual(
       [],

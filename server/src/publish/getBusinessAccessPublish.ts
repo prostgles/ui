@@ -1,15 +1,27 @@
+import type { getAllowedLlmIds } from "../ConnectionManager/fetchUserAccessControlRules";
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
 import type { DBHandlerServer } from "prostgles-server";
 import type { PublishFullyTyped } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
-import { fetchUserAccessControlRules } from "../ConnectionManager/fetchUserAccessControlRules";
 import {
   nonStateDbNonRunSqlAccessRuleFilter,
   getUserTypeWithoutSQLFilter,
 } from "./getAllowedConnectionsFilter";
 
-export const getBusinessAccessPublish = (userId: string) => {
+export const getBusinessAccessPublish = (
+  userId: string,
+  { credentialIds, promptIds }: ReturnType<typeof getAllowedLlmIds>,
+) => {
+  const validateLlmGrants = (rule: DBSSchema["access_control"]) => {
+    if (
+      rule.allowed_credential_ids.some((id) => !credentialIds.includes(id)) ||
+      rule.allowed_prompt_ids.some((id) => !promptIds.includes(id))
+    )
+      throw new Error(
+        "Only granted AI credentials and prompts can be delegated",
+      );
+  };
   const relatedRuleFilter = {
     $existsJoined: { access_control: nonStateDbNonRunSqlAccessRuleFilter },
   } as const;
@@ -31,8 +43,11 @@ export const getBusinessAccessPublish = (userId: string) => {
           "name",
           "dbPermissions",
           "dbsPermissions",
-          "llm_daily_limit",
+          "llm_budget",
+          "allowed_credential_ids",
+          "allowed_prompt_ids",
         ],
+        postValidate: ({ row }) => validateLlmGrants(row),
         requiredNestedInserts: [
           { ftable: "access_control_connections", minRows: 1, maxRows: 1 },
         ],
@@ -42,12 +57,16 @@ export const getBusinessAccessPublish = (userId: string) => {
           name: 1,
           dbPermissions: 1,
           dbsPermissions: 1,
-          llm_daily_limit: 1,
+          llm_budget: 1,
+          allowed_credential_ids: 1,
+          allowed_prompt_ids: 1,
         },
         forcedFilter: nonStateDbNonRunSqlAccessRuleFilter,
         checkFilter: nonStateDbNonRunSqlAccessRuleFilter,
-        postValidate: ({ row, dbx }) =>
-          validateBusinessRuleWorkspaces(row, dbx),
+        postValidate: async ({ row, dbx }) => {
+          validateLlmGrants(row);
+          await validateBusinessRuleWorkspaces(row, dbx);
+        },
       },
       delete: {
         filterFields: "*",
@@ -106,37 +125,6 @@ export const getBusinessAccessPublish = (userId: string) => {
             throw new Error(
               "Function must belong to a connection using this rule",
             );
-        },
-      },
-      delete: { filterFields: "*", forcedFilter: relatedRuleFilter },
-    },
-    access_control_allowed_llm: {
-      select: { fields: "*", forcedFilter: relatedRuleFilter },
-      insert: {
-        fields: ["access_control_id", "llm_credential_id", "llm_prompt_id"],
-        checkFilter: relatedRuleFilter,
-        preValidate: async ({ row, dbx }) => {
-          const accessRules = await fetchUserAccessControlRules(dbx, {
-            id: userId,
-            type: USER_TYPES.CONNECTION_ADMIN,
-          });
-          const allowedGrantFilter = {
-            access_control_id: { $in: accessRules.map(({ id }) => id) },
-          };
-          const credentialGrant = await dbx.access_control_allowed_llm.findOne({
-            ...allowedGrantFilter,
-            llm_credential_id: row.llm_credential_id,
-          });
-          const promptGrant = await dbx.access_control_allowed_llm.findOne({
-            ...allowedGrantFilter,
-            llm_prompt_id: row.llm_prompt_id,
-          });
-          if (!credentialGrant || !promptGrant) {
-            throw new Error(
-              "Only granted AI credentials and prompts can be delegated",
-            );
-          }
-          return row;
         },
       },
       delete: { filterFields: "*", forcedFilter: relatedRuleFilter },

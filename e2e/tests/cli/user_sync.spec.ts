@@ -136,11 +136,15 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       "SELECT id FROM connections WHERE name = $1",
       [config.id],
     );
-    const reloadConfig = async (syncUsers: boolean) => {
+    const reloadConfig = async (
+      syncUsers: boolean,
+      userForeignKey?: NonNullable<SchemaConfig["jobs"]>["userForeignKey"],
+    ) => {
       writeFileSync(
         join(configPath, "index.js"),
         `module.exports = ${JSON.stringify({
           ...config,
+          jobs: { ...config.jobs, userForeignKey },
           databaseConfig: { sync_users: syncUsers },
         })};`,
       );
@@ -360,14 +364,32 @@ test("CLI user sync reconciles profiles and access without copying credentials",
         );
       await setJobUser(missingUserId);
       await expect(reloadConfig(true)).rejects.toMatchObject({
-        error: expect.stringContaining(missingUserId),
+        error: expect.stringContaining('jobs.userForeignKey to "NOT VALID"'),
       });
+      expect(
+        await stateDatabase.oneOrNone(
+          "SELECT message FROM alerts WHERE connection_id = $1 AND title = 'Jobs reference missing users' LIMIT 1",
+          [connection.id],
+        ),
+      ).toMatchObject({ message: expect.stringContaining(missingUserId) });
       expect(
         await projectDatabase.one(
           "SELECT user_id, pg_typeof(user_id)::text AS type FROM sync_jobs WHERE id = $1",
           [job.id],
         ),
       ).toEqual({ user_id: missingUserId, type: "text" });
+      await reloadConfig(true, "NOT VALID");
+      expect(
+        await projectDatabase.one(
+          "SELECT user_id FROM sync_jobs WHERE id = $1",
+          [job.id],
+        ),
+      ).toEqual({ user_id: missingUserId });
+      await expect(
+        setJobUser("00000000-0000-0000-0000-000000000001"),
+      ).rejects.toMatchObject({
+        code: "23503",
+      });
       await setJobUser(memberId);
       await reloadConfig(true);
       const syncedAdmin = await deployment.connectProjectAs("admin");

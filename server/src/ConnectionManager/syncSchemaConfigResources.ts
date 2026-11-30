@@ -7,7 +7,7 @@ import type { SchemaConfig, SchemaConfigAccessControl } from "../schemaConfig";
 import { statePrgl } from "../init/startProstgles";
 import { getConfiguredWorkflow } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
 import { logTimedStep } from "../utils/logTimedStep";
-import { syncConfiguredLlmCredential } from "./syncConfiguredLlmCredential";
+import { syncConfiguredLlmCredentials } from "./syncConfiguredLlmCredentials";
 
 /** Persist configured resources and return workflow sync for the ready connection. */
 export const syncSchemaConfigResources = async ({
@@ -18,7 +18,7 @@ export const syncSchemaConfigResources = async ({
   rules = [],
   workspaces = [],
   workflows = {},
-  llmCredential,
+  llmCredentials,
   userTypes: configuredUserTypes,
 }: {
   dbs: DBS;
@@ -28,7 +28,7 @@ export const syncSchemaConfigResources = async ({
   rules?: SchemaConfigAccessControl[];
   workspaces?: SchemaConfig["workspaces"];
   workflows?: SchemaConfig["workflows"];
-  llmCredential?: SchemaConfig["llmCredential"];
+  llmCredentials: SchemaConfig["llmCredentials"];
   userTypes?: SchemaConfig["userTypes"];
 }) => {
   const userTypes = new Set<string>();
@@ -105,14 +105,13 @@ export const syncSchemaConfigResources = async ({
       },
       $notExistsJoined: { access_control_connections: {} },
     });
-    if (llmCredential) {
+    if (llmCredentials) {
       const finishCredentialSync = logTimedStep(
-        "Synchronizing configured LLM credential",
+        "Synchronizing configured LLM credentials",
       );
-      await syncConfiguredLlmCredential(stateTx, llmCredential, admin.id);
+      await syncConfiguredLlmCredentials(stateTx, llmCredentials, admin.id);
       finishCredentialSync();
     }
-    const allowedLLMReferences = rules.flatMap((rule) => rule.allowedLLM ?? []);
     const [sharedWorkspaces, publishedMethods, credentials, prompts] =
       await Promise.all([
         tx.workspaces.find(
@@ -133,9 +132,7 @@ export const syncSchemaConfigResources = async ({
         tx.llm_credentials.find(
           {
             name: {
-              $in: allowedLLMReferences.map(
-                ({ credentialName }) => credentialName,
-              ),
+              $in: rules.flatMap((rule) => rule.allowedCredentials ?? []),
             },
           },
           { select: { id: 1, name: 1 } },
@@ -143,7 +140,7 @@ export const syncSchemaConfigResources = async ({
         tx.llm_prompts.find(
           {
             name: {
-              $in: allowedLLMReferences.map(({ promptName }) => promptName),
+              $in: rules.flatMap((rule) => rule.allowedPrompts ?? []),
             },
           },
           { select: { id: 1, name: 1 } },
@@ -153,29 +150,25 @@ export const syncSchemaConfigResources = async ({
       const { viewPublishedWorkspaces, ...dbsPermissions } =
         rule.dbsPermissions ?? {};
       const workspaceIds = (viewPublishedWorkspaces?.workspaceNames ?? []).map(
-        (name) => getNamedId(sharedWorkspaces, "published workspace", name),
+        (name) => getNamedId(sharedWorkspaces, name, "published workspace"),
       );
       const methods = (rule.publishedMethods ?? []).map((name) => ({
         published_method_id: getNamedId(
           publishedMethods,
-          "published function",
           name,
+          "published function",
         ),
       }));
-      const allowedLLM = (rule.allowedLLM ?? []).map(
-        ({ credentialName, promptName }) => ({
-          llm_credential_id: getNamedId(
-            credentials,
-            "LLM credential",
-            credentialName,
-          ),
-          llm_prompt_id: getNamedId(prompts, "LLM prompt", promptName),
-        }),
-      );
       await tx.access_control.insert({
         database_id: databaseId,
         name: rule.name,
-        llm_daily_limit: rule.llm_daily_limit,
+        llm_budget: rule.llm_budget,
+        allowed_credential_ids: rule.allowedCredentials?.map((name) =>
+          getNamedId(credentials, name, "LLM credential"),
+        ),
+        allowed_prompt_ids: rule.allowedPrompts?.map((name) =>
+          getNamedId(prompts, name, "LLM prompt"),
+        ),
         dbPermissions: rule.dbPermissions,
         dbsPermissions:
           rule.dbsPermissions ?
@@ -191,7 +184,6 @@ export const syncSchemaConfigResources = async ({
           user_type: user_type as DBSSchema["user_types"]["id"],
         })),
         ...(methods.length && { access_control_methods: methods }),
-        ...(allowedLLM.length && { access_control_allowed_llm: allowedLLM }),
       });
     }
   });
@@ -212,13 +204,13 @@ export const syncSchemaConfigResources = async ({
 
 const getNamedId = <T extends string | number>(
   rows: { id: T; name: string | null }[],
-  resource: string,
   name: string,
+  resourceName: string,
 ): T => {
   const matches = rows.filter((row) => row.name === name);
   if (matches.length !== 1) {
     throw new Error(
-      `Expected one ${resource} named "${name}"; found ${matches.length}`,
+      `Expected one ${resourceName} named "${name}"; found ${matches.length}`,
     );
   }
   return matches[0]!.id;

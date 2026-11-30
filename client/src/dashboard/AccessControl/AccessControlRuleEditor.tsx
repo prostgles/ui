@@ -327,13 +327,7 @@ export const AccessControlRuleEditor = ({
             />
 
             {canManageBusinessAccess(prgl.user?.type) && (
-              <AskLLMAccessControl
-                {...prgl}
-                editedRule={editedRule}
-                accessRuleId={
-                  action.type === "edit" ? action.selectedRuleId : undefined
-                }
-              />
+              <AskLLMAccessControl editedRule={editedRule} />
             )}
           </FlexCol>
         )}

@@ -32,6 +32,7 @@ const useLLMSetupState = () => {
     if (!globalSettings?.data || !credentials || !prompts) {
       return {
         state: "loading" as const,
+        credentials,
         prompts,
         showChat,
         setShowChat,
@@ -41,6 +42,7 @@ const useLLMSetupState = () => {
     if (!defaultCredential || !firstPromptId) {
       return {
         state: "mustSetup" as const,
+        credentials,
         prompts,
         globalSettings,
         showChat,
@@ -59,6 +61,7 @@ const useLLMSetupState = () => {
   } else if (!defaultCredential || !credentials || !prompts || !firstPromptId) {
     return {
       state: "cannotSetupOrNotAllowed" as const,
+      credentials,
       prompts,
       showChat,
       setShowChat,

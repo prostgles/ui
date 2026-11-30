@@ -1,3 +1,4 @@
+import type { DBSSchema } from "@common/publishUtils";
 import {
   canManageBusinessAccess,
   USER_TYPES,
@@ -5,10 +6,13 @@ import {
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import { getBestLLMChatModel } from "@src/serverFunctions/askLLM/askLLM";
 import { getAgenticWorkflowAccessFilter } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
-import type { Filter } from "prostgles-server/dist/DboBuilder/DboBuilder";
+import { getChatCredentialAccess } from "@src/serverFunctions/askLLM/getChatCredentialAccess";
 import type { Publish } from "prostgles-server/dist/PublishParser/publishTypesAndUtils";
 
-export const getPublishLlmChats = (user_id: string, userType: string) => {
+export const getPublishLlmChats = (
+  user_id: string,
+  userType: DBSSchema["users"]["type"],
+) => {
   const isAdmin = userType === USER_TYPES.ADMIN;
   const forcedData = { user_id };
   const forcedFilter = { user_id };
@@ -21,16 +25,20 @@ export const getPublishLlmChats = (user_id: string, userType: string) => {
       },
       delete: isAdmin && "*",
       insert: {
-        fields: "*",
+        fields: isAdmin ? "*" : { agent_info: 0 },
         forcedData,
         preValidate: async ({ row, dbx }) => {
           if (row.model) return row;
 
-          const preferredChatModel = await getBestLLMChatModel(dbx, {
-            $existsJoined: {
-              "llm_providers.llm_credentials": {},
-            },
-          } as Filter);
+          const { credentialFilter } = await getChatCredentialAccess(
+            dbx,
+            userType,
+            row,
+          );
+          const preferredChatModel = await getBestLLMChatModel(
+            dbx,
+            credentialFilter,
+          );
           return {
             ...row,
             model: preferredChatModel.id,
@@ -38,7 +46,12 @@ export const getPublishLlmChats = (user_id: string, userType: string) => {
         },
       },
       update: {
-        fields: { created: 0, user_id: 0, connection_id: 0 },
+        fields: {
+          created: 0,
+          user_id: 0,
+          connection_id: 0,
+          ...(!isAdmin && { agent_info: 0 as const }),
+        },
         forcedData,
         forcedFilter,
       },

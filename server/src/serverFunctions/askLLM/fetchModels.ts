@@ -9,19 +9,21 @@ import type { DBS } from "../..";
 import { refreshOpenAIModelMetadata } from "./refreshOpenAIModelMetadata";
 import { openAIEndpoints } from "./openAIResponses";
 
+export const credentialOrderBy = [
+  { key: "is_default", asc: false },
+  { key: "id", asc: true },
+] satisfies NonNullable<
+  Parameters<DBS["llm_credentials"]["find"]>[1]
+>["orderBy"];
+
 export const fetchModelsForCredentials = async (
   dbs: DBS,
   findPreferredChatModel?: () => Promise<DBSSchema["llm_models"] | undefined>,
+  credentialFilter: Parameters<DBS["llm_credentials"]["find"]>[0] = {},
 ) => {
-  const credentials = await dbs.llm_credentials.find(
-    {},
-    {
-      orderBy: [
-        { key: "is_default", asc: false },
-        { key: "id", asc: true },
-      ],
-    },
-  );
+  const credentials = await dbs.llm_credentials.find(credentialFilter, {
+    orderBy: credentialOrderBy,
+  });
   for (const credential of credentials) {
     await fetchModels(dbs, credential);
     const preferredChatModel = await findPreferredChatModel?.();
@@ -109,6 +111,7 @@ export const fetchModels = async (
   const fetchedModels = models
     .map((model: unknown) => getFetchedModel(model, provider.id))
     .filter(isDefined);
+  const unranked = provider.id === "OpenRouter" ? null : undefined;
   const modelRows = fetchedModels.map((model) => {
     const getRank = (ranking: string[]) =>
       ranking.findIndex((namePart) => {
@@ -122,9 +125,9 @@ export const fetchModels = async (
     const agentRank = getRank(AGENTIC_MODEL_RANKING);
     return {
       ...model,
-      ...(chatRank >= 0 ? { chat_suitability_rank: chatRank } : {}),
-      ...(agentRank >= 0 ? { agent_suitability_rank: agentRank } : {}),
-    };
+      chat_suitability_rank: chatRank >= 0 ? chatRank : unranked,
+      agent_suitability_rank: agentRank >= 0 ? agentRank : unranked,
+    } satisfies DBSSchemaForInsert["llm_models"];
   });
   if (modelRows.length) {
     /* Native model listings can omit metadata supplied by the administrator. */
@@ -206,14 +209,15 @@ const getFetchedModel = (
       cachedInput: Number(input_cache_read || "0") * 1e6,
       cachedOutput: Number(input_cache_write || "0") * 1e6,
     },
-    architecture: openRouterModel.architecture,
+    architecture: openRouterModel.architecture ?? null,
     supported_parameters: openRouterModel.supported_parameters,
     context_length: openRouterModel.context_length,
     max_completion_tokens: maxCompletionTokens ?? 0,
     mcp_tool_support: openRouterModel.supported_parameters.includes("tools"),
-    ...(maxCompletionTokens ?
-      { extra_body: { max_tokens: Math.min(9_000, maxCompletionTokens) } }
-    : {}),
+    extra_body:
+      maxCompletionTokens ?
+        { max_tokens: Math.min(9_000, maxCompletionTokens) }
+      : null,
     model_created: new Date(openRouterModel.created * 1e3).toISOString(),
   };
 };

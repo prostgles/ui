@@ -3,8 +3,10 @@ import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { json } from "node:stream/consumers";
 import { join, resolve } from "node:path";
 import type { DBSchema } from "../../../common/DBGeneratedSchema";
+import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 
 test("table metadata updates preserve omitted settings and replace arrays", async () => {
@@ -519,16 +521,23 @@ test("database tools accept Prostgles params and preserve scoped access", async 
   }
 });
 
-test("agents use the default model and retain scoped database access without a client request", async () => {
+test("non-admin agents use their granted credential and retain scoped database access without a client request", async () => {
   const responses = [
     { name: "db--find", args: { tableName: "notices", filter: {} } },
     { name: "db--find", args: { tableName: "notices", select: { secret: 1 } } },
     { name: "agent_goal_reached", args: { done: true } },
   ];
-  let requestCount = 0;
+  const providerRequests: {
+    authorization: string | undefined;
+    body: Promise<unknown>;
+  }[] = [];
   const provider = createServer((req, res) => {
-    req.resume();
-    const next = responses[requestCount++];
+    providerRequests.push({
+      authorization: req.headers.authorization,
+      body: json(req),
+    });
+    const requestCount = providerRequests.length;
+    const next = responses[requestCount - 1];
     res.writeHead(next ? 200 : 500, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify(
@@ -553,7 +562,12 @@ test("agents use the default model and retain scoped database access without a c
                 finish_reason: "tool_calls",
               },
             ],
-            usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+            usage: {
+              cost: 0.04,
+              prompt_tokens: 1,
+              completion_tokens: 1,
+              total_tokens: 2,
+            },
           }
         : { error: "Unexpected LLM request" },
       ),
@@ -567,10 +581,20 @@ test("agents use the default model and retain scoped database access without a c
     throw new Error("Missing provider port");
   const config = {
     id: "requestless-agent-test",
+    accessControl: [
+      {
+        userTypes: ["default"],
+        llm_budget: { amount_usd: 0.12, interval: "2 hours" },
+        dbPermissions: {
+          type: "Custom",
+          customTables: [{ tableName: "notices", select: true }],
+        },
+      },
+    ],
     tableConfig: {
       notices: { columns: { id: "integer PRIMARY KEY", secret: "text" } },
     },
-  };
+  } satisfies SchemaConfig;
   const configPath = createConfigTestProject(
     config,
     test.info().outputPath("config"),
@@ -580,7 +604,7 @@ test("agents use the default model and retain scoped database access without a c
     join(configPath, "index.js"),
     `
     module.exports.functions = {
-      admin: { userFilter: { type: "admin" }, functions: {
+      reader: { userFilter: { type: "default" }, functions: {
         runAgent: { run: async (_, { context }) => {
           const { statePrgl } = require(${JSON.stringify(join(runtimePath, "init/startProstgles"))});
           const { connectionManager } = require(${JSON.stringify(join(runtimePath, "index"))});
@@ -606,6 +630,10 @@ test("agents use the default model and retain scoped database access without a c
     deployment = await createTestDeployment({
       configPath,
       configId: config.id,
+      users: [
+        { key: "admin", type: "admin" },
+        { key: "reader", type: "default" },
+      ],
       logPath: test.info().outputPath("deployment.log"),
       seed: async ({ projectDatabase, stateDatabase }) => {
         await projectDatabase.query(
@@ -616,15 +644,55 @@ test("agents use the default model and retain scoped database access without a c
           [`http://127.0.0.1:${address.port}/completions`],
         );
         await stateDatabase.query(
-          "INSERT INTO llm_credentials (provider_id, api_key, user_id) SELECT 'Prostgles', 'unused-test-key', id FROM users WHERE username = 'admin'",
+          `INSERT INTO llm_credentials (provider_id, api_key, user_id, is_default)
+           SELECT 'Prostgles', api_key, id, is_default FROM users
+           CROSS JOIN (VALUES ('default-test-key', true), ('reader-test-key', false)) keys(api_key, is_default)
+           WHERE username = 'admin'`,
         );
       },
     });
-    const project = await deployment.connectProjectAs("admin");
-    expect(await project.methods!.runAgent!()).toEqual({ done: true });
-    expect(requestCount).toBe(3);
+    const project = await deployment.connectProjectAs("reader");
     const state = await deployment.connectStateAs("admin");
-    const calls = await state.db.mcp_server_tool_calls!.find(
+    await expect(project.methods!.runAgent!()).rejects.toMatchObject({
+      message: expect.stringContaining("No permitted LLM credentials"),
+    });
+    expect(providerRequests).toHaveLength(0);
+    const rule = await state.db.access_control!.findOne({
+      $existsJoined: { access_control_user_types: { user_type: "default" } },
+    });
+    const credential = await state.db.llm_credentials!.findOne({
+      provider_id: "Prostgles",
+      is_default: false,
+    });
+    if (!rule || !credential) throw new Error("Missing agent grant fixtures");
+    await state.db.access_control!.update(
+      { id: rule.id },
+      { allowed_credential_ids: [credential.id] },
+    );
+    expect(await project.methods!.runAgent!()).toEqual({ done: true });
+    expect(providerRequests).toHaveLength(3);
+    for (const request of providerRequests) {
+      expect(request.authorization).toBe("Bearer reader-test-key");
+      expect(await request.body).toMatchObject({
+        messages: expect.arrayContaining([
+          {
+            role: "system",
+            content: [
+              {
+                type: "text",
+                text: expect.stringContaining("Read the permitted notice"),
+              },
+            ],
+          },
+          {
+            role: "user",
+            content: [{ type: "text", text: "continue" }],
+          },
+        ]),
+      });
+    }
+    const readerState = await deployment.connectStateAs("reader");
+    const calls = await readerState.db.mcp_server_tool_calls!.find(
       {},
       { orderBy: { called_at: 1 } },
     );
@@ -633,6 +701,10 @@ test("agents use the default model and retain scoped database access without a c
       content: [{ type: "text", text: '[{"id":1}]' }],
     });
     expect(calls[1]!.output).toMatchObject({ isError: true });
+    await expect(project.methods!.runAgent!()).rejects.toMatchObject({
+      message: expect.stringContaining("LLM budget reached"),
+    });
+    expect(providerRequests).toHaveLength(3);
   } finally {
     await deployment?.dispose();
     await new Promise<void>((resolve, reject) =>

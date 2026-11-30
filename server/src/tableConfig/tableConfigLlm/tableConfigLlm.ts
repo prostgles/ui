@@ -296,6 +296,23 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
     },
   },
   ...tableConfigLlmChats,
+  /* Spending outlives the chat and, for public users, the session. */
+  llm_usage: {
+    columns: {
+      message_id: "BIGINT PRIMARY KEY",
+      user_id: "UUID REFERENCES users(id) ON DELETE SET NULL",
+      public_ip: "INET",
+      charged_at: "TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()",
+      cost_usd: "NUMERIC CHECK (cost_usd >= 0)",
+    },
+    indexes: {
+      llm_usage_user_time: { columns: "user_id, charged_at" },
+      llm_usage_public_ip_time: {
+        columns: "public_ip, charged_at",
+        where: "public_ip IS NOT NULL",
+      },
+    },
+  },
   llm_messages: {
     columns: {
       id: `int8 PRIMARY KEY GENERATED ALWAYS AS IDENTITY`,
@@ -334,19 +351,6 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
       unique_chat_tool: {
         unique: true,
         columns: "chat_id, server_function_id",
-      },
-    },
-  },
-  access_control_allowed_llm: {
-    columns: {
-      access_control_id: `INTEGER NOT NULL REFERENCES access_control(id) ON DELETE CASCADE`,
-      llm_credential_id: `INTEGER NOT NULL REFERENCES llm_credentials(id)`,
-      llm_prompt_id: `INTEGER NOT NULL REFERENCES llm_prompts(id)`,
-    },
-    indexes: {
-      unique: {
-        unique: true,
-        columns: "access_control_id, llm_credential_id, llm_prompt_id",
       },
     },
   },

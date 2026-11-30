@@ -20,14 +20,21 @@ const FieldFilterSchema = {
 
 export const tableConfigAccessControl: TableConfig<{ en: 1 }> = {
   access_control: {
-    // dropIfExistsCascade: true,
+    constraints: {
+      valid_llm_budget: `CHECK (
+        (llm_budget->>'amount_usd')::numeric >= 0 AND
+        (llm_budget->>'interval')::interval > interval '0'
+      )`,
+    },
     columns: {
       id: `SERIAL PRIMARY KEY`,
       name: "TEXT",
       database_id: `INTEGER NOT NULL REFERENCES database_configs(id) ON DELETE CASCADE`,
-      llm_daily_limit: {
-        sqlDefinition: `INTEGER NOT NULL DEFAULT 0 CHECK(llm_daily_limit >= 0)`,
-        info: { hint: "Maximum amount of queires per user/ip per 24hours" },
+      allowed_credential_ids: "INTEGER[] NOT NULL DEFAULT '{}'",
+      allowed_prompt_ids: "INTEGER[] NOT NULL DEFAULT '{}'",
+      llm_budget: {
+        nullable: true,
+        jsonbSchemaType: { amount_usd: "number", interval: "string" },
       },
       dbsPermissions: {
         info: { hint: "Permission types and rules for the state database" },

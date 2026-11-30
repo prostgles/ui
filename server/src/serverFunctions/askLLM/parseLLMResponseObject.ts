@@ -156,11 +156,6 @@ export const parseLLMResponseObject: LLMResponseParser = ({
         ];
       })
       .filter(isDefined);
-    const metaCost = meta.usage?.cost;
-    const { cost, total_tokens } = getLLMUsageCost(model, {
-      type: "OpenAI",
-      meta,
-    });
     return {
       responseData,
       content,
@@ -169,8 +164,7 @@ export const parseLLMResponseObject: LLMResponseParser = ({
         finish_reason: choices[0]?.finish_reason,
         native_finish_reason: choices[0]?.native_finish_reason,
       },
-      total_tokens: meta.usage?.total_tokens ?? total_tokens,
-      cost: Number.isFinite(metaCost) ? metaCost : cost,
+      ...getOpenAIUsage(meta, model),
     };
   } else {
     const path = ["choices", 0, "message", "content"];
@@ -189,10 +183,31 @@ export const parseLLMResponseObject: LLMResponseParser = ({
       responseData,
       content: [{ type: "text", text: messageText }],
       meta,
-      cost: undefined,
-      total_tokens: undefined,
+      ...getOpenAIUsage(responseData, model),
     };
   }
+};
+
+const getOpenAIUsage = (
+  { usage }: Pick<OpenAIChatCompletionResponse, "usage">,
+  model: DBSSchema["llm_models"],
+) => {
+  if (!usage) return { cost: undefined, total_tokens: undefined };
+  const { cost, total_tokens } = getLLMUsageCost(model, {
+    type: "OpenAI",
+    meta: { usage },
+  });
+  return {
+    cost:
+      Number.isFinite(usage.cost) ? usage.cost
+      : (
+        Number.isFinite(usage.prompt_tokens) &&
+        Number.isFinite(usage.completion_tokens)
+      ) ?
+        cost
+      : undefined,
+    total_tokens: usage.total_tokens ?? total_tokens,
+  };
 };
 
 const parsePath = (obj: AnyObject, path: (string | number)[]): any => {

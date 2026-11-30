@@ -3,6 +3,8 @@
 export type DBGeneratedSchema = {
   access_control: {
     columns: {
+      allowed_credential_ids?: number[];
+      allowed_prompt_ids?: number[];
       created?: null | string;
       database_id: number;
       dbPermissions: 
@@ -11,18 +13,10 @@ export type DBGeneratedSchema = {
        |  {  type: "Custom";  customTables: (  {  tableName: string;  select?: | boolean |  {  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedFilterDetailed?: any;  subscribe?: {  throttle?: number; };  filterFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  orderByFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>; };  update?: | boolean |  {  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedFilterDetailed?: any;  checkFilterDetailed?: any;  filterFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  orderByFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedDataDetail?: any[];  dynamicFields?: (  {  filterDetailed: any;  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>; } )[]; };  insert?: | boolean |  {  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedDataDetail?: any[];  checkFilterDetailed?: any; };  delete?: | boolean |  {  filterFields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedFilterDetailed?: any; };  sync?: {  id_fields: string[];  synced_field: string;  throttle?: number;  allow_delete?: boolean; }; } )[]; }
       dbsPermissions?: null | {    createWorkspaces?: boolean;   viewPublishedWorkspaces?: {  workspaceIds: string[]; };  };
       id?: number;
-      llm_daily_limit?: number;
+      llm_budget?: null | {    amount_usd: number;   interval: string;  };
       name?: null | string;
     };
-    referencedBy: {"access_control_allowed_llm":["access_control_id"],"access_control_connections":["access_control_id"],"access_control_methods":["access_control_id"],"access_control_user_types":["access_control_id"]};
-  };
-  access_control_allowed_llm: {
-    columns: {
-      access_control_id: number;
-      llm_credential_id: number;
-      llm_prompt_id: number;
-    };
-    
+    referencedBy: {"access_control_connections":["access_control_id"],"access_control_methods":["access_control_id"],"access_control_user_types":["access_control_id"]};
   };
   access_control_connections: {
     columns: {
@@ -365,8 +359,6 @@ export type DBGeneratedSchema = {
        |  {  type: "OnRequest"; }
        |  {  type: "Full"; }
        |  {  type: "Custom";  tables: string[]; }
-      disabled_message?: null | string;
-      disabled_until?: null | string;
       extra_body?: null | {    temperature?: number;   frequency_penalty?: number;   max_completion_tokens?: number;   max_tokens?: number;   presence_penalty?: number;   response_format?: "json" | "text" | "srt" | "verbose_json" | "vtt";   think?: boolean;   reasoning?: |  {  effort: "high" | "medium" | "low"; }
  |  {  max_tokens?: number; };   stream?: boolean;  };
       extra_headers?: null | Record<string, string>
@@ -422,7 +414,7 @@ export type DBGeneratedSchema = {
       provider_id: string;
       user_id: string;
     };
-    referencedBy: {"access_control_allowed_llm":["llm_credential_id"]};
+
   };
   llm_messages: {
     columns: {
@@ -476,7 +468,7 @@ export type DBGeneratedSchema = {
       prompt?: string;
       user_id?: null | string;
     };
-    referencedBy: {"access_control_allowed_llm":["llm_prompt_id"],"llm_chats":["llm_prompt_id"]};
+    referencedBy: {"llm_chats":["llm_prompt_id"]};
   };
   llm_providers: {
     columns: {
@@ -490,6 +482,16 @@ export type DBGeneratedSchema = {
       logo_url?: null | string;
     };
     referencedBy: {"llm_credentials":["provider_id"],"llm_models":["provider_id"]};
+  };
+  llm_usage: {
+    columns: {
+      charged_at?: string;
+      cost_usd?: null | number | string;
+      message_id: number | string;
+      public_ip?: null | string;
+      user_id?: null | string;
+    };
+
   };
   login_attempts: {
     columns: {
@@ -800,7 +802,7 @@ export type DBGeneratedSchema = {
       type?: "admin" | "public" | "default" | "connection_admin"
       username: string;
     };
-    referencedBy: {"agentic_workflow_runs":["user_id"],"agentic_workflows":["user_id"],"alert_viewed_by":["user_id"],"alerts":["user_id"],"connections":["user_id"],"credentials":["user_id"],"docker_containers":["user_id"],"links":["user_id"],"llm_chats":["user_id"],"llm_credentials":["user_id"],"llm_messages":["user_id"],"llm_prompts":["user_id"],"magic_links":["user_id"],"mcp_server_tool_calls":["user_id"],"mcp_tool_approval_requests":["user_id"],"sessions":["user_id"],"windows":["user_id"],"workspaces":["user_id"]};
+    referencedBy: {"agentic_workflow_runs":["user_id"],"agentic_workflows":["user_id"],"alert_viewed_by":["user_id"],"alerts":["user_id"],"connections":["user_id"],"credentials":["user_id"],"docker_containers":["user_id"],"links":["user_id"],"llm_chats":["user_id"],"llm_credentials":["user_id"],"llm_messages":["user_id"],"llm_prompts":["user_id"],"llm_usage":["user_id"],"magic_links":["user_id"],"mcp_server_tool_calls":["user_id"],"mcp_tool_approval_requests":["user_id"],"sessions":["user_id"],"windows":["user_id"],"workspaces":["user_id"]};
   };
   windows: {
     columns: {

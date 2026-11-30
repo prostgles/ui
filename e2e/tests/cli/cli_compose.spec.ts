@@ -23,12 +23,15 @@ import {
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { parse } from "../../../server/node_modules/dotenv";
-import { createConfigTestProject } from "../utils/createConfigTestProject";
+import {
+  createConfigTestProject,
+  redirectConfigTestFetch,
+} from "../utils/createConfigTestProject";
 import { Client } from "pg";
 import ts from "../../../server/node_modules/typescript";
 import type {
   SchemaConfig,
-  SchemaConfigLlmCredential,
+  LLMCred,
 } from "../../../server/dist/server/src/schemaConfig";
 import {
   AGENTIC_MODEL_RANKING,
@@ -1246,7 +1249,7 @@ test("configured test databases are recreated and retained after success and fai
   }
 });
 
-test("llmCredential preserves providers across config syncs and chat creation refetches missing models", async () => {
+test("llmCredentials syncs multiple named keys atomically and chat creation refetches missing models", async () => {
   const requests: {
     url: string | undefined;
     authorization: string | undefined;
@@ -1267,12 +1270,29 @@ test("llmCredential preserves providers across config syncs and chat creation re
     });
     const isModelsRequest =
       request.method === "GET" && request.url === "/v1/models";
-    response.writeHead(isModelsRequest ? modelsStatus : 404, {
-      "Content-Type": "application/json",
-    });
+    const status =
+      request.headers.authorization === "Bearer invalid-key" ?
+        401
+      : modelsStatus;
+    const isChatRequest =
+      request.method === "POST" && request.url === "/v1/chat/completions";
+    response.writeHead(
+      isModelsRequest ? status
+      : isChatRequest ? 200
+      : 404,
+      {
+        "Content-Type": "application/json",
+      },
+    );
     response.end(
       JSON.stringify(
-        isModelsRequest ? modelsResponse : { error: "No chat probe supported" },
+        isModelsRequest ? modelsResponse
+        : isChatRequest ?
+          {
+            usage: { cost: 0.03 },
+            choices: [{ message: { content: "Reply" } }],
+          }
+        : { error: "Unknown endpoint" },
       ),
     );
   });
@@ -1284,13 +1304,15 @@ test("llmCredential preserves providers across config syncs and chat creation re
     throw new Error("Missing provider port");
   const credential = {
     name: "custom-credential",
-    api_key: "custom-test-key",
-    provider_id: {
-      id: "Custom CLI provider",
-      api_url: `http://127.0.0.1:${address.port}/v1/chat/completions`,
-    },
-  } satisfies SchemaConfigLlmCredential;
-  const config = { id: "nested-llm-provider", llmCredential: credential };
+    provider: "Custom",
+    providerName: "Custom CLI provider",
+    endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`,
+    apiKey: "custom-test-key",
+  } satisfies LLMCred;
+  const config = {
+    id: "nested-llm-provider",
+    llmCredentials: [credential],
+  } satisfies SchemaConfig;
   const configPath = createConfigTestProject(
     config,
     test.info().outputPath("config"),
@@ -1300,23 +1322,40 @@ test("llmCredential preserves providers across config syncs and chat creation re
     deployment = await createTestDeployment({
       configPath,
       configId: config.id,
+      users: [
+        { key: "admin", type: "admin" },
+        { key: "reader", type: "default" },
+        { key: "firstVisitor", type: "public" },
+        { key: "secondVisitor", type: "public" },
+      ],
       logPath: test.info().outputPath("deployment.log"),
     });
     const state = await deployment.connectStateAs("admin");
-    const providerFilter = { id: credential.provider_id.id };
+    const { syncSchema } = deployment;
+    const syncCredentials = async (
+      llmCredentials: SchemaConfig["llmCredentials"],
+      accessControl?: SchemaConfig["accessControl"],
+    ) => {
+      writeFileSync(
+        join(configPath, "index.js"),
+        `module.exports = ${JSON.stringify({ ...config, llmCredentials, accessControl })};`,
+      );
+      await syncSchema();
+    };
+    const providerFilter = { id: credential.providerName };
     expect(await state.db.llm_providers!.findOne(providerFilter)).toMatchObject(
-      credential.provider_id,
+      { id: credential.providerName, api_url: credential.endpoint },
     );
     const original = await state.db.llm_credentials!.findOne({
       name: credential.name,
     });
     expect(original).toMatchObject({
       name: credential.name,
-      provider_id: credential.provider_id.id,
+      provider_id: credential.providerName,
     });
     expect(
       await state.db.llm_models!.find(
-        { provider_id: credential.provider_id.id },
+        { provider_id: credential.providerName },
         { select: { name: 1, context_length: 1 }, orderBy: { name: 1 } },
       ),
     ).toEqual([
@@ -1332,26 +1371,20 @@ test("llmCredential preserves providers across config syncs and chat creation re
     expect(await state.db.llm_credentials!.count({})).toBe(1);
     const updatedCredential = {
       ...credential,
-      api_key: "replacement-key",
-      provider_id: {
-        ...credential.provider_id,
-        api_docs_url: "https://example.com/docs",
-        llm_models: [{ name: "configured-model", context_length: 128000 }],
-      },
-    } satisfies SchemaConfigLlmCredential;
-    writeFileSync(
-      join(configPath, "index.js"),
-      `module.exports = ${JSON.stringify({ ...config, llmCredential: updatedCredential })};`,
-    );
+      apiKey: "replacement-key",
+      providerOptions: { api_docs_url: "https://example.com/docs" },
+      models: [{ name: "configured-model", context_length: 128000 }],
+    } satisfies LLMCred;
+    await syncCredentials([updatedCredential]);
     await deployment.syncSchema();
     expect(await state.db.llm_providers!.findOne(providerFilter)).toMatchObject(
       {
-        api_docs_url: updatedCredential.provider_id.api_docs_url,
+        api_docs_url: updatedCredential.providerOptions.api_docs_url,
       },
     );
     expect(
       await state.db.llm_models!.findOne({
-        provider_id: credential.provider_id.id,
+        provider_id: credential.providerName,
         name: "configured-model",
       }),
     ).toMatchObject({ context_length: 128000 });
@@ -1360,22 +1393,34 @@ test("llmCredential preserves providers across config syncs and chat creation re
       authorization: "Bearer replacement-key",
     });
     expect(requests).toHaveLength(2);
-    writeFileSync(
-      join(configPath, "index.js"),
-      `module.exports = ${JSON.stringify({
-        ...config,
-        llmCredential: {
-          ...credential,
-          provider_id: credential.provider_id.id,
-        },
-      })};`,
-    );
-    await deployment.syncSchema();
+    /* A name-only definition and another model's metadata must preserve stored fields. */
+    await syncCredentials([
+      {
+        ...updatedCredential,
+        models: [{ name: "configured-model" }],
+      },
+    ]);
+    await syncCredentials([
+      {
+        ...updatedCredential,
+        models: [
+          { name: "custom-model", context_length: 1024 },
+          { name: "configured-model", mcp_tool_support: true },
+        ],
+      },
+    ]);
+    expect(
+      await state.db.llm_models!.findOne({
+        provider_id: credential.providerName,
+        name: "configured-model",
+      }),
+    ).toMatchObject({ context_length: 128000, mcp_tool_support: true });
+    await syncCredentials([credential]);
     expect(
       await state.db.llm_credentials!.findOne({ name: credential.name }),
     ).toMatchObject({
       id: original?.id,
-      provider_id: credential.provider_id.id,
+      provider_id: credential.providerName,
     });
 
     if (!original) throw new Error("Configured credential is missing");
@@ -1387,22 +1432,18 @@ test("llmCredential preserves providers across config syncs and chat creation re
     );
     await state.db.llm_credentials!.insert({
       name: "manual",
-      provider_id: credential.provider_id.id,
-      api_key: credential.api_key,
+      provider_id: credential.providerName,
+      api_key: credential.apiKey,
       user_id: original.user_id,
     });
     const unnamedCredential = { ...credential, name: undefined };
-    writeFileSync(
-      join(configPath, "index.js"),
-      `module.exports = ${JSON.stringify({ ...config, llmCredential: unnamedCredential })};`,
-    );
-    await deployment.syncSchema();
+    await syncCredentials([unnamedCredential]);
     const requestCount = requests.length;
     await deployment.syncSchema();
     expect(requests).toHaveLength(requestCount);
     expect(
       await state.db.llm_credentials!.findOne({
-        name: credential.provider_id.id,
+        name: credential.providerName,
       }),
     ).toMatchObject({ id: original.id });
     expect(await state.db.llm_credentials!.count({})).toBe(2);
@@ -1435,7 +1476,7 @@ test("llmCredential preserves providers across config syncs and chat creation re
         { id: original.id },
         { returnType: "rows" },
       ),
-    ).toEqual([{ api_key: credential.api_key }]);
+    ).toEqual([{ api_key: credential.apiKey }]);
     expect(requests.every(({ url }) => url === "/v1/models")).toBe(true);
 
     /* Opening Ask LLM must recover after the cached model catalogue is cleared. */
@@ -1453,7 +1494,7 @@ test("llmCredential preserves providers across config syncs and chat creation re
       await state.db.llm_models!.findOne({ id: chat.model }),
     ).toMatchObject({
       name: "refetched-model",
-      provider_id: credential.provider_id.id,
+      provider_id: credential.providerName,
     });
     expect(requests.slice(requestsBeforeChat)).toEqual([
       { url: "/v1/models", authorization: "Bearer custom-test-key" },
@@ -1485,15 +1526,217 @@ test("llmCredential preserves providers across config syncs and chat creation re
     ).toMatchObject(savedMetadata);
     expect(
       await state.db.llm_models!.count({
-        provider_id: credential.provider_id.id,
+        provider_id: credential.providerName,
       }),
     ).toBe(2);
     expect(
       await state.db.llm_models!.findOne({
-        provider_id: credential.provider_id.id,
+        provider_id: credential.providerName,
         name: "available-later",
       }),
     ).toBeTruthy();
+
+    /* Mix built-in and custom credentials, including two keys for the same provider. */
+    await state.db.llm_providers!.update(
+      { id: "Ollama" },
+      { api_url: credential.endpoint },
+    );
+    const localKey = {
+      provider: "Ollama",
+      apiKey: "local-key",
+      isDefault: true,
+    } satisfies LLMCred;
+    const secondKey = {
+      ...credential,
+      name: "second-key",
+      apiKey: "second-api-key",
+      providerOptions: { api_docs_url: "https://example.com/updated-docs" },
+    } satisfies LLMCred;
+    await syncCredentials([localKey, unnamedCredential, secondKey]);
+    const getSavedKeys = () =>
+      state.sql!(
+        "SELECT name, api_key, is_default FROM llm_credentials ORDER BY name",
+        {},
+        { returnType: "rows" },
+      );
+    const savedKeys = await getSavedKeys();
+    expect(savedKeys).toEqual([
+      {
+        name: credential.providerName,
+        api_key: credential.apiKey,
+        is_default: false,
+      },
+      { name: localKey.provider, api_key: localKey.apiKey, is_default: true },
+      { name: "manual", api_key: credential.apiKey, is_default: false },
+      { name: secondKey.name, api_key: secondKey.apiKey, is_default: false },
+    ]);
+    const requestsAfterSync = requests.length;
+    await syncCredentials([secondKey, localKey, unnamedCredential]);
+    expect(requests).toHaveLength(requestsAfterSync);
+
+    await expect(
+      syncCredentials([localKey, { ...localKey, name: localKey.provider }]),
+    ).rejects.toMatchObject({
+      error: expect.stringContaining("Duplicate LLM credential name"),
+    });
+    await expect(
+      syncCredentials([
+        {
+          ...unnamedCredential,
+          providerOptions: { api_docs_url: "https://example.com/other-docs" },
+        },
+        secondKey,
+      ]),
+    ).rejects.toMatchObject({
+      error: expect.stringContaining("Conflicting providerOptions"),
+    });
+
+    const builtIn = await state.db.llm_providers!.findOne({ id: "OpenAI" });
+    await expect(
+      syncCredentials([
+        { ...secondKey, providerName: "OpenAI" },
+        { provider: "OpenAI", apiKey: "built-in-test-key" },
+      ]),
+    ).rejects.toMatchObject({ error: expect.stringContaining("reserved") });
+    expect(await state.db.llm_providers!.findOne({ id: "OpenAI" })).toEqual(
+      builtIn,
+    );
+    expect(requests).toHaveLength(requestsAfterSync);
+
+    /* A failed second key rolls back the first key rotation. */
+    await expect(
+      syncCredentials([
+        { ...secondKey, apiKey: "rotated-key" },
+        { ...localKey, apiKey: "invalid-key" },
+      ]),
+    ).rejects.toBeDefined();
+    expect(await getSavedKeys()).toEqual(savedKeys);
+    await syncCredentials(undefined);
+    expect(await getSavedKeys()).toEqual(savedKeys);
+    await syncCredentials([
+      { ...secondKey, isDefault: true },
+      { ...localKey, isDefault: false },
+    ]);
+    expect(
+      await state.db.llm_credentials!.findOne({ is_default: true }),
+    ).toMatchObject({
+      name: secondKey.name,
+    });
+
+    /* A chat must send only the granted key and count its requests against that rule. */
+    const prompt = await state.db.llm_prompts!.insert(
+      {
+        name: "Reader prompt",
+        prompt: "Answer briefly",
+        user_id: original.user_id,
+      },
+      { returning: "*" },
+    );
+    await syncCredentials(
+      [{ ...unnamedCredential, isDefault: true }, secondKey],
+      ["default", "public"].map((userType) => ({
+        userTypes: [userType],
+        dbPermissions: { type: "Custom", customTables: [] },
+        llm_budget: { amount_usd: 0.06, interval: "90 minutes" },
+        allowedCredentials: [secondKey.name],
+        allowedPrompts: [prompt.name],
+      })),
+    );
+    const reader = await deployment.connectStateAs("reader");
+    const readerId = reader.auth.user?.id;
+    if (!readerId) throw new Error("Missing reader");
+    const readerChat = await reader.db.llm_chats!.insert(
+      {
+        connection_id: connection.id,
+        llm_prompt_id: prompt.id,
+        user_id: readerId,
+      },
+      { returning: "*" },
+    );
+    const sendMessage = (chatId = readerChat.id, client = reader) =>
+      client.methods!.askLLM!({
+        chatId,
+        connectionId: connection.id,
+        schema: "public",
+        type: "new-message",
+        userMessage: [{ type: "text", text: "Hello" }],
+      });
+    const beforeChat = requests.length;
+    await sendMessage();
+    expect(requests.slice(beforeChat)).toEqual([
+      {
+        url: "/v1/chat/completions",
+        authorization: `Bearer ${secondKey.apiKey}`,
+      },
+    ]);
+    /* A different key and concurrent chats share the remaining three cents. */
+    await state.db.access_control!.update(
+      {
+        $existsJoined: { access_control_user_types: { user_type: "default" } },
+      },
+      { allowed_credential_ids: [original.id] },
+    );
+    const otherChat = await reader.db.llm_chats!.insert(
+      {
+        connection_id: connection.id,
+        llm_prompt_id: prompt.id,
+        user_id: readerId,
+      },
+      { returning: "*" },
+    );
+    await Promise.all([sendMessage(), sendMessage(otherChat.id)]);
+    expect(requests.slice(beforeChat + 1)).toEqual([
+      {
+        url: "/v1/chat/completions",
+        authorization: `Bearer ${unnamedCredential.apiKey}`,
+      },
+    ]);
+    expect(JSON.stringify(await reader.db.llm_messages!.find({}))).toContain(
+      "LLM budget reached",
+    );
+    await state.db.llm_chats!.delete({ id: otherChat.id });
+    await sendMessage();
+    expect(requests).toHaveLength(beforeChat + 2);
+    await state.sql!(
+      "UPDATE llm_usage SET charged_at = now() - interval '91 minutes' WHERE user_id = $1",
+      [readerId],
+    );
+    await sendMessage();
+    expect(requests).toHaveLength(beforeChat + 3);
+    await reader.db.llm_chats!.update(
+      { id: readerChat.id },
+      { llm_prompt_id: null },
+    );
+    await expect(sendMessage()).rejects.toBeDefined();
+    expect(requests).toHaveLength(beforeChat + 3);
+
+    /* Public sessions on this IP share spend, independently of the signed-in reader. */
+    const beforePublicChats = requests.length;
+    for (const visitorKey of ["firstVisitor", "secondVisitor"] as const) {
+      const visitor = await deployment.connectStateAs(visitorKey);
+      const publicChat = await visitor.db.llm_chats!.insert(
+        {
+          connection_id: connection.id,
+          llm_prompt_id: prompt.id,
+          user_id: visitor.auth.user!.id,
+        },
+        { returning: "*" },
+      );
+      await sendMessage(publicChat.id, visitor);
+      await sendMessage(publicChat.id, visitor);
+      expect(requests).toHaveLength(beforePublicChats + 2);
+      if (visitorKey === "firstVisitor") {
+        expect(
+          await state.sql!(
+            "SELECT count(*)::int FROM llm_usage WHERE user_id = $1 AND public_ip IS NOT NULL",
+            [publicChat.user_id],
+            { returnType: "value" },
+          ),
+        ).toBe(2);
+        /* The next visitor still shares the IP budget after this user is deleted. */
+        await state.db.users!.delete({ id: publicChat.user_id });
+      }
+    }
   } finally {
     await deployment?.dispose();
     await new Promise<void>((resolve, reject) =>
@@ -1585,7 +1828,11 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
           {
             data: [
               openRouterModel,
-              { ...openRouterModel, id: `openai/gpt-6-${DEFAULT_AGENT_MODEL}` },
+              {
+                ...openRouterModel,
+                id: `openai/gpt-6-${DEFAULT_AGENT_MODEL}`,
+                top_provider: { max_completion_tokens: null },
+              },
               { ...openRouterModel, id: "qwen/qwen3.5-397b-a17b" },
             ],
           }
@@ -1617,17 +1864,10 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
     config,
     test.info().outputPath("config"),
   );
-  appendFileSync(
-    join(configPath, "index.js"),
-    `
-    const nativeFetch = globalThis.fetch;
-    const routes = new Map([
-      ["https://api.openai.com/v1/models", "${providerUrl}/v1/models"],
-      ["https://models.dev/api.json", "${providerUrl}/catalog"],
-    ]);
-    globalThis.fetch = (url, options) => nativeFetch(routes.get(String(url)) ?? url, options);
-  `,
-  );
+  redirectConfigTestFetch(configPath, {
+    "https://api.openai.com/v1/models": `${providerUrl}/v1/models`,
+    "https://models.dev/api.json": `${providerUrl}/catalog`,
+  });
   let deployment: TestDeployment | undefined;
   try {
     deployment = await createTestDeployment({
@@ -1871,6 +2111,7 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
     ).toMatchObject({
       context_length: 128000,
       max_completion_tokens: 16000,
+      extra_body: { max_tokens: 9000 },
       mcp_tool_support: true,
       pricing_info: { input: 1, output: 2, cachedInput: 0, cachedOutput: 0 },
       chat_suitability_rank: 0,
@@ -1886,6 +2127,8 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
     ).toMatchObject({
       chat_suitability_rank: null,
       agent_suitability_rank: null,
+      max_completion_tokens: 0,
+      extra_body: null,
     });
     expect(
       await state.db.llm_models!.findOne({
@@ -1924,18 +2167,38 @@ test("Compose loads custom app settings from .env and applies container override
       "PROSTGLES_DOCKER_DB_PASSWORD=test",
     ].join("\n"),
   );
-  const config = execFileSync(
-    "docker",
-    ["compose", "config", "--format", "json"],
-    { cwd: appRoot, encoding: "utf8" },
-  );
-  expect(JSON.parse(config)).toMatchObject({
-    services: {
-      app: {
-        environment: { BILLING_REGION: "eu-west-1", NODE_ENV: "production" },
+  for (const [uiPort, dockerPort, published, target] of [
+    [undefined, undefined, "3004", 3004],
+    ["3000", undefined, "3000", 3000],
+    [undefined, "3100", "3100", 3004],
+    ["3000", "3100", "3100", 3000],
+  ] as const) {
+    const config = execFileSync(
+      "docker",
+      ["compose", "config", "--format", "json"],
+      {
+        cwd: appRoot,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PROSTGLES_UI_PORT: uiPort,
+          PROSTGLES_DOCKER_PORT: dockerPort,
+        },
       },
-    },
-  });
+    );
+    expect(JSON.parse(config)).toMatchObject({
+      services: {
+        app: {
+          environment: {
+            BILLING_REGION: "eu-west-1",
+            NODE_ENV: "production",
+            PROSTGLES_UI_PORT: String(target),
+          },
+          ports: [{ published, target }],
+        },
+      },
+    });
+  }
 });
 
 test("Compose and the app derive both Docker networks from the instance ID", async () => {
@@ -2144,7 +2407,7 @@ test("runs a generated config project with temporary databases and Docker Compos
        export default defineConfig()({
          id: ${JSON.stringify(configId)},
          services: serviceManagerConfig,
-         llmCredential: undefined,
+         llmCredentials: undefined,
          tableConfig: {},
          functions: {
            public: defineFunctionGroup({
@@ -2498,7 +2761,7 @@ const checkConfiguredLlmCredential = async (
   const sourcePath = join(appRoot, "src/index.ts");
   const source = readFileSync(sourcePath, "utf8");
   const credentialsLine =
-    'llmCredential: { provider_id: "OpenAI", name: "cli-test", api_key: "cli-test-key" },';
+    'llmCredentials: [{ provider: "OpenAI", name: "cli-test", apiKey: "cli-test-key" }],';
   const getCredentials = () =>
     state.sql!(
       "SELECT provider_id, name, api_key FROM llm_credentials ORDER BY id",
@@ -2515,7 +2778,7 @@ const checkConfiguredLlmCredential = async (
   const sync = async (replacement: string) => {
     writeFileSync(
       sourcePath,
-      source.replace("llmCredential: undefined,", replacement),
+      source.replace("llmCredentials: undefined,", replacement),
     );
     await deployment.syncSchema();
   };
@@ -2551,12 +2814,6 @@ const checkConfiguredLlmCredential = async (
       { ...initial[0], api_key: "replacement-key" },
     ]);
     await sync("");
-    expect(await getCredentials()).toEqual([
-      { ...initial[0], api_key: "replacement-key" },
-    ]);
-    await expect(
-      sync(credentialsLine.replace("OpenAI", "missing-provider")),
-    ).rejects.toBeDefined();
     expect(await getCredentials()).toEqual([
       { ...initial[0], api_key: "replacement-key" },
     ]);

@@ -15,6 +15,7 @@ export const startMockLLMProvider = async () => {
         isModelsRequest ? { data: [{ id: "mymodel" }] }
         : isChatRequest ?
           {
+            usage: { cost: 0.25 },
             choices: [
               { message: { role: "assistant", content: "Mocked response" } },
             ],

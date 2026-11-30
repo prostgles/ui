@@ -1,51 +1,29 @@
-import type { DBSSchema } from "@common/publishUtils";
 import Btn from "@components/Btn";
-import Chip from "@components/Chip";
-import { FlexCol, FlexRow } from "@components/Flex";
+import { Select } from "@components/Select/Select";
+import { FlexCol } from "@components/Flex";
 import FormField from "@components/FormField/FormField";
 import PopupMenu from "@components/PopupMenu";
 import { SwitchToggle } from "@components/SwitchToggle";
-import { mdiAssistant, mdiClose, mdiPlus } from "@mdi/js";
-import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import React, { useState } from "react";
-import type { Prgl } from "../../../App";
+import { mdiAssistant } from "@mdi/js";
+import React from "react";
 import { SectionHeader } from "../../AccessControl/AccessControlRuleEditor";
 import type { ValidEditedAccessRuleState } from "../../AccessControl/useEditedAccessRule";
-import { SmartForm } from "../../SmartForm/SmartForm";
 import { useLLMSetup } from "./LLMSetupProvider";
 import { SetupLLMCredentials } from "./SetupLLMCredentials";
 
-type P = Prgl & {
-  accessRuleId: number | undefined;
-  editedRule: ValidEditedAccessRuleState | undefined;
-  className?: string;
-  style?: React.CSSProperties;
-};
 export const AskLLMAccessControl = ({
-  dbs,
-  className,
-  style,
   editedRule,
-}: P) => {
-  const { dbsTables, dbsSql } = usePrgl();
-  const [localPromptId, setLocalPromptId] = useState<number>();
-  const [localCredentialId, setLocalCredentialId] = useState<number>();
+}: {
+  editedRule: ValidEditedAccessRuleState | undefined;
+}) => {
   const rule = editedRule?.newRule ?? editedRule?.rule;
-  const isAllowed = !!rule?.access_control_allowed_llm?.length;
-  const { data: llmCredentials } = dbs.llm_credentials.useSubscribe({});
-  const { data: prompts } = dbs.llm_prompts.useSubscribe({});
-  const allowedItems = rule?.access_control_allowed_llm?.map((d) => ({
-    ...d,
-    llm_prompt: prompts?.find((p) => p.id === d.llm_prompt_id),
-    llm_credential: llmCredentials?.find((c) => c.id === d.llm_credential_id),
-  }));
-
-  /** We need to reset form after both values are undefined */
-  const [addFormKey, setAddFormKey] = useState(0);
   const state = useLLMSetup();
+  const { credentials, prompts } = state;
+  const isAllowed = Boolean(rule?.allowed_credential_ids?.length);
+  const budget = rule?.llm_budget;
 
   return (
-    <FlexCol className={className} style={style}>
+    <FlexCol>
       <SectionHeader icon={mdiAssistant}>AI Assistant</SectionHeader>
       <FlexCol className={"pl-2"}>
         <PopupMenu
@@ -63,7 +41,7 @@ export const AskLLMAccessControl = ({
             />
           }
           footerButtons={
-            !llmCredentials?.length ?
+            !credentials?.length ?
               undefined
             : [
                 {
@@ -77,7 +55,8 @@ export const AskLLMAccessControl = ({
                   className: "ml-auto",
                   onClick: () => {
                     editedRule?.onChange({
-                      access_control_allowed_llm: [],
+                      allowed_credential_ids: [],
+                      allowed_prompt_ids: [],
                     });
                   },
                 },
@@ -90,152 +69,80 @@ export const AskLLMAccessControl = ({
               ]
           }
         >
-          {state.state !== "ready" ?
+          {!credentials?.length && state.state !== "ready" ?
             <SetupLLMCredentials asPopup={false} setupState={state} />
           : <>
-              <div className="ta-left" style={{ maxWidth: "500px" }}>
-                To allow chatting with the AI assistant, allowed prompts and
-                credentials must be specified
-              </div>
-              <FlexCol className="gap-0 ta-left bold my-1">
-                <div className="mb-1">
-                  Allowed Prompts and APIs ({allowedItems?.length ?? 0})
-                </div>
-
-                {!allowedItems?.length && (
-                  <Btn
-                    variant={"filled"}
-                    color={"action"}
-                    className="mt-1"
-                    data-command="AskLLMAccessControl.AllowAll"
-                    onClick={() => {
-                      editedRule?.onChange({
-                        access_control_allowed_llm: state.credentials.flatMap(
-                          (c) => {
-                            return state.prompts.map((p) => {
-                              return {
-                                llm_prompt_id: p.id,
-                                llm_credential_id: c.id,
-                              };
-                            });
-                          },
-                        ),
-                      });
-                    }}
-                  >
-                    Allow all
-                  </Btn>
-                )}
-
-                {allowedItems?.map((a, i) => {
-                  return (
-                    <FlexRow key={i}>
-                      <Chip label="Key name" variant="header">
-                        {a.llm_credential?.name}
-                      </Chip>
-                      <Chip label="Provider" variant="header">
-                        {a.llm_credential?.provider_id}
-                      </Chip>
-                      <Chip label="Prompt" variant="header">
-                        {a.llm_prompt?.name}
-                      </Chip>
-                      <Btn
-                        className="ml-auto"
-                        iconPath={mdiClose}
-                        onClick={() => {
-                          editedRule?.onChange({
-                            access_control_allowed_llm: (
-                              editedRule.newRule?.access_control_allowed_llm ??
-                              []
-                            ).filter((_, j) => j !== i),
-                          });
-                        }}
-                      />
-                    </FlexRow>
-                  );
-                })}
-                {!!allowedItems?.length && (
-                  <FormField
-                    label={"Max requests per day"}
-                    className="mx-p25 mt-1"
-                    value={rule?.llm_daily_limit}
-                    type="integer"
-                    hint="0 for unlimited"
-                    data-command="AskLLMAccessControl.llm_daily_limit"
-                    onChange={(v) => {
-                      editedRule?.onChange({ llm_daily_limit: +v });
-                    }}
-                  />
-                )}
-              </FlexCol>
-              <FlexCol className="gap-1">
-                <div className="bold ta-start">Add custom pair</div>
-                <SmartForm
-                  label=""
-                  key={addFormKey}
-                  contentClassname="flex-row px-0 p-p25"
-                  tableName="access_control_allowed_llm"
-                  db={dbs}
-                  methods={{}}
-                  tables={dbsTables}
-                  sql={dbsSql}
-                  columnFilter={(c) =>
-                    ["llm_prompt_id", "llm_credential_id"].includes(c.name)
-                  }
-                  jsonbSchemaWithControls={{ noLabels: true }}
-                  onChange={(_row) => {
-                    const row = _row as Partial<
-                      DBSSchema["access_control_allowed_llm"]
-                    >;
-                    if ("llm_credential_id" in row) {
-                      setLocalCredentialId(row.llm_credential_id);
-                    }
-                    if ("llm_prompt_id" in row) {
-                      setLocalPromptId(row.llm_prompt_id);
-                    }
-                  }}
-                />
-                <Btn
-                  variant={"filled"}
-                  color={"action"}
-                  iconPath={mdiPlus}
-                  className="as-end"
-                  style={{ marginBottom: "1.5em" }}
-                  disabledInfo={
-                    (
-                      allowedItems?.some(
-                        (d) =>
-                          d.llm_prompt_id === localPromptId &&
-                          d.llm_credential_id === localCredentialId,
-                      )
-                    ) ?
-                      "Already allowed"
-                    : !localPromptId ?
-                      "Please select a prompt"
-                    : !localCredentialId ?
-                      "Please select a credential"
-                    : undefined
-                  }
-                  onClick={() => {
-                    if (!localPromptId || !localCredentialId) return;
-                    editedRule?.onChange({
-                      access_control_allowed_llm: [
-                        ...(editedRule.newRule?.access_control_allowed_llm ??
-                          []),
+              <Select
+                label="Allowed credentials"
+                multiSelect={true}
+                value={rule?.allowed_credential_ids ?? []}
+                fullOptions={
+                  credentials?.map(({ id, name, provider_id }) => ({
+                    key: id,
+                    label: name ?? provider_id,
+                    subLabel: provider_id,
+                  })) ?? []
+                }
+                onChange={(allowed_credential_ids) =>
+                  editedRule?.onChange({ allowed_credential_ids })
+                }
+              />
+              <Select
+                label="Allowed chat prompts"
+                multiSelect={true}
+                value={rule?.allowed_prompt_ids ?? []}
+                fullOptions={
+                  prompts?.map(({ id, name }) => ({ key: id, label: name })) ??
+                  []
+                }
+                onChange={(allowed_prompt_ids) =>
+                  editedRule?.onChange({ allowed_prompt_ids })
+                }
+              />
+              <Btn
+                data-command="AskLLMAccessControl.AllowAll"
+                onClick={() =>
+                  editedRule?.onChange({
+                    allowed_credential_ids:
+                      credentials?.map(({ id }) => id) ?? [],
+                    allowed_prompt_ids: prompts?.map(({ id }) => id) ?? [],
+                  })
+                }
+              >
+                Allow all
+              </Btn>
+              <FormField
+                type="number"
+                label="Spending limit (USD)"
+                data-command="AskLLMAccessControl.budgetUsd"
+                placeholder="Unlimited"
+                inputProps={{ min: 0, step: "any" }}
+                value={budget?.amount_usd}
+                onInput={({ currentTarget }) =>
+                  editedRule?.onChange({
+                    llm_budget:
+                      currentTarget.value ?
                         {
-                          llm_prompt_id: localPromptId,
-                          llm_credential_id: localCredentialId,
-                        },
-                      ],
-                    });
-                    setLocalPromptId(undefined);
-                    setLocalCredentialId(undefined);
-                    setAddFormKey(addFormKey + 1);
-                  }}
-                >
-                  Add
-                </Btn>
-              </FlexCol>
+                          amount_usd: currentTarget.valueAsNumber,
+                          interval: budget?.interval ?? "1 day",
+                        }
+                      : null,
+                  })
+                }
+              />
+              {budget && (
+                <FormField
+                  type="text"
+                  label="Rolling interval"
+                  placeholder="7 days"
+                  value={budget.interval}
+                  onChange={(interval) =>
+                    editedRule?.onChange({
+                      llm_budget: { ...budget, interval },
+                    })
+                  }
+                />
+              )}
             </>
           }
         </PopupMenu>

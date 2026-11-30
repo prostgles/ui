@@ -22,7 +22,7 @@ export type {
   FunctionOptionsMap,
 } from "@common/functionOptions";
 import type { WorkspaceInsertModel } from "@common/DashboardTypes";
-import type { DBSSchema } from "@common/publishUtils";
+import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import type {
   SCHEMA_DIAGRAM_LAYOUT_FIELDS,
   SHARED_LOGIN_FIELDS,
@@ -34,7 +34,8 @@ import type {
   TableConfigMigrations,
 } from "prostgles-server";
 import type { ProstglesInitOptions } from "prostgles-server/dist/ProstglesTypes";
-import type { InsertDataWithNested } from "prostgles-types";
+import type { StrictUnion } from "prostgles-types";
+import type { LLMProviderName } from "./serverFunctions/askLLM/setupLLMProviders";
 import type { AppJobsOptions } from "./cli/overrides/createJobDefiner";
 import type { ServerFunctionDefinitions } from "./cli/overrides/defineFunction";
 export { createJobDefiner } from "./cli/overrides/createJobDefiner";
@@ -79,17 +80,25 @@ export type {
   TableHooks,
 } from "prostgles-server";
 
-type DBSSchemaForInsertWithNested = {
-  [K in keyof DBGeneratedSchema]: InsertDataWithNested<
-    DBGeneratedSchema[K]["columns"],
-    DBGeneratedSchema,
-    K
-  >;
-};
-
-export type SchemaConfigLlmCredential = Omit<
-  DBSSchemaForInsertWithNested["llm_credentials"],
-  "id" | "created" | "user_id"
+export type LLMCred = {
+  apiKey: string;
+  /** Defaults to the built-in provider ID or custom providerName. */
+  name?: string;
+  isDefault?: boolean;
+  extraBody?: DBSSchemaForInsert["llm_credentials"]["extra_body"];
+  extraHeaders?: DBSSchemaForInsert["llm_credentials"]["extra_headers"];
+} & StrictUnion<
+  | { provider: Exclude<LLMProviderName, "Custom"> }
+  | {
+      provider: "Custom";
+      providerName: string;
+      endpoint: string;
+      providerOptions?: Omit<
+        DBSSchemaForInsert["llm_providers"],
+        "id" | "api_url"
+      >;
+      models?: Omit<DBSSchemaForInsert["llm_models"], "id" | "provider_id">[];
+    }
 >;
 
 export type ProstglesOnMountCleanup = () => void | Promise<void>;
@@ -146,7 +155,12 @@ export type SchemaConfigDatabase = Partial<
 /** Normal access rules, with generated IDs omitted and resource references by name. */
 export type SchemaConfigAccessControl = Omit<
   DBGeneratedSchema["access_control"]["columns"],
-  "id" | "database_id" | "created" | "dbsPermissions"
+  | "id"
+  | "database_id"
+  | "created"
+  | "dbsPermissions"
+  | "allowed_credential_ids"
+  | "allowed_prompt_ids"
 > & {
   userTypes: string[];
   dbsPermissions?: Omit<
@@ -157,7 +171,8 @@ export type SchemaConfigAccessControl = Omit<
   };
   /** Names of existing published functions on this connection. */
   publishedMethods?: string[];
-  allowedLLM?: { credentialName: string; promptName: string }[];
+  allowedCredentials?: string[];
+  allowedPrompts?: string[];
 };
 
 export type { SchemaConfigAudit } from "prostgles-server";
@@ -208,8 +223,8 @@ export type SchemaConfig<
   /** Non-credential connection display options. Database URLs belong in .env. */
   connection?: SchemaConfigConnection;
   databaseConfig?: SchemaConfigDatabase;
-  /** Upserts an LLM credential by name. An omitted name defaults to the provider ID. */
-  llmCredential?: SchemaConfigLlmCredential;
+  /** Upserts each credential by name, preserving credentials omitted from the config. */
+  llmCredentials?: readonly [LLMCred, ...LLMCred[]];
   /** Audits inserts, updates and deletes and shows the history in row cards. */
   audit?: SchemaConfigAudit<S>;
   /** Managed editable alerts, recipients and delivery history. */
@@ -231,6 +246,9 @@ export type SchemaConfig<
   workspaces?: WorkspaceInsertModel[];
 };
 
+type ConfigWithKnownKeys<T> = T &
+  Record<Exclude<keyof T, keyof SchemaConfig>, never>;
+
 /** Gives a config object contextual types while preserving its exact shape. */
 export const defineConfig = <
   S = void,
@@ -240,13 +258,13 @@ export const defineConfig = <
     Services extends ServiceRegistry,
     T extends SchemaConfig<S, SUser, Services>,
   >(
-    config: T & {
+    config: ConfigWithKnownKeys<T> & {
       services: ServiceManagerConfig<Services>;
       onMount?: ProstglesOnMount<S, Services>;
     },
   ): T;
   function getConfig<T extends SchemaConfig<S, SUser>>(
-    config: T & {
+    config: ConfigWithKnownKeys<T> & {
       services?: undefined;
       onMount?: ProstglesOnMount<S>;
     },

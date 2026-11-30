@@ -15,6 +15,7 @@ import { getIsSuperUser, type DB } from "prostgles-server/dist/Prostgles";
 import type { InitResult } from "prostgles-server/dist/initProstgles";
 import { defineJoin, pickKeys, type AnyObject } from "prostgles-types";
 import { addLog } from "../Logger";
+import { reportJobUserForeignKeyError } from "../Plugins/reportJobUserForeignKeyError";
 import type { SUser } from "../authConfig/sessionUtils";
 import { testDBConnection } from "../connectionUtils/testDBConnection";
 import { log, restartProc } from "../index";
@@ -179,7 +180,7 @@ export const startConnection = async function (
           workflows: _workflows,
           accessControl: _accessControl,
           userTypes: _userTypes,
-          llmCredential: _llmCredential,
+          llmCredentials: _llmCredentials,
           audit: _audit,
           alerts: _alerts,
           emailOutbox: _emailOutbox,
@@ -247,7 +248,7 @@ export const startConnection = async function (
                   userTypes: schemaConfig.userTypes,
                   workspaces: schemaConfig.workspaces,
                   workflows: schemaConfig.workflows,
-                  llmCredential: schemaConfig.llmCredential,
+                  llmCredentials: schemaConfig.llmCredentials,
                 });
               }
               const publish = await getConnectionPublish({
@@ -300,8 +301,14 @@ export const startConnection = async function (
             }
             return false;
           },
-          onLog: (e) => {
-            addLog(e, connectionId);
+          onLog: (event) => {
+            addLog(event, connectionId);
+            return reportJobUserForeignKeyError(event, {
+              dbs,
+              connectionId,
+              databaseId: databaseConfig.id,
+              jobsTableName: hotReloadConfig.jobs?.tableName,
+            });
           },
           onReady: (params, update) => {
             if (

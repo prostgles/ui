@@ -60,12 +60,12 @@ export const getTableCardFieldConfigs = async ({
   const displayedNames = new Set(
     displayedColumns.map(({ column }) => column.name),
   );
-  const { select } = await getTableSelect(
+  const { select, barchartVals } = await getTableSelect(
     { table_name: table.name, columns: columnConfig },
     tables,
     db,
     {},
-    true,
+    false,
     methods,
     {
       columns: columns.map((column) => ({
@@ -102,7 +102,7 @@ export const getTableCardFieldConfigs = async ({
           row={row}
           table={table}
           tables={tables}
-          barchartVals={undefined}
+          barchartVals={barchartVals}
           maxCellChars={config === headerColumn ? Infinity : undefined}
           getValues={() => [value]}
         />

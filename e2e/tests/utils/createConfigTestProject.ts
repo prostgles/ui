@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
@@ -20,7 +26,12 @@ export const createConfigTestProject = (
   writeFileSync(
     join(configPath, "tsconfig.json"),
     JSON.stringify({
-      compilerOptions: { allowJs: true, outDir: "build", types: [], esModuleInterop: true },
+      compilerOptions: {
+        allowJs: true,
+        outDir: "build",
+        types: [],
+        esModuleInterop: true,
+      },
       include: ["index.js"],
     }),
   );
@@ -29,4 +40,18 @@ export const createConfigTestProject = (
     `module.exports = ${JSON.stringify(config)};`,
   );
   return configPath;
+};
+
+export const redirectConfigTestFetch = (
+  configPath: string,
+  routes: Record<string, string>,
+) => {
+  appendFileSync(
+    join(configPath, "index.js"),
+    `
+    const nativeFetch = globalThis.fetch;
+    const routes = new Map(Object.entries(${JSON.stringify(routes)}));
+    globalThis.fetch = (url, options) => nativeFetch(routes.get(String(url)) ?? url, options);
+    `,
+  );
 };

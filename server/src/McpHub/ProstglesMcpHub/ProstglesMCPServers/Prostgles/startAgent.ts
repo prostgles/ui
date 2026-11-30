@@ -117,7 +117,7 @@ export const startAgent = async (
             tool_id: id,
             server_name,
             auto_approve: autoApproveAllTools,
-            server_config_id: configId,
+            server_config_id: configId ?? null,
           } satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"];
         }),
         { onConflict: "DoUpdate" },

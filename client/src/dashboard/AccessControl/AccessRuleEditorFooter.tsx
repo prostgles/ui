@@ -1,4 +1,3 @@
-import { tableMightBeUndefinedDueToAccessControl } from "@common/utils";
 import { isDefined, isObject, omitKeys, safeStringify } from "prostgles-types";
 import React, { useState } from "react";
 import { SuccessMessage } from "@components/Animations";
@@ -154,7 +153,6 @@ const upsertRule = async (
   const {
     access_control_user_types = [],
     published_methods = [],
-    access_control_allowed_llm = [],
     access_control_methods = [],
   } = newRule;
 
@@ -192,42 +190,6 @@ const upsertRule = async (
         );
       }
 
-      const allowedLLM = tableMightBeUndefinedDueToAccessControl(
-        dbs.access_control_allowed_llm,
-      );
-      if (allowedLLM?.insertMany && allowedLLM.delete && allowedLLM.find) {
-        const existingGrants = await allowedLLM.find({ access_control_id });
-        const isSameGrant = (
-          grant: (typeof existingGrants)[number],
-          editedGrant: (typeof access_control_allowed_llm)[number],
-        ) => {
-          return (
-            grant.llm_credential_id === editedGrant.llm_credential_id &&
-            grant.llm_prompt_id === editedGrant.llm_prompt_id
-          );
-        };
-        const addedGrants = access_control_allowed_llm.filter(
-          (grant) =>
-            !existingGrants.some((existing) => isSameGrant(existing, grant)),
-        );
-        if (addedGrants.length) {
-          await allowedLLM.insertMany(
-            addedGrants.map((grant) => ({ ...grant, access_control_id })),
-          );
-        }
-        const removedGrants = existingGrants.filter(
-          (existingGrant) =>
-            !access_control_allowed_llm.some((grant) =>
-              isSameGrant(existingGrant, grant),
-            ),
-        );
-        if (removedGrants.length) {
-          await allowedLLM.delete({
-            $or: removedGrants,
-          });
-        }
-      }
-
       await dbs.access_control_methods.delete({ access_control_id });
       if (access_control_methods.length) {
         await dbs.access_control_methods.insertMany(
@@ -242,7 +204,6 @@ const upsertRule = async (
       "published_methods",
       "id",
       "created",
-      "access_control_allowed_llm",
       "access_control_methods",
     ]);
 

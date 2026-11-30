@@ -1,3 +1,4 @@
+import type { getAllowedLlmIds } from "../ConnectionManager/fetchUserAccessControlRules";
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
@@ -6,20 +7,12 @@ import { getPublishLlmChats } from "./getPublishLlmChats";
 
 export const getPublishLLM = (
   user_id: string,
-  userType: string,
-  accessRules: undefined | DBSSchema["access_control"][],
+  userType: DBSSchema["users"]["type"],
+  { credentialIds, promptIds }: ReturnType<typeof getAllowedLlmIds>,
 ) => {
   const isAdmin = userType === USER_TYPES.ADMIN;
   const forcedData = { user_id };
   const forcedFilter = { user_id };
-
-  const forcedFilterLLM = {
-    $existsJoined: {
-      access_control_allowed_llm: {
-        access_control_id: { $in: accessRules?.map((ac) => ac.id) ?? [] },
-      },
-    },
-  };
 
   const userOwnsRelatedChat = {
     $existsJoined: {
@@ -61,7 +54,7 @@ export const getPublishLLM = (
     llm_credentials: {
       select: {
         fields: isAdmin ? { api_key: 0 } : { id: 1, name: 1, provider_id: 1 },
-        forcedFilter: isAdmin ? undefined : forcedFilterLLM,
+        forcedFilter: isAdmin ? undefined : { id: { $in: credentialIds } },
       },
       delete: isAdmin && "*",
       insert: isAdmin && {
@@ -77,7 +70,7 @@ export const getPublishLLM = (
         isAdmin ? "*" : (
           {
             fields: { id: 1, name: 1 },
-            forcedFilter: forcedFilterLLM,
+            forcedFilter: { id: { $in: promptIds } },
           }
         ),
       delete: isAdmin && "*",

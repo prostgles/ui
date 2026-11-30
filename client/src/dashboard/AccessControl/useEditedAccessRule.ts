@@ -22,7 +22,7 @@ type TableErrors = Record<string, TableRulesErrors>;
 const defaultRule: EditedAccessRule = {
   access_control_user_types: [],
   name: "",
-  llm_daily_limit: 0,
+  llm_budget: null,
   dbPermissions: {
     type: "All views/tables",
     allowAllTables: [],
@@ -32,7 +32,8 @@ const defaultRule: EditedAccessRule = {
   dbsPermissions: {
     createWorkspaces: true,
   },
-  access_control_allowed_llm: [],
+  allowed_credential_ids: [],
+  allowed_prompt_ids: [],
   access_control_methods: [],
 };
 
@@ -53,9 +54,10 @@ export type ValidEditedAccessRuleState = (
               | "access_control_user_types"
               | "dbPermissions"
               | "dbsPermissions"
-              | "access_control_allowed_llm"
+              | "allowed_credential_ids"
+              | "allowed_prompt_ids"
               | "access_control_methods"
-              | "llm_daily_limit"
+              | "llm_budget"
             >
           >
         | undefined;
@@ -177,12 +179,13 @@ export const useEditedAccessRule = ({
         ruleData.rule &&
         !areEqual(newRule, ruleData.rule, [
           "access_control_user_types",
-          "access_control_allowed_llm",
+          "allowed_credential_ids",
+          "allowed_prompt_ids",
           "access_control_methods",
           "dbPermissions",
           "dbsPermissions",
           "published_methods",
-          "llm_daily_limit",
+          "llm_budget",
         ]),
       )
     );

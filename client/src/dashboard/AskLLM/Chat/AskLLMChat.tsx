@@ -165,7 +165,6 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
             key={activeChatId}
             style={chatStyle}
             messages={messages}
-            disabledInfo={activeChat.disabled_message ?? undefined}
             maxWidth={CHAT_WIDTH}
             onSend={sendMessage}
             currentlyTypedMessage={activeChat.currently_typed_message}

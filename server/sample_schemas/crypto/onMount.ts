@@ -30,7 +30,14 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
         throw new Error("Expected an array of CoinGecko market data");
       }
       if (marketCaps.length) {
-        await db.market_caps.insertMany(marketCaps, { onConflict: "DoUpdate" });
+        const marketColumns = new Set(marketCaps.flatMap(Object.keys));
+        const emptyMarket = Object.fromEntries(
+          Array.from(marketColumns, (column) => [column, null]),
+        );
+        await db.market_caps.insertMany(
+          marketCaps.map((market) => ({ ...emptyMarket, ...market })),
+          { onConflict: "DoUpdate" },
+        );
       }
     } catch (error) {
       console.warn("Could not refresh crypto market caps", error);

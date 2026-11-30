@@ -50,6 +50,8 @@ export type AppJobsOptions<S, Context> = Omit<
   JobsOptions<S, Context>,
   "definitions"
 > & {
+  /** Keep historical owner IDs when enabling user sync. New writes still require a synced user. */
+  userForeignKey?: "NOT VALID";
   definitions: Record<
     string,
     JobsOptions<S, Context>["definitions"][string] & WithDisplay

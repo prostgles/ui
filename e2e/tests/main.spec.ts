@@ -3094,7 +3094,7 @@ test.describe("Main test", () => {
 
     /** Setup LLM */
     if (!llmProvider) throw new Error("Mock LLM provider has not started");
-    await enableAskLLM(page, 0, llmProvider.apiUrl);
+    await enableAskLLM(page, null, llmProvider.apiUrl);
 
     /** Expect LLM to work */
     const [response] = await getLLMResponses(page, ["hehhehey"]);
@@ -3407,7 +3407,7 @@ test.describe("Main test", () => {
       { select: {}, update: {}, insert: {}, delete: {} },
       true,
     );
-    await enableAskLLM(page, 4, undefined);
+    await enableAskLLM(page, 1, undefined);
     await page.getByTestId("config.ac.save").click();
     await page.waitForTimeout(2e3);
   });
@@ -3434,7 +3434,9 @@ test.describe("Main test", () => {
     expect(response3).toMatchObject({ isOk: true });
   });
 
-  test("Public user ask llm limit", async ({ page: p }) => {
+  test("Public users share the USD budget for their IP", async ({
+    page: p,
+  }) => {
     const page = p;
     await goTo(page, "localhost:3004/connections");
     await page.reload();

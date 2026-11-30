@@ -657,7 +657,7 @@ export const createAccessRuleForTestDB = async (
 
 export const enableAskLLM = async (
   page: PageWIds,
-  maxRequestsPerDay: number,
+  budgetUsd: number | null,
   providerApiUrl: string | undefined,
 ) => {
   await page.getByTestId("AskLLMAccessControl").click();
@@ -690,11 +690,11 @@ export const enableAskLLM = async (
   }
   await page.getByTestId("AskLLMAccessControl.AllowAll").click();
   await page.waitForTimeout(1e3);
-  if (maxRequestsPerDay) {
+  if (budgetUsd !== null) {
     await page
-      .getByTestId("AskLLMAccessControl.llm_daily_limit")
+      .getByTestId("AskLLMAccessControl.budgetUsd")
       .locator("input")
-      .fill(maxRequestsPerDay.toString());
+      .fill(budgetUsd.toString());
   }
   await page.getByTestId("Popup.close").click();
 };

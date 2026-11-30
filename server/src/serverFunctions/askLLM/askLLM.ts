@@ -16,7 +16,7 @@ import {
   tryCatchV2,
 } from "prostgles-types";
 import { type DBS } from "../..";
-import { fetchLLMResponse, type LLMMessageWithRole } from "./fetchLLMResponse";
+import type { LLMMessageWithRole } from "./fetchLLMResponse";
 import { getLLMToolsAllowedInThisChat } from "./getLLMToolsAllowedInThisChat";
 
 import {
@@ -27,7 +27,10 @@ import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { AuthClientRequest } from "prostgles-server/dist/Auth/AuthTypes";
 import { checkMaxCostLimitForChat } from "./checkMaxCostLimitForChat";
 import { getFullPrompt } from "./getFullPrompt";
-import { getLlmLimitWasReached } from "./getLlmLimitWasReached";
+import {
+  fetchBudgetedLLMResponse,
+  LLMBudgetError,
+} from "./fetchBudgetedLLMResponse";
 import { getPastMessages } from "./getPastMessages";
 import { getValidatedAskLLMChatOptions } from "./getValidatedAskLLMChatOptions";
 import { handleToolUseResultConfirmation } from "./handleToolUseResultConfirmation";
@@ -40,17 +43,29 @@ import type { OpenAIResponse } from "./openAIResponses";
 
 export const getBestLLMChatModel = async (
   dbs: DBS,
-  filter: Parameters<DBS["llm_models"]["findOne"]>[0],
+  credentialFilter: NonNullable<Parameters<DBS["llm_credentials"]["find"]>[0]>,
 ) => {
   const findPreferredChatModel = () =>
-    dbs.llm_models.findOne(filter, {
-      orderBy: [{ key: "chat_suitability_rank", asc: true, nulls: "last" }],
-    });
+    dbs.llm_models.findOne(
+      {
+        $existsJoined: {
+          path: ["llm_providers", "llm_credentials"],
+          filter: credentialFilter,
+        },
+      },
+      {
+        orderBy: [{ key: "chat_suitability_rank", asc: true, nulls: "last" }],
+      },
+    );
   const preferredChatModel =
     (await findPreferredChatModel()) ??
-    (await fetchModelsForCredentials(dbs, findPreferredChatModel));
+    (await fetchModelsForCredentials(
+      dbs,
+      findPreferredChatModel,
+      credentialFilter,
+    ));
   if (preferredChatModel) return preferredChatModel;
-  throw "No LLM models found for " + JSON.stringify(filter);
+  throw new Error("No LLM models found for the permitted credentials");
 };
 
 export type LLMMessage = DBSSchema["llm_messages"]["message"];
@@ -98,7 +113,7 @@ export const askLLM = async (args: AskLLMArgs) => {
     clientReq,
   } = args;
 
-  const { chat, prompt, getChat, llm_credential, llm_prompt_id } =
+  const { chat, prompt, getChat, llm_credential, budgets } =
     await getValidatedAskLLMChatOptions(args);
 
   let pastMessages = await getPastMessages(dbs, chatId);
@@ -223,19 +238,6 @@ export const askLLM = async (args: AskLLMArgs) => {
           ),
       },
     );
-  }
-
-  const limitReached = await getLlmLimitWasReached({
-    dbs,
-    user,
-    llm_credential,
-    llm_prompt_id,
-    chat,
-  });
-  if (limitReached) {
-    if (chat.agent_info?.type === "agent")
-      throw new Error("LLM usage limit reached");
-    return;
   }
 
   const hasMessagesThatNeedAIResponse =
@@ -375,7 +377,11 @@ export const askLLM = async (args: AskLLMArgs) => {
       meta,
       cost,
       total_tokens,
-    } = await fetchLLMResponse({
+    } = await fetchBudgetedLLMResponse({
+      dbs,
+      user,
+      budgets,
+      responseMessageId: aiResponseMessagePlaceholder.id,
       llm_chat: chat,
       llm_model,
       llm_provider,
@@ -430,8 +436,8 @@ export const askLLM = async (args: AskLLMArgs) => {
       { id: aiResponseMessagePlaceholder.id },
       {
         message: aiResponseMessage,
-        meta,
         cost,
+        meta,
         total_tokens,
       },
     );
@@ -533,7 +539,8 @@ export const askLLM = async (args: AskLLMArgs) => {
       : errorObjOrString;
     const errorText = isAdmin ? `${errorTextOrEmpty}` : "";
     const messageText = [
-      isObject(err) && err.name === "AbortError" ?
+      err instanceof LLMBudgetError ? err.message
+      : isObject(err) && err.name === "AbortError" ?
         "Response generation was aborted by user."
       : errorIsString ? errorText
       : ["```json", errorText, "```"].join("\n"),

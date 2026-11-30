@@ -30,6 +30,7 @@ export const setupLLM = async (dbs: DBS) => {
           name: "Chat",
           description: "Default chat. Includes schema (if allowed)",
           user_id,
+          icon: null,
           prompt: [
             basePrompt,
             `When asked to generate data DO NOT CREATE IT YOURSELF. USE MCP TOOLS SUCH AS ${getProstglesMCPFullToolName("prostgles-ui", "run_code_in_sandbox")} TO EITHER DOWNLOAD IT OR GENERATE THROUGH SOME PACKAGES. NEVER PROVIDE THE VALUES YOURSELF UNLESS SPECIFICALLY ASKED.`,
@@ -81,6 +82,7 @@ export const setupLLM = async (dbs: DBS) => {
           description:
             "Includes database schema and full tools list. Will suggest database access type, tools and workflow logic required to completed the task. Claude Sonnet recommended",
           user_id,
+          icon: null,
           options: {
             max_tokens: 18_000,
             mcp_server_tools: allowProstglesUITools({
@@ -107,6 +109,8 @@ export const setupLLM = async (dbs: DBS) => {
           name: "Empty",
           description: "Empty prompt",
           user_id,
+          icon: null,
+          options: null,
           prompt: "",
         },
       ] as const satisfies DBSSchemaForInsert["llm_prompts"][],

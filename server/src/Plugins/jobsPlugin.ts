@@ -88,13 +88,24 @@ export const getJobsPlugin = ({
     displays,
     tableConfig:
       syncUsers ?
-        { [tableName]: { columns: { user_id: "UUID REFERENCES users(id)" } } }
+        {
+          [tableName]: {
+            columns: { user_id: "UUID" },
+            constraints: {
+              [getJobUserForeignKeyName(tableName)]:
+                `FOREIGN KEY (user_id) REFERENCES users(id)${jobs?.userForeignKey ? " NOT VALID" : ""}`,
+            },
+          },
+        }
       : undefined,
     tableOptions: {
       [tableName]: getJobsTableOptions(displays),
     },
   };
 };
+
+export const getJobUserForeignKeyName = (tableName: string) =>
+  `${tableName}_user_id_fkey`;
 
 const jobStatusColors = {
   pending: "yellow",

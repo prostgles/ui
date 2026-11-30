@@ -395,6 +395,7 @@ const readCliAsset = (filename: (typeof cliAssetFileNames)[number]) => {
 };
 
 export const getCliComposeFiles = ({ configId }: { configId: string }) => {
+  const containerPort = "${PROSTGLES_UI_PORT:-3004}";
   const instanceId = "${PROSTGLES_INSTANCE_ID:-${COMPOSE_PROJECT_NAME}}";
   const { networkName, internalNetworkName } =
     getInstanceDockerNetworks(instanceId);
@@ -435,13 +436,14 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             PRGL_USERNAME: \${PRGL_USERNAME:-admin}
             PRGL_PASSWORD: \${PRGL_PASSWORD:?Set PRGL_PASSWORD in .env}
             PROSTGLES_UI_HOST: "0.0.0.0"
+            PROSTGLES_UI_PORT: "${containerPort}"
             PROSTGLES_DATA_DIR: ${DATA_DIR}
             PROSTGLES_PG_SERVER_URL: postgres://postgres:\${PROSTGLES_DOCKER_DB_PASSWORD:?Set PROSTGLES_DOCKER_DB_PASSWORD in .env}@db:5432
             PROSTGLES_STATE_DB_NAME: prostgles_state
             PROSTGLES_APP_DB_NAME: ${configId}
             PROSTGLES_INSTANCE_ID: ${instanceId}
           ports:
-            - "\${PROSTGLES_DOCKER_IP:-127.0.0.1}:\${PROSTGLES_DOCKER_PORT:-3004}:3004"
+            - "\${PROSTGLES_DOCKER_IP:-127.0.0.1}:\${PROSTGLES_DOCKER_PORT:-${containerPort}}:${containerPort}"
           volumes:
             - prostgles-data:${DATA_DIR}
             - /var/run/docker.sock:/var/run/docker.sock
@@ -648,8 +650,8 @@ const schemaConfigGuidance = {
   functions:
     "Use top-level `functions` for explicit workflow actions, privileged operations, and server-only business logic. Prefer built-in table insert/edit forms for ordinary CRUD instead of wrapping each insert or update in a function.",
   id: "Keep `id` stable because it identifies the deployed configuration.",
-  llmCredential:
-    "Use `llmCredential` to upsert a credential by name. The name defaults to the provider ID and can be referenced by access rules. Read the secret value from an environment variable.",
+  llmCredentials:
+    'Use the optional non-empty `llmCredentials` array to upsert credentials by name. Use `{ provider: "OpenAI", apiKey }` for a built-in provider or `{ provider: "Custom", providerName, endpoint, apiKey }` for a custom endpoint. Names default to the provider name. Set a distinct `name` for each key on the same provider and reference it in access rules. Read API keys from environment variables.',
   joins:
     "Omit `joins` and use inferred foreign-key joins by default, including composite foreign keys and junction tables. The top-level `joins` option is experimental; do not enumerate existing FK relationships. An explicit path with `on` selects a known relationship; it does not define a new non-FK join. When a permission filter requires a non-FK relationship, declare only that relationship and verify the resolved server retains other inferred FK joins. Older servers suppress inferred joins involving either custom-join table; fix/upgrade the source package instead of enumerating the schema's joins.",
   onInitSQL:
@@ -793,8 +795,8 @@ const getCliAgentsFile = () => `
   ## LLM agents
 
   - Agentic workflows are finite jobs: process available inputs, persist results, and finish. Never poll or subscribe to database rows or job status while waiting for future data; polling helpers such as \`waitForDocumentText\` flood workflow logs. Put dependent work in a separate row-triggered job that starts an agentic workflow when its inputs are ready (for example, after extracted text is saved). Keep persistent reactive behavior in services or the UI. Do not add database subscriptions to the workflow SDK to support waiting.
-  - ${schemaConfigGuidance.llmCredential}
-  - Use \`accessControl[].allowedLLM\` entries shaped as \`{ credentialName, promptName }\` to reference existing, uniquely named LLM credentials and prompts. Set \`llm_daily_limit\` in the access rule when needed.
+  - ${schemaConfigGuidance.llmCredentials}
+  - Use \`accessControl[].allowedCredentials\` and \`allowedPrompts\` to reference credentials and prompts by name. Set \`llm_budget: { amount_usd: 10, interval: "7 days" }\` to limit cumulative spend across credentials.
   - In a server function, call \`ctx.context.startAgent({ prompt, input, outputSchema })\`, where \`ctx\` is the function's second argument. This uses Prostgles' configured models and credentials and inherits the caller's identity from the execution context. The returned object is typed from \`outputSchema\`.
   - For agentic work triggered by a mutation, use a table \`afterCommit\` hook. Its \`run\` callback receives the committed \`rows\`, \`context\`, \`localParams\`, and \`getClientDBHandlers\`. Resolve permission-checked database handlers with \`await getClientDBHandlers({ userId }, undefined)\`; derive \`userId\` from trusted hook context or committed ownership data, never arbitrary client input.
   - \`startAgent\` requires a user and invocation in the execution context, but no HTTP or socket request. Database tools resolve permission-checked handlers from that user's ID. Internal mutations without an execution user cannot start an agent implicitly.
