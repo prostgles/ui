@@ -108,8 +108,8 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     const searchBounds = (await tableSearch.boundingBox())!;
     const filterToggleBounds = (await filterToggle.boundingBox())!;
     expect(searchBounds.width).toBeLessThanOrEqual(240);
-    expect(searchBounds.x + searchBounds.width).toBeLessThanOrEqual(
-      filterToggleBounds.x,
+    expect(filterToggleBounds.x + filterToggleBounds.width).toBeLessThanOrEqual(
+      searchBounds.x,
     );
     await tableSearch.fill("1");
     await expect(

@@ -237,16 +237,22 @@ test("CLI auth providers enable connection-scoped invitations for synced users",
       name: "Invite user",
       exact: true,
     });
+    const insertButton = tableHeader.getByTestId("dashboard.window.rowInsert");
     const searchButton = tableHeader.getByTestId(
       "dashboard.window.toggleFilterBar",
     );
     await expect(inviteButton).toBeVisible();
+    await expect(insertButton).toBeVisible();
     await expect(searchButton).toBeVisible();
     const inviteBounds = await inviteButton.boundingBox();
+    const insertBounds = await insertButton.boundingBox();
     const searchBounds = await searchButton.boundingBox();
-    if (!inviteBounds || !searchBounds)
+    if (!inviteBounds || !insertBounds || !searchBounds)
       throw new Error("Table header buttons missing");
     expect(inviteBounds.x + inviteBounds.width).toBeLessThanOrEqual(
+      insertBounds.x,
+    );
+    expect(insertBounds.x + insertBounds.width).toBeLessThanOrEqual(
       searchBounds.x,
     );
     expect(

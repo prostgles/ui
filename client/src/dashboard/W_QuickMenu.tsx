@@ -134,6 +134,13 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
         style={{ maxWidth: "fit-content", margin: "2px 0", gap: "1px" }}
         ref={divRef}
       >
+        {w.type === "table" && (
+          <TableHeaderActions
+            className="f-0 flex-row gap-p5"
+            methods={methods}
+            tableName={w.table_name}
+          />
+        )}
         {w.type === "table" && props.onInsertRow && (
           <Btn
             title={t.W_Table["Insert row"]}
@@ -166,13 +173,6 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
               margin: "unset",
               marginRight: ".25em",
             }}
-          />
-        )}
-        {w.type === "table" && (
-          <TableHeaderActions
-            className="f-0 flex-row gap-p5"
-            methods={methods}
-            tableName={w.table_name}
           />
         )}
         {filterButton &&
