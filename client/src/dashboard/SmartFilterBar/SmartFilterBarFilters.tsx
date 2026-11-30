@@ -5,10 +5,8 @@ import { SmartFilter } from "../SmartFilter/SmartFilter";
 import type { SmartFilterBarProps } from "./SmartFilterBar";
 import type { useSmartFilterBarState } from "./useSmartFilterBarState";
 
-type P = Pick<
-  SmartFilterBarProps,
-  "db" | "tables" | "extraFilters" | "filtersOnly"
-> & {
+type P = Pick<SmartFilterBarProps, "db" | "tables" | "extraFilters"> & {
+  filtersOnly: boolean;
   state: Exclude<ReturnType<typeof useSmartFilterBarState>, { type: "error" }>;
 };
 

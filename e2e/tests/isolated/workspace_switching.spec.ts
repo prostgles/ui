@@ -82,7 +82,7 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     );
     await expect(firstView).toBeVisible();
 
-    /* Fixed tables keep compact search in the header and only filters below. */
+    /* Fixed tables keep Add filter and Search in the header, with active filters below. */
     await db.workspaces!.update(
       { id: firstWorkspace.id },
       { layout_mode: "fixed" },
@@ -100,15 +100,25 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     await expect(filterToggle).toBeVisible();
     await expect(tableHeader.locator(".divider")).toHaveCount(0);
     const tableSearch = tableHeader.getByTestId("SearchList.Input");
+    const addFilter = tableHeader.getByRole("button", {
+      name: "Add filter",
+      exact: true,
+    });
     await expect(tableSearch).toHaveCount(0);
+    await expect(addFilter).toHaveCount(0);
     await filterToggle.click();
     await expect(tableSearch).toBeVisible();
+    await expect(addFilter).toBeVisible();
     const filterBar = firstView.getByTestId("dashboard.window.filterBar");
     await expect(filterBar).toHaveCount(0);
     const searchBounds = (await tableSearch.boundingBox())!;
     const filterToggleBounds = (await filterToggle.boundingBox())!;
+    const addFilterBounds = (await addFilter.boundingBox())!;
     expect(searchBounds.width).toBeLessThanOrEqual(240);
     expect(filterToggleBounds.x + filterToggleBounds.width).toBeLessThanOrEqual(
+      addFilterBounds.x,
+    );
+    expect(addFilterBounds.x + addFilterBounds.width).toBeLessThanOrEqual(
       searchBounds.x,
     );
     await tableSearch.fill("1");
@@ -117,13 +127,23 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     ).toBeVisible();
     await tableSearch.press("Enter");
     await expect(firstView.locator(".SmartFilter")).toBeVisible();
-    await expect(firstView.getByTestId("SmartAddFilter")).toHaveCount(0);
+    await expect(filterBar.getByTestId("SmartAddFilter")).toHaveCount(0);
     await expect(firstView.locator(".SmartFilterBarRightActions")).toHaveCount(
       0,
     );
     await expect(filterBar.locator("input")).toHaveCount(0);
+    await addFilter.click();
+    await page
+      .getByRole("dialog")
+      .locator('[role="option"][data-key="id"]')
+      .click();
+    await expect(filterBar.getByTestId("FilterWrapper")).toHaveAttribute(
+      "data-key",
+      "id",
+    );
     await filterToggle.click();
     await expect(tableSearch).toHaveCount(0);
+    await expect(addFilter).toHaveCount(0);
     await db.workspaces!.update(
       { id: firstWorkspace.id },
       { layout_mode: "editable" },

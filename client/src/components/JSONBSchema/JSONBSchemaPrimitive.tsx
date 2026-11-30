@@ -84,7 +84,7 @@ export const JSONBSchemaPrimitive = ({
       }
       value={value === undefined ? schema.defaultValue : value}
       placeholder={noLabels ? schema.title : undefined}
-      className={"JSONBSchemaPrimitive f-0"}
+      className="JSONBSchemaPrimitive"
       //@ts-ignore
       type={inputType}
       nullable={schema.nullable}

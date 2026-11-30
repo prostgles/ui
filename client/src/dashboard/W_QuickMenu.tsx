@@ -20,16 +20,13 @@ import { classOverride, FlexRow } from "@components/Flex";
 import Popup from "@components/Popup/Popup";
 import { Select } from "@components/Select/Select";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import type { AnyObject } from "prostgles-types";
 import { t } from "../i18n/i18nUtils";
 import { TableHeaderActions } from "./ActionPopup/TableHeaderActions";
 import type { DBS } from "./Dashboard/DBS";
-import { SmartFilterBarSearch } from "./SmartFilterBar/SmartFilterBarSearch";
 import { getLinkColorV2 } from "./W_Map/fetchData/getMapLayerQueries";
 import type { ChartableSQL } from "./W_SQL/getChartableSQL";
 import { AddChartMenu } from "./W_Table/TableMenu/AddChartMenu";
 import { TableDisplayOptionsJSON } from "./W_Table/TableMenu/TableDisplayOptionsJSON";
-import { getColumnsWithInfo } from "./W_Table/tableUtils/getColumnsWithInfo";
 
 export type ProstglesQuickMenuProps = Pick<
   CommonWindowProps,
@@ -45,7 +42,7 @@ export type ProstglesQuickMenuProps = Pick<
    * If undefined then will show all
    */
   show?: { filter?: boolean; link?: boolean };
-  headerSearch?: { extraFilters: AnyObject[] };
+  headerFilterControls?: React.ReactNode;
   focusSearchOnOpen?: React.MutableRefObject<boolean>;
   onInsertRow?: VoidFunction;
   chartableSQL: ChartableSQL | undefined;
@@ -56,14 +53,14 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
     w,
     setLinkMenu,
     show,
-    headerSearch,
+    headerFilterControls,
     focusSearchOnOpen,
     chartableSQL,
     myLinks,
     childWindows,
     getLinksAndWindows,
   } = props;
-  const { tables, dbs, db, methods } = usePrgl();
+  const { tables, dbs, methods } = usePrgl();
   const table = tables.find((t) => t.name === w.table_name);
   const showLinks =
     (!show || show.link) &&
@@ -154,27 +151,7 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
           />
         )}
         {filterButton}
-        {headerSearch && filterButton && w.options.showFilters && (
-          <SmartFilterBarSearch
-            focusSearchOnOpen={focusSearchOnOpen}
-            variant="search-no-shadow"
-            db={db}
-            tables={tables}
-            tableName={w.table_name}
-            columns={getColumnsWithInfo(w.table_name, tables, w.columns)}
-            filter={w.filter}
-            extraFilters={headerSearch.extraFilters}
-            onFilterChange={(filter) => {
-              void w.$update({ filter }, { deepMerge: true });
-            }}
-            style={{
-              width: "240px",
-              maxWidth: "40vw",
-              margin: "unset",
-              marginRight: ".25em",
-            }}
-          />
-        )}
+        {filterButton && w.options.showFilters && headerFilterControls}
         {filterButton &&
           (hasMinimisedCharts || showTableViewOptions || showAddChartMenu) && (
             <div

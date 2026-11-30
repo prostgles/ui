@@ -21,7 +21,10 @@ import type { ProstglesQuickMenuProps } from "../W_QuickMenu";
 import type { ChartValues } from "./tableUtils/fetchChartRangeValues";
 import { createReactiveState } from "../../appUtils";
 import { CodeEditor } from "../CodeEditor/CodeEditor";
-import { SmartFilterBar } from "../SmartFilterBar/SmartFilterBar";
+import {
+  SmartFilterBar,
+  type SmartFilterBarProps,
+} from "../SmartFilterBar/SmartFilterBar";
 import Window from "../Window/Window";
 import { CardView } from "./CardView/CardView";
 import { ColumnMenu, type ColumnMenuState } from "./ColumnMenu/ColumnMenu";
@@ -162,6 +165,16 @@ const W_Table = (props: W_TableProps) => {
   );
 
   const isFixedLayout = workspace.layout_mode === "fixed";
+  const filterBarProps = {
+    db,
+    tables,
+    methods: prgl.methods,
+    sql: prgl.sql,
+    w,
+    rowCount,
+    extraFilters: props.externalFilters,
+    focusSearchOnOpen,
+  } satisfies SmartFilterBarProps;
   const showInsertButton =
     rows &&
     tableHandler?.insert &&
@@ -188,8 +201,9 @@ const W_Table = (props: W_TableProps) => {
             showInsertButton ?
               () => rowPanelState.set({ type: "insert" })
             : undefined,
-          headerSearch:
-            isFixedLayout ? { extraFilters: props.externalFilters } : undefined,
+          headerFilterControls: isFixedLayout && (
+            <SmartFilterBar {...filterBarProps} mode="header" />
+          ),
         }}
         getMenu={getMenu}
       >
@@ -281,15 +295,9 @@ const W_Table = (props: W_TableProps) => {
               data-command="dashboard.window.filterBar"
             >
               <SmartFilterBar
-                {...prgl}
-                methods={prgl.methods}
-                w={w}
-                rowCount={rowCount}
-                className=""
-                extraFilters={props.externalFilters}
+                {...filterBarProps}
                 hideSort={!cardOpts}
-                filtersOnly={isFixedLayout}
-                focusSearchOnOpen={focusSearchOnOpen}
+                mode={isFixedLayout ? "filters-only" : undefined}
                 showInsertUpdateDelete={{ onSuccess: refresh }}
               />
             </FlexCol>

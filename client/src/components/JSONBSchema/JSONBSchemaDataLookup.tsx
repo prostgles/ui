@@ -53,6 +53,7 @@ export const JSONBSchemaDataLookup = ({
       }
       inputContent={
         <Select
+          className="max-w-full"
           btnProps={{ id: inputId }}
           multiSelect={isArray}
           fullOptions={options ?? []}

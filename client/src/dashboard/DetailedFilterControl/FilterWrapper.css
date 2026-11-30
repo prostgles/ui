@@ -10,6 +10,13 @@
   border-radius: 0;
 }
 
+.ListFilter .LABELWRAPPER .text-ellipsis {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
 .FilterWrapper .SmartSearch input,
 .FilterWrapper .ListFilter input[type="text"],
 .FilterWrapper .form-field input[type="text"] {

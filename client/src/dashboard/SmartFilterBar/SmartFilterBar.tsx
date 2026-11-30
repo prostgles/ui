@@ -40,7 +40,7 @@ export type SmartFilterBarProps = PrglCore & {
   };
   rowCount: number | undefined;
   hideSort?: boolean;
-  filtersOnly?: boolean;
+  mode?: "filters-only" | "header";
   focusSearchOnOpen?: React.MutableRefObject<boolean>;
   extraFilters?: AnyObject[];
   fixedData?: AnyObject;
@@ -94,15 +94,59 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
       db={db}
       tables={tables}
       extraFilters={props.extraFilters}
-      filtersOnly={props.filtersOnly}
+      filtersOnly={props.mode === "filters-only"}
     />
   );
-  if (props.filtersOnly) {
+  if (props.mode === "filters-only") {
     if (!state.hasFilters && !state.hasHavingFilters) return null;
     return (
       <FlexCol className={className} style={style}>
         {filters}
       </FlexCol>
+    );
+  }
+
+  const addFilter = (
+    <SmartAddFilter
+      selectedColumns={selectedColumns ?? []}
+      tableName={table.name}
+      filterFields={filterFields}
+      db={db}
+      tables={tables}
+      detailedFilter={filter}
+      onChange={onFilterChange}
+    />
+  );
+  const inHeader = props.mode === "header";
+  const search = (
+    <SmartFilterBarSearch
+      focusSearchOnOpen={props.focusSearchOnOpen}
+      db={db}
+      tableName={table.name}
+      columns={getColumnsWithInfo(table.name, tables, selectedColumns)}
+      tables={tables}
+      onFilterChange={onFilterChange}
+      filter={filter}
+      extraFilters={props.extraFilters}
+      variant={inHeader ? "search-no-shadow" : undefined}
+      style={
+        inHeader ?
+          {
+            width: "240px",
+            maxWidth: "40vw",
+            margin: "unset",
+            marginRight: ".25em",
+          }
+        : undefined
+      }
+    />
+  );
+  if (inHeader) {
+    return (
+      <>
+        {addFilter}
+        {search}
+      </>
     );
   }
 
@@ -123,15 +167,7 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
           innerClassname,
         )}
       >
-        <SmartAddFilter
-          selectedColumns={selectedColumns ?? []}
-          tableName={table.name}
-          filterFields={filterFields}
-          db={db}
-          tables={tables}
-          detailedFilter={filter}
-          onChange={onFilterChange}
-        />
+        {addFilter}
         {Boolean(filter.length) && (
           <>
             <Btn
@@ -163,16 +199,7 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
           </>
         )}
         <FlexRow className={"gap-0 f-1 mx-p5 jc-center mr-p5 ai-center"}>
-          <SmartFilterBarSearch
-            focusSearchOnOpen={props.focusSearchOnOpen}
-            db={db}
-            tableName={table.name}
-            columns={getColumnsWithInfo(table.name, tables, selectedColumns)}
-            tables={tables}
-            onFilterChange={onFilterChange}
-            filter={filter}
-            extraFilters={props.extraFilters}
-          />
+          {search}
           <SmartFilterBarRightActions {...props} />
         </FlexRow>
       </FlexRowWrap>

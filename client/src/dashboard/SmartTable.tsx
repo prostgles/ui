@@ -430,7 +430,7 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
             tables={tables}
             filter={filter}
             extraFilters={extraFilters}
-            filtersOnly={showHeaderSearch}
+            mode={showHeaderSearch ? "filters-only" : undefined}
             onChange={this.onFilterChange}
             onHavingChange={() => {
               console.warn("Having change not implemented");
