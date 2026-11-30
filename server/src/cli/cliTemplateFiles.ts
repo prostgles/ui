@@ -398,6 +398,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
   const instanceId = "${PROSTGLES_INSTANCE_ID:-${COMPOSE_PROJECT_NAME}}";
   const { networkName, internalNetworkName } =
     getInstanceDockerNetworks(instanceId);
+  const DATA_DIR = "/var/lib/prostgles";
   return {
     [cliFileNames.dbDockerfile]: readCliAsset(cliFileNames.dbDockerfile),
     [cliFileNames.dockerfile]: `${readCliAsset(cliFileNames.dockerfile).trimEnd()}\n\n${fixIndent(`
@@ -434,7 +435,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             PRGL_USERNAME: \${PRGL_USERNAME:-admin}
             PRGL_PASSWORD: \${PRGL_PASSWORD:?Set PRGL_PASSWORD in .env}
             PROSTGLES_UI_HOST: "0.0.0.0"
-            PROSTGLES_DATA_DIR: /var/lib/prostgles
+            PROSTGLES_DATA_DIR: ${DATA_DIR}
             PROSTGLES_PG_SERVER_URL: postgres://postgres:\${PROSTGLES_DOCKER_DB_PASSWORD:?Set PROSTGLES_DOCKER_DB_PASSWORD in .env}@db:5432
             PROSTGLES_STATE_DB_NAME: prostgles_state
             PROSTGLES_APP_DB_NAME: ${configId}
@@ -442,7 +443,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           ports:
             - "\${PROSTGLES_DOCKER_IP:-127.0.0.1}:\${PROSTGLES_DOCKER_PORT:-3004}:3004"
           volumes:
-            - prostgles-data:/var/lib/prostgles
+            - prostgles-data:${DATA_DIR}
             - /var/run/docker.sock:/var/run/docker.sock
           networks:
             - runtime
