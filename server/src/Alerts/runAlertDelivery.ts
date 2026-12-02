@@ -17,7 +17,7 @@ export const runAlertDelivery = async (
   jobId: string,
   emailOutbox: EmailOutboxOptions | undefined,
   dbs: DBS,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
   jobsTableName: string,
 ) => {
   if (delivery.outcome !== "pending") return;
@@ -52,7 +52,7 @@ export const runAlertDelivery = async (
       delivery.is_test ?
         { id: delivery.user_id, type: "admin" }
       : { $and: [alert.user_filter, { id: delivery.user_id }] },
-      syncUsers,
+      hasLocalUsersTable,
     );
     return recipient ? alert : undefined;
   };

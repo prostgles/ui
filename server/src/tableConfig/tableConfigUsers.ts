@@ -4,8 +4,10 @@ import {
   OAuthProviderOptions,
   PASSWORDLESS_ADMIN_USERNAME,
 } from "@common/OAuthUtils";
+import { USER_SYNC_COLUMNS } from "@common/userSync";
 import { escapeLiteral } from "pg";
-import type { TableConfig } from "prostgles-server";
+import type { ColumnConfig, TableConfig } from "prostgles-server";
+import { pickKeys } from "prostgles-types";
 
 const registrationConfirmation = {
   code_hash: "string",
@@ -27,11 +29,12 @@ export const tableConfigUsers = {
     columns: {
       id: { sqlDefinition: `UUID PRIMARY KEY DEFAULT gen_random_uuid()` },
       status: {
-        sqlDefinition: `TEXT NOT NULL DEFAULT 'active' REFERENCES user_statuses (id)`,
+        references: { tableName: "user_statuses" },
+        defaultValue: "active",
         info: { hint: "Only active users can access the system" },
       },
       username: {
-        sqlDefinition: `TEXT NOT NULL UNIQUE CHECK(length(username) BETWEEN 1 AND 255)`,
+        sqlDefinition: `TEXT NOT NULL CHECK(length(username) BETWEEN 1 AND 255)`,
       },
       name: {
         sqlDefinition: `TEXT`,
@@ -86,7 +89,8 @@ export const tableConfigUsers = {
         info: { hint: "Hashed with the user id on insert/update" },
       },
       type: {
-        sqlDefinition: `TEXT NOT NULL DEFAULT '${USER_TYPES.DEFAULT}' REFERENCES user_types (id)`,
+        references: { tableName: "user_types" },
+        defaultValue: USER_TYPES.DEFAULT,
       },
       passwordless_admin: {
         sqlDefinition: `BOOLEAN`,
@@ -170,6 +174,7 @@ export const tableConfigUsers = {
       has_2fa_enabled: `BOOLEAN GENERATED ALWAYS AS (COALESCE(("2fa"->>'enabled')::BOOLEAN, false)) STORED`,
     },
     constraints: {
+      users_username_key: "UNIQUE (username)",
       [`passwordless_admin type AND username CHECK`]: `CHECK(COALESCE(passwordless_admin, false) = FALSE OR type = '${USER_TYPES.ADMIN}' AND username = '${PASSWORDLESS_ADMIN_USERNAME}')`,
       users_pending_registration_check: `CHECK(
         status <> ${escapeLiteral("pending" satisfies DBSchema["users"]["status"])} OR (
@@ -235,3 +240,9 @@ export const tableConfigUsers = {
     },
   },
 } as const satisfies TableConfig<{ en: 1 }>;
+
+export const syncedUserColumns = {
+  ...pickKeys(tableConfigUsers.users.columns, USER_SYNC_COLUMNS),
+  /* The state table computes this flag from its private 2FA settings. */
+  has_2fa_enabled: "BOOLEAN",
+} satisfies Record<(typeof USER_SYNC_COLUMNS)[number], ColumnConfig>;

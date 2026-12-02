@@ -109,17 +109,18 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
     await filterToggle.click();
     await expect(tableSearch).toBeVisible();
     await expect(addFilter).toBeVisible();
+    await expect(addFilter).toHaveCSS("box-shadow", "none");
     const filterBar = firstView.getByTestId("dashboard.window.filterBar");
     await expect(filterBar).toHaveCount(0);
     const searchBounds = (await tableSearch.boundingBox())!;
     const filterToggleBounds = (await filterToggle.boundingBox())!;
     const addFilterBounds = (await addFilter.boundingBox())!;
     expect(searchBounds.width).toBeLessThanOrEqual(240);
-    expect(filterToggleBounds.x + filterToggleBounds.width).toBeLessThanOrEqual(
-      addFilterBounds.x,
-    );
     expect(addFilterBounds.x + addFilterBounds.width).toBeLessThanOrEqual(
       searchBounds.x,
+    );
+    expect(searchBounds.x + searchBounds.width).toBeLessThanOrEqual(
+      filterToggleBounds.x,
     );
     await tableSearch.fill("1");
     await expect(

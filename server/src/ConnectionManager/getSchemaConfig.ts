@@ -1,3 +1,4 @@
+import { USER_SYNC_REQUIRED_COLUMNS } from "@common/userSync";
 import { existsSync, statSync } from "fs";
 import path from "path";
 import type { DatabaseConfigs } from "..";
@@ -6,16 +7,55 @@ import { actualRootDir } from "../electronConfig";
 import type { SchemaConfig } from "../schemaConfig";
 import { validateTableCardOptions } from "./validateTableCardOptions";
 
-const schemaConfigCache = new Map<
-  string,
-  { lastSynced: string | undefined; config: SchemaConfig }
->();
-
 type ConfigSync = Omit<
   NonNullable<DatabaseConfigs["config_sync"]>,
   "toggleableProperties"
 >;
 type LoadedSchemaConfig = { config: SchemaConfig; configPath: string };
+type CachedSchemaConfig = LoadedSchemaConfig & {
+  lastSynced: ConfigSync["lastSynced"];
+  commit: () => void;
+};
+const savedConfigs = new Map<string, CachedSchemaConfig>();
+const pendingConfigs = new Map<string, CachedSchemaConfig>();
+
+export const resolveDatabaseConfig = (
+  stored: DatabaseConfigs,
+  schemaConfig = getSchemaConfig(stored.config_sync)?.config,
+) => {
+  const overrides = schemaConfig?.databaseConfig;
+  return {
+    schemaConfig,
+    databaseConfig: {
+      ...stored,
+      ...overrides,
+      sync_users: overrides?.sync_users ?? stored.sync_users,
+    } satisfies DatabaseConfigs,
+  };
+};
+
+export const validateUserSyncConfig = ({
+  schemaConfig,
+  databaseConfig,
+}: ReturnType<typeof resolveDatabaseConfig>) => {
+  if (schemaConfig?.audit && !databaseConfig.sync_users) {
+    throw new Error(
+      "Audit requires user sync. Set databaseConfig.sync_users to true.",
+    );
+  }
+  const users = schemaConfig?.tableConfig?.users;
+  if (databaseConfig.sync_users && users) {
+    const columns = "columns" in users ? users.columns : undefined;
+    const missingColumns = USER_SYNC_REQUIRED_COLUMNS.filter(
+      (name) => !columns?.[name],
+    );
+    if (missingColumns.length) {
+      throw new Error(
+        `User sync requires tableConfig.users.columns to include: ${missingColumns.join(", ")}`,
+      );
+    }
+  }
+};
 
 const validateConfigPath = (config: NonNullable<ConfigSync>) => {
   const { configPath, type } = config;
@@ -53,19 +93,25 @@ const validateConfigPath = (config: NonNullable<ConfigSync>) => {
     );
   }
 };
-type SchemaConfigResult<T extends ConfigSync | undefined | null> =
-  T extends ConfigSync ? LoadedSchemaConfig : undefined;
-export const getSchemaConfig = <T extends ConfigSync | undefined | null>(
-  config_sync: T,
-): SchemaConfigResult<T> => {
-  if (!config_sync) return undefined as SchemaConfigResult<T>;
+export const getSchemaConfig = (
+  config_sync: ConfigSync | undefined | null,
+): LoadedSchemaConfig | undefined => {
+  if (!config_sync) return;
+  const loaded = loadSchemaConfig(config_sync);
+  loaded.commit();
+  return loaded;
+};
+
+export const loadSchemaConfig = (
+  config_sync: ConfigSync,
+): CachedSchemaConfig => {
   validateConfigPath(config_sync);
 
   const { configPath, lastSynced } = config_sync;
-  const cached = schemaConfigCache.get(configPath);
-  if (cached && cached.lastSynced === lastSynced) {
-    return { config: cached.config, configPath } as SchemaConfigResult<T>;
-  }
+  const saved = savedConfigs.get(configPath);
+  if (saved && saved.lastSynced === lastSynced) return saved;
+  const pending = pendingConfigs.get(configPath);
+  if (pending && pending.lastSynced === lastSynced) return pending;
 
   /** Reload the project and its local dependencies whenever the user syncs it. */
   const projectPrefix = configPath + path.sep;
@@ -82,6 +128,17 @@ export const getSchemaConfig = <T extends ConfigSync | undefined | null>(
     (exports as SchemaConfig);
   validateTableCardOptions(config.connection?.table_options);
   validateAuthEmailTemplate(config.databaseConfig?.auth_providers?.email);
-  schemaConfigCache.set(configPath, { lastSynced, config });
-  return { config, configPath } as SchemaConfigResult<T>;
+  const loaded: CachedSchemaConfig = {
+    config,
+    configPath,
+    lastSynced,
+    commit: () => {
+      savedConfigs.set(configPath, loaded);
+      if (pendingConfigs.get(configPath) === loaded) {
+        pendingConfigs.delete(configPath);
+      }
+    },
+  };
+  pendingConfigs.set(configPath, loaded);
+  return loaded;
 };

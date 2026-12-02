@@ -24,7 +24,7 @@ export const getAlertsPlugin = (
   options: AlertsOptions | undefined,
   jobsTableName: string,
   emailOutbox: EmailOutboxOptions | undefined,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
   dbs: DBS,
 ): PluginDefinition | undefined => {
   if (!options) return;
@@ -33,7 +33,7 @@ export const getAlertsPlugin = (
     throw new Error("alerts requires at least one channel");
   }
   const names = getAlertTableNames(options);
-  const tables = getAlertTables(options, jobsTableName, syncUsers);
+  const tables = getAlertTables(options, jobsTableName, hasLocalUsersTable);
   for (const [key, alert] of Object.entries(options.rules ?? {})) {
     if (!key.trim() || !alert.name.trim())
       throw new Error(`Invalid configured alert: ${key}`);
@@ -65,7 +65,7 @@ export const getAlertsPlugin = (
       trigger: { type: "schedule", cron: "* * * * * *" },
       retention: { succeeded: { maxCount: 1 }, failed: "7d" },
       onConflict: "skip",
-      run: ({ dbo }) => enqueueAlerts(dbo, options, dbs, syncUsers),
+      run: ({ dbo }) => enqueueAlerts(dbo, options, dbs, hasLocalUsersTable),
     }),
     __prostgles_alertDelivery: defineJob({
       display: { title: "Deliver alert", icon: "BellOutline" },
@@ -87,14 +87,14 @@ export const getAlertsPlugin = (
           run.id,
           emailOutbox,
           dbs,
-          syncUsers,
+          hasLocalUsersTable,
           jobsTableName,
         ),
     }),
   } satisfies JobsOptions<void, ProstglesContext>["definitions"];
 
   return {
-    ...getAlertFunctions(options, dbs, syncUsers, getClientDBHandlers),
+    ...getAlertFunctions(options, dbs, hasLocalUsersTable, getClientDBHandlers),
     tableOptions: getAlertTableOptions(names),
     tableConfig: {
       [names.channels]: {

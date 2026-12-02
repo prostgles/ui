@@ -3,11 +3,13 @@ import { defineConfig, devices } from "@playwright/test";
 const timeoutMinutes = 6;
 
 const IS_PIPELINE = !!process.env.CI;
+export const serialTestDir = "tests/serial";
 
 export default defineConfig({
   tsconfig: "./tests/tsconfig.json",
   timeout: timeoutMinutes * 6e4,
   testDir: "./tests",
+  testIgnore: `**/${serialTestDir}/**`,
   fullyParallel: false,
 
   forbidOnly: !!process.env.CI,

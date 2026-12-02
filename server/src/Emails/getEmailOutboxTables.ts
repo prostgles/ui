@@ -8,7 +8,7 @@ export const getEmailOutboxTables = (
   options: EmailOutboxOptions,
   jobsTableName: string,
   alertDeliveriesTableName: string | undefined,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
 ) => {
   const names = getEmailOutboxTableNames(options);
   return {
@@ -51,7 +51,7 @@ export const getEmailOutboxTables = (
       columns: {
         id: "UUID PRIMARY KEY DEFAULT gen_random_uuid()",
         idempotency_key: "TEXT UNIQUE",
-        user_id: syncUsers ? "UUID REFERENCES users(id)" : "UUID",
+        user_id: hasLocalUsersTable ? "UUID REFERENCES users(id)" : "UUID",
         alert_delivery_id: "UUID UNIQUE",
         job_id: `UUID REFERENCES ${asName(jobsTableName)}(id)`,
         from: 'TEXT NOT NULL CHECK (length(trim("from")) > 0)',

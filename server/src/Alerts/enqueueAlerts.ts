@@ -11,7 +11,7 @@ export const enqueueAlerts = async (
   dbo: DBHandlerServer,
   options: AlertsOptions,
   dbs: DBS,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
 ) => {
   const now = new Date();
   const alerts = await getAlertDb(dbo, options).alerts.find(
@@ -30,7 +30,7 @@ export const enqueueAlerts = async (
         dbs,
         dbo,
         alert.user_filter,
-        syncUsers,
+        hasLocalUsersTable,
       );
       if (!recipients.length) continue;
       await dbo.tx(async (dbx) => {

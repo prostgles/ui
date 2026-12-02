@@ -28,7 +28,7 @@ import { getConnectionHttpServer } from "./getConnectionHttpServer";
 import { getConnectionServerFunctions } from "./getConnectionServerFunctions";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
 import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
-import { getSchemaConfig } from "./getSchemaConfig";
+import { getSchemaConfig, resolveDatabaseConfig } from "./getSchemaConfig";
 import {
   initConnectionManager,
   type CONNECTION_HOT_RELOAD_COLUMNS,
@@ -292,7 +292,12 @@ export class ConnectionManager {
     }
   };
 
-  userSub?: SubscriptionHandler | undefined;
+  userSyncSubscriptions: SubscriptionHandler[] = [];
+  stopUserSyncSubscriptions = async () => {
+    await Promise.all(
+      this.userSyncSubscriptions.splice(0).map((sub) => sub.unsubscribe()),
+    );
+  };
   sessionAccessSub?: SubscriptionHandler;
   userSyncSetup = Promise.resolve();
   userSyncWork = Promise.resolve();
@@ -301,7 +306,9 @@ export class ConnectionManager {
   /** Caller must hold the connection lifecycle queue. */
   updateConnectionAccess = async (connection: PRGLInstanceStarted) => {
     if (!this.dbs) throw "Dbs not ready";
-    const schemaConfig = getSchemaConfig(connection.dbConf.config_sync)?.config;
+    const { schemaConfig, databaseConfig } = resolveDatabaseConfig(
+      connection.dbConf,
+    );
     const configuredConnection = {
       ...connection.con,
       ...schemaConfig?.connection,
@@ -309,7 +316,8 @@ export class ConnectionManager {
     const [{ functions, functionOptions }, publish, plugins] =
       await Promise.all([
         getConnectionServerFunctions({
-          databaseConfig: connection.dbConf,
+          schemaConfig,
+          syncUsers: databaseConfig.sync_users,
           dbs: this.dbs,
           connection: connection.con,
         }),
@@ -323,10 +331,8 @@ export class ConnectionManager {
           conMgr: this,
           con: configuredConnection,
           app: connection.app,
-          databaseConfig: {
-            ...connection.dbConf,
-            ...schemaConfig?.databaseConfig,
-          },
+          databaseConfig,
+          schemaConfig,
         }),
       ]);
     await connection.prgl.update(
@@ -545,7 +551,7 @@ export class ConnectionManager {
       this.accessControlListeners?.map((l) => l.unsubscribe()) ?? [],
     );
     await this.userSyncSetup;
-    await this.userSub?.unsubscribe();
+    await this.stopUserSyncSubscriptions();
     await this.sessionAccessSub?.unsubscribe();
     await this.userSyncWork;
     const connectionIds = new Set([

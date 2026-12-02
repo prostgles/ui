@@ -225,7 +225,7 @@ export type SchemaConfig<
   databaseConfig?: SchemaConfigDatabase;
   /** Upserts each credential by name, preserving credentials omitted from the config. */
   llmCredentials?: readonly [LLMCred, ...LLMCred[]];
-  /** Audits inserts, updates and deletes and shows the history in row cards. */
+  /** Audits inserts, updates and deletes and shows the history in row cards. Requires databaseConfig.sync_users to be enabled. */
   audit?: SchemaConfigAudit<S>;
   /** Managed editable alerts, recipients and delivery history. */
   alerts?: SchemaConfigAlerts<S>;

@@ -106,25 +106,15 @@ export const CellBarchart = ({
   const valDelta = +clampedValue - +min;
   const perc = delta === 0 ? 0 : Math.round((100 * valDelta) / delta);
 
-  const height = 8;
   return (
     <div
       {...divProps}
-      className={classOverride("ProgressBar flex-col gap-p25  ", className)}
+      className={classOverride("ProgressBar flex-col gap-p25", className)}
       style={style}
     >
-      <div
-        className={"shadow"}
-        style={{
-          borderRadius: `${height / 2}px`,
-          height: `${height}px`,
-          background: barColor,
-          flex: 1,
-          minHeight: `${height}px`,
-          width: `${perc}%`,
-          minWidth: "2px",
-        }}
-      ></div>
+      <div className="CellBarchartTrack" style={{ color: barColor }}>
+        <div className="CellBarchartFill" style={{ width: `${perc}%` }} />
+      </div>
       <div
         className={"text-1 ta-left"}
         style={textColor ? { color: textColor } : undefined}

@@ -5,9 +5,10 @@
   "main": "index.js",
   "scripts": {
     "test:types": "tsc --noEmit -p tests/tsconfig.json",
-    "test:lint": "node ../server/node_modules/eslint/bin/eslint.js tests playwright.config.ts playwright.cli.config.ts --quiet",
+    "test:lint": "node ../server/node_modules/eslint/bin/eslint.js tests \"playwright*.config.ts\" --quiet",
     "test:check": "npm run test:types && npm run test:lint",
-    "test": "npm run test:main && npm run demo-video && playwright test create_docs.spec.ts && playwright test command_palette.spec.ts",
+    "test": "npm run test:serial && npm run test:main && npm run demo-video && playwright test create_docs.spec.ts && playwright test command_palette.spec.ts",
+    "test:serial": "playwright test --config=playwright.serial.config.ts",
     "test:main": "playwright test main.spec.ts tests/isolated",
     "test:cli": "playwright test --config=playwright.cli.config.ts",
     "demo-video": "playwright test demo_video_setup.spec.ts && npm run test:demo-video --",
@@ -15,7 +16,6 @@
     "test:capture": "playwright test capture.spec.ts --workers=1",
     "create-docs": "npx playwright test create_docs.spec.ts ",
     "command-palette": "npx playwright test command_palette.spec.ts ",
-    "test-local": "bash test-local.sh",
     "test-debug": "playwright test --debug"
   },
   "keywords": [],

@@ -3,7 +3,7 @@ import { getAlertsPlugin } from "@src/Alerts/getAlertsPlugin";
 import { getAlertTableNames } from "@src/Alerts/getAlertTables";
 import { getEmailOutboxPlugin } from "@src/Emails/getEmailOutboxPlugin";
 import { getFilesPlugin } from "@src/FileStorage/getFilesPlugin";
-import type { ProstglesContext } from "@src/schemaConfig";
+import type { ProstglesContext, SchemaConfig } from "@src/schemaConfig";
 import type { JobDisplay } from "@common/managedTableSchema";
 import type e from "express";
 import type {
@@ -17,7 +17,6 @@ import { asName, isDefined } from "prostgles-types";
 import type { DatabaseConfigs, DBS } from "..";
 import type { ConnectionManager } from "../ConnectionManager/ConnectionManager";
 import type { ConnectionHotReloadProperties } from "../ConnectionManager/getHotReloadConfigs";
-import { getSchemaConfig } from "../ConnectionManager/getSchemaConfig";
 import { getJobsPlugin } from "./jobsPlugin";
 import { mergeDefinitions } from "./mergeDefinitions";
 import type { PluginDefinition } from "./Plugins";
@@ -42,10 +41,9 @@ type ParsedPlugins = {
 };
 
 export const parsePlugins = async (
-  args: ParseTableConfigArgs,
+  args: ParseTableConfigArgs & { schemaConfig: SchemaConfig | undefined },
 ): Promise<ParsedPlugins> => {
-  const userOptions =
-    getSchemaConfig(args.databaseConfig.config_sync)?.config ?? {};
+  const userOptions = args.schemaConfig ?? {};
   const jobsTableName =
     userOptions.jobs?.tableName ?? args.conMgr.jobsTableName;
   const hasEmailAlerts = Object.values(userOptions.alerts?.channels ?? {}).some(
@@ -53,10 +51,8 @@ export const parsePlugins = async (
   );
   const emailOutbox =
     userOptions.emailOutbox ?? (hasEmailAlerts ? {} : undefined);
-  /* Without user sync, user IDs belong to the separate state database. */
-  const syncUsers = !!(
-    args.con.is_state_db ||
-    (userOptions.databaseConfig?.sync_users ?? args.databaseConfig.sync_users)
+  const hasLocalUsersTable = !!(
+    args.con.is_state_db || args.databaseConfig.sync_users
   );
   const plugins = [
     await getFilesPlugin({ ...args, jobsTableName }),
@@ -71,7 +67,7 @@ export const parsePlugins = async (
       ),
       jobsTableName,
       emailOutbox,
-      syncUsers,
+      hasLocalUsersTable,
       args.dbs,
     ),
     getEmailOutboxPlugin(
@@ -81,7 +77,7 @@ export const parsePlugins = async (
       userOptions.alerts ?
         getAlertTableNames(userOptions.alerts).deliveries
       : undefined,
-      syncUsers,
+      hasLocalUsersTable,
     ),
   ].filter(isDefined);
   const jobsPlugin = getJobsPlugin({
@@ -91,13 +87,13 @@ export const parsePlugins = async (
     functionOptions:
       userOptions.connection?.function_options ?? args.con.function_options,
     plugins,
-    syncUsers,
+    hasLocalUsersTable,
   });
   if (jobsPlugin) plugins.unshift(jobsPlugin);
 
-  /* Create synced users before managed tables that reference them. */
+  /* Create the users table before managed tables that reference it. */
   const tableConfig: TableConfig =
-    syncUsers && jobsPlugin && userOptions.tableConfig?.users ?
+    hasLocalUsersTable && jobsPlugin && userOptions.tableConfig?.users ?
       { users: userOptions.tableConfig.users }
     : {};
   const tableOptions: ParsedPlugins["tableOptions"] = {};

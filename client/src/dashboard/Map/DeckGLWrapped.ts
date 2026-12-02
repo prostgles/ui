@@ -8,7 +8,7 @@ import type {
   PickingInfo,
   WebMercatorViewport,
 } from "deck.gl";
-import { isDefined, omitKeys, pickKeys } from "prostgles-types";
+import { omitKeys, pickKeys } from "prostgles-types";
 import { createReactiveState } from "../../appUtils";
 import type { HoverCoords } from "./DeckGLMap";
 import { fitBounds } from "./fitBounds";
@@ -192,7 +192,7 @@ export class DeckWrapped {
     return undefined;
   };
 
-  render(props: DeckProps<OrthographicView[] | MapView[]>) {
+  render(props: DeckProps<OrthographicView[] | MapView[]>, type: ViewType) {
     if (!this.deck.isInitialized) {
       return;
     }
@@ -200,14 +200,10 @@ export class DeckWrapped {
     if (canvas) {
       canvas._deckgl = this.deck;
     }
-    const currViews = this.deck.getViews().map((l) => l.constructor.name);
-    const curr2D = currViews.includes("OrthographicView");
-    const nextViews = props.layers
-      ?.map((l) => l?.constructor.name)
-      .filter(isDefined);
-    const next2D = nextViews?.includes("BitmapLayer");
-    if (currViews.length && curr2D !== next2D) {
-      const type = next2D ? "orthographic" : "mercator";
+    const [view] = this.deck.getViews();
+    const View =
+      type === "orthographic" ? this.lib.OrthographicView : this.lib.MapView;
+    if (view && !(view instanceof View)) {
       this.deck.setProps({
         ...props,
         ...getViews({

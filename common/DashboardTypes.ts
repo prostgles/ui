@@ -602,7 +602,7 @@ type ActionButtonState = {
   text?: string;
   icon?: string;
   cardHeaderIcon?: string | null;
-  variant?: "text" | "faded" | "filled" | "outline";
+  variant?: "text" | "icon" | "faded" | "filled" | "outline";
   color?:
     | "default"
     | "action"

@@ -30,6 +30,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
     {
       id: "annotations-config-e2e",
       databaseConfig: {
+        sync_users: true,
         file_table_config: {
           fileTable: "files",
           storageType: { type: "local" },

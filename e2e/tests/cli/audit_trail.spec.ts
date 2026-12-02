@@ -86,6 +86,7 @@ const config = {
   },
 } satisfies SchemaConfig;
 
+const unnamedActorUsername = "untitled-actor";
 let deployment: TestDeployment;
 let disposeDeployment: (() => Promise<void>) | undefined;
 let configPath: string;
@@ -101,6 +102,7 @@ test.beforeAll(async () => {
     configId: config.id,
     users: [
       { key: "admin", type: "admin" },
+      { key: unnamedActorUsername, type: "admin" },
       { key: "default", username: "restricted", type: "default" },
     ],
     logPath: test.info().outputPath("audit-server.log"),
@@ -546,9 +548,8 @@ test("card view opens history without opening the row editor", async ({
 test("audit users compose the configured reference fields when the title is empty", async ({
   page,
 }) => {
-  const client = await deployment.connectProjectAs("admin");
+  const client = await deployment.connectProjectAs(unnamedActorUsername);
   try {
-    await client.db.users!.update!({ username: "admin" }, { name: null });
     await client.db.records!.insert!({
       tenant_id: "fallback",
       id: 1,
@@ -561,22 +562,26 @@ test("audit users compose the configured reference fields when the title is empt
       .getByRole("row")
       .first();
     await expect(row).toContainText("username fallback");
-    await expect(row).toContainText("admin");
+    await expect(row).toContainText(unnamedActorUsername);
     await expect(row).not.toContainText('"type":');
     /* A null title keeps the username as text and a single avatar. */
     const actor = row.getByRole("cell").filter({
-      has: page.getByRole("img", { name: "admin" }),
+      has: page.getByRole("img", { name: unnamedActorUsername }),
     });
     await expect(actor.getByRole("button")).toHaveCount(1);
-    await expect(actor.getByRole("button")).toContainText("admin");
+    await expect(actor.getByRole("button")).toContainText(unnamedActorUsername);
     await expect(actor.getByRole("img")).toHaveCount(1);
-    await expect(actor.getByRole("img", { name: "admin" })).toBeVisible();
+    await expect(
+      actor.getByRole("img", { name: unnamedActorUsername }),
+    ).toBeVisible();
     await expect(actor.getByText("NULL", { exact: true })).toBeVisible();
     await actor.getByTestId("LinkedColumn.OpenRecord").click();
     const details = page.getByRole("dialog").last();
     const users = details.getByTestId("SmartCardList");
     await expect(users.locator(".SmartCard")).toHaveCount(1);
-    await expect(users.getByRole("img", { name: "admin" })).toBeVisible();
+    await expect(
+      users.getByRole("img", { name: unnamedActorUsername }),
+    ).toBeVisible();
     await expect(users.locator("label")).toHaveText(["Id", "Status"]);
     await users.getByRole("button", { name: "Show additional fields" }).click();
     await expect(users.locator("label")).toContainText(["Last Updated"]);
@@ -585,10 +590,6 @@ test("audit users compose the configured reference fields when the title is empt
     await users.getByRole("button", { name: "Close", exact: true }).click();
     await expect(details).toHaveCount(0);
   } finally {
-    await client.db.users!.update!(
-      { username: "admin" },
-      { name: "Audit Administrator" },
-    );
     client.disconnect();
   }
 });
@@ -596,6 +597,17 @@ test("audit users compose the configured reference fields when the title is empt
 test("audit users respect user table and title permissions", async ({
   page,
 }) => {
+  const recordName = "audit actor permissions";
+  const client = await deployment.connectProjectAs("admin");
+  try {
+    await client.db.records!.insert!({
+      tenant_id: "permissions",
+      id: 1,
+      name: recordName,
+    });
+  } finally {
+    client.disconnect();
+  }
   const state = await deployment.connectStateAs("admin");
   try {
     const admin = await state.db.users!.findOne({ username: "admin" });
@@ -628,7 +640,7 @@ test("audit users respect user table and title permissions", async ({
         .locator('[data-table-name="audit_events"]')
         .getByTestId("TableBody")
         .getByRole("row")
-        .first();
+        .filter({ hasText: recordName });
       await expect(row).toContainText(canReadUsers ? "admin" : admin!.id);
       await expect(row).not.toContainText("Audit Administrator");
       const auditTable = page.locator('[data-table-name="audit_events"]');

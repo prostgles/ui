@@ -141,7 +141,6 @@ export const usePdfContinuousScroll = ({
       eventBus.off("pagerendered", handlePageRendered);
       eventBus.off("updateviewarea", updateRenderedPages);
       /* PDF.js accepts null to release the document, but its declaration omits it. */
-      /* @ts-expect-error Incorrect upstream nullability. */
       viewer.setDocument(null);
       linkService.setDocument(null);
       abortController.abort();

@@ -11,7 +11,7 @@ import { prepareAlert } from "./prepareAlert";
 export const getAlertFunctions = (
   options: AlertsOptions,
   dbs: DBS,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
   getClientDBHandlers: GetClientDBHandlers,
 ) => {
   const names = getAlertTableNames(options);
@@ -46,7 +46,7 @@ export const getAlertFunctions = (
               ...alertInput,
               showInRowCard: {},
             },
-            ...(syncUsers ? recipientInput : {}),
+            ...(hasLocalUsersTable ? recipientInput : {}),
           },
           run: async ({ alertId, recipientId }, { dbo, user }) => {
             const alert = await getAlertDb(dbo, options).alerts.findOne({
@@ -58,7 +58,7 @@ export const getAlertFunctions = (
               dbs,
               dbo,
               { id: previewUserId },
-              syncUsers,
+              hasLocalUsersTable,
             );
             if (!recipient) throw new Error("Alert recipient is not active");
             const message = await prepareAlert({
@@ -99,7 +99,7 @@ export const getAlertFunctions = (
               dbs,
               dbo,
               { id: user.id },
-              syncUsers,
+              hasLocalUsersTable,
             );
             if (!recipient) throw new Error("Alert recipient is not active");
             const message = await prepareAlert({

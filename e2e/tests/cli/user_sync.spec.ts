@@ -1,11 +1,250 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import pgPromise from "../../../server/node_modules/pg-promise";
-import { createTestDeployment } from "../../../server/dist/server/src/testing";
+import {
+  createTestDeployment,
+  type TestDeploymentClient,
+} from "../../../server/dist/server/src/testing";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
-import { getUserSyncColumnDefinitions } from "../../../common/userSync";
+import { getConnectionPaths } from "../../../common/utils";
 import { test, expect } from "../utils/fixtures";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
+
+test("CLI user sync creates lookup foreign keys, syncs project roles and reapplies default columns on reload", async () => {
+  const config = {
+    id: "default-sync-users",
+    databaseConfig: { sync_users: true },
+    userTypes: { project_reader: { description: "Project reader" } },
+    accessControl: [
+      {
+        userTypes: ["project_reader"],
+        dbPermissions: { type: "All views/tables", allowAllTables: ["select"] },
+      },
+    ],
+    jobs: { definitions: {} },
+    audit: { tableName: "audit_log", tables: { records: 1 } },
+    tableConfig: {
+      records: {
+        columns: {
+          id: "integer PRIMARY KEY",
+          reader_type: "text REFERENCES user_types(id) ON DELETE CASCADE",
+          reviewer_type: "text REFERENCES user_types(id)",
+        },
+      },
+    },
+  } satisfies SchemaConfig;
+  const configPath = createConfigTestProject(config);
+  const deployment = await createTestDeployment({
+    configId: config.id,
+    configPath,
+    logPath: test.info().outputPath("default-sync-users.log"),
+    seed: async ({ projectDatabase, stateDatabase }) => {
+      const { rows } = await projectDatabase.query(
+        "SELECT * FROM users WHERE username = 'admin'",
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        type: "admin",
+        status: "active",
+        has_2fa_enabled: false,
+      });
+      for (const secret of [
+        "password",
+        "2fa",
+        "registration",
+        "auth_provider_profile",
+      ]) {
+        expect(rows[0]).not.toHaveProperty(secret);
+      }
+      const foreignKey = await projectDatabase.query(
+        `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+         WHERE conrelid = 'prostgles_jobs'::regclass AND confrelid = 'users'::regclass`,
+      );
+      expect(foreignKey.rows).toEqual([
+        { definition: "FOREIGN KEY (user_id) REFERENCES users(id)" },
+      ]);
+      const userForeignKeys = await projectDatabase.query(
+        `SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint
+         WHERE conrelid = 'users'::regclass AND contype = 'f' ORDER BY conname`,
+      );
+      expect(userForeignKeys.rows).toEqual([
+        { definition: "FOREIGN KEY (status) REFERENCES user_statuses(id)" },
+        { definition: "FOREIGN KEY (type) REFERENCES user_types(id)" },
+      ]);
+      await stateDatabase.query(
+        "INSERT INTO user_statuses (id) VALUES ('archived')",
+      );
+      const archivedStatus = async () =>
+        (
+          await projectDatabase.query(
+            "SELECT id FROM user_statuses WHERE id = 'archived'",
+          )
+        ).rows;
+      await expect.poll(archivedStatus).toEqual([{ id: "archived" }]);
+      await stateDatabase.query(
+        "DELETE FROM user_statuses WHERE id = 'archived'",
+      );
+      await expect.poll(archivedStatus).toEqual([]);
+      await stateDatabase.query(
+        "INSERT INTO user_types (id) VALUES ('other_project')",
+      );
+      await stateDatabase.query(
+        "UPDATE user_types SET description = 'Updated reader' WHERE id = 'project_reader'",
+      );
+      const projectRoles = async () =>
+        (
+          await projectDatabase.query(
+            "SELECT id, description FROM user_types WHERE id IN ('project_reader', 'other_project') ORDER BY id",
+          )
+        ).rows;
+      await expect
+        .poll(projectRoles)
+        .toEqual([{ id: "project_reader", description: "Updated reader" }]);
+      await projectDatabase.query(
+        `INSERT INTO records (id, reader_type, reviewer_type) VALUES
+          (1, 'project_reader', NULL), (3, NULL, 'project_reader')`,
+      );
+      await stateDatabase.query(
+        "DELETE FROM access_control_user_types WHERE user_type = 'project_reader'",
+      );
+      await stateDatabase.query(
+        "UPDATE user_types SET description = 'Former reader' WHERE id = 'project_reader'",
+      );
+      await expect
+        .poll(projectRoles)
+        .toEqual([{ id: "project_reader", description: "Former reader" }]);
+      await projectDatabase.query(
+        "UPDATE records SET reviewer_type = NULL WHERE id = 3",
+      );
+      await stateDatabase.query(
+        "DELETE FROM user_types WHERE id = 'project_reader'",
+      );
+      await expect.poll(projectRoles).toEqual([]);
+      expect(
+        (await projectDatabase.query("SELECT id FROM records")).rows,
+      ).toEqual([{ id: 3 }]);
+      await projectDatabase.query("ALTER TABLE users DROP COLUMN name");
+    },
+  });
+  try {
+    const initialProject = await deployment.connectProjectAs("admin");
+    expectReadOnlyUsers(initialProject.db.users);
+    expectReadOnlyUsers(initialProject.db.user_types);
+    expectReadOnlyUsers(initialProject.db.user_statuses);
+    const { project } = await deployment.syncSchema();
+    expectReadOnlyUsers(project.db.users);
+    expect(await project.db.users!.getColumns!()).toContainEqual(
+      expect.objectContaining({ name: "name" }),
+    );
+
+    await test.step("a custom users config must declare every mandatory column", async () => {
+      const incompleteConfig = {
+        ...config,
+        tableConfig: {
+          ...config.tableConfig,
+          users: { columns: { id: "uuid PRIMARY KEY" } },
+        },
+      } satisfies SchemaConfig;
+      writeFileSync(
+        join(configPath, "index.js"),
+        `module.exports = ${JSON.stringify(incompleteConfig)};`,
+      );
+      await expect(deployment.syncSchema()).rejects.toMatchObject({
+        message: expect.stringContaining("last_updated, status"),
+      });
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
+
+test("the Sync users switch creates the missing users table on a running connection", async ({
+  page,
+}) => {
+  const config = {
+    id: "enable-sync-users",
+    accessControl: [
+      {
+        userTypes: ["default"],
+        dbPermissions: { type: "All views/tables", allowAllTables: ["select"] },
+      },
+    ],
+  } satisfies SchemaConfig;
+  const deployment = await createTestDeployment({
+    configId: config.id,
+    configPath: createConfigTestProject(config),
+    logPath: test.info().outputPath("enable-sync-users.log"),
+    users: [{ key: "admin", type: "admin" }, { key: "member" }],
+  });
+  try {
+    const project = await deployment.connectProjectAs("admin");
+    expect(project.db.users).toBeUndefined();
+    project.disconnect();
+
+    const state = await deployment.connectStateAs("admin");
+    const connection = await state.db.connections!.findOne({ name: config.id });
+    if (!connection) throw new Error("Test connection missing");
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(
+      deployment.endpoint +
+        getConnectionPaths(connection, "access_control").config,
+    );
+    await page.getByTestId("config.ac").click();
+    await page.getByRole("button", { name: "Sync users..." }).click();
+    const columns = page.getByRole("list", { name: "User sync columns" });
+    await expect(columns).toContainText("id uuid (required)");
+    await expect(columns).toContainText("status text (required)");
+    await expect(columns).toContainText("last_updated int8 (required)");
+    await expect(columns).toContainText("username text");
+    await expect(columns).not.toContainText("password");
+    await page.getByRole("switch", { name: "Sync users" }).click();
+    await expect
+      .poll(async () => {
+        const reconnected = await deployment.connectProjectAs("admin");
+        try {
+          return await reconnected.db.users?.findOne?.({ username: "admin" });
+        } finally {
+          reconnected.disconnect();
+        }
+      })
+      .toMatchObject({ username: "admin", status: "active" });
+    await test.step("access changes use the newly enabled sync setting for invitations", async () => {
+      await state.db.access_control!.update(
+        {
+          $existsJoined: {
+            access_control_connections: { connection_id: connection.id },
+          },
+        },
+        {
+          dbPermissions: {
+            type: "Custom",
+            customTables: [{ tableName: "users", select: { fields: ["id"] } }],
+          },
+        },
+      );
+      state.disconnect();
+      await expect(async () => {
+        const member = await deployment.connectProjectAs("member");
+        try {
+          const users = member.tableSchema?.find(
+            (table) => table.name === "users",
+          );
+          expect(
+            users?.columns
+              .filter((column) => column.select)
+              .map(({ name }) => name),
+          ).toEqual(["id"]);
+        } finally {
+          member.disconnect();
+        }
+      }).toPass({ timeout: 10_000 });
+      const admin = await deployment.connectProjectAs("admin");
+      expect(admin.methods?.inviteUser).toBeDefined();
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
 
 test("CLI user sync reconciles profiles and access without copying credentials", async () => {
   const pgp = pgPromise();
@@ -24,17 +263,14 @@ test("CLI user sync reconciles profiles and access without copying credentials",
           last_updated: "bigint NOT NULL",
           type: "text",
           status: "text NOT NULL",
-          password: "text",
           options: "jsonb",
-          "2fa": "jsonb",
-          registration: "jsonb",
-          auth_provider_profile: "jsonb",
         },
       },
       records: {
         columns: {
           id: "serial PRIMARY KEY",
-          user_id: "uuid REFERENCES users(id)",
+          user_id: "uuid REFERENCES users(id) DEFERRABLE INITIALLY DEFERRED",
+          previous_user_id: "uuid REFERENCES users(id) ON DELETE SET NULL",
         },
       },
     },
@@ -57,7 +293,9 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       { key: "admin", type: "admin" },
       { key: "member" },
       { key: "removed", type: "default" },
+      { key: "unreferenced", type: "default" },
       { key: "later", type: "default" },
+      { key: "retained", type: "default" },
       { key: "outsider", type: "public" },
     ],
     seed: async ({ projectDatabase: project, stateDatabase: state }) => {
@@ -81,28 +319,10 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       }: typeof project) => ({ host, port, user, password, database });
       await state.query("INSERT INTO user_types (id) VALUES ('later_access')");
       await state.query(
-        "UPDATE users SET type = 'later_access' WHERE username = 'later'",
+        "UPDATE users SET type = 'later_access' WHERE username IN ('later', 'retained')",
       );
       projectDatabase = pgp(getConfig(project));
       stateDatabase = pgp(getConfig(state));
-      await state.query(
-        `UPDATE users SET "2fa" = $1, registration = $2,
-         auth_provider_profile = '{"token":"private"}' WHERE username = 'removed'`,
-        [
-          {
-            secret: "private-totp-secret",
-            recoveryCode: "private-hash",
-            enabled: true,
-          },
-          {
-            type: "magic-link",
-            code_hash: "private-code-hash",
-            confirmed_on: null,
-            expires: new Date(Date.now() + 300_000).toISOString(),
-            date: new Date().toISOString(),
-          },
-        ],
-      );
     },
   });
   const findProjectUser = (username: string) =>
@@ -151,7 +371,7 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       await deployment.syncSchema();
     };
 
-    await test.step("CLI true enables sync and excludes authentication secrets", async () => {
+    await test.step("CLI true enables user sync", async () => {
       expect(
         (
           await stateDatabase.one(
@@ -162,16 +382,11 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       ).toBe(false);
       await expect
         .poll(() => findProjectUser("removed"))
-        .toMatchObject({
-          status: "active",
-          password: null,
-          "2fa": null,
-          registration: null,
-          auth_provider_profile: null,
-        });
+        .toMatchObject({ status: "active" });
       const member = await deployment.connectProjectAs("member");
       expect(member.methods?.inviteUser).toBeUndefined();
       const projectAdmin = await deployment.connectProjectAs("admin");
+      expectReadOnlyUsers(projectAdmin.db.users);
       expect(projectAdmin.methodSchema?.inviteUser).toMatchObject({
         function_options: { showInTableHeader: ["users"] },
       });
@@ -200,40 +415,13 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       expect(syncedUsers?.columnConfigs).not.toHaveProperty("last_logged_in");
       expect(
         await member.db.users!.findOne!({ username: "removed" }),
-      ).toMatchObject({
-        password: null,
-        "2fa": null,
-        registration: null,
-        auth_provider_profile: null,
-      });
+      ).toMatchObject({ username: "removed", status: "active" });
       member.disconnect();
     });
 
-    await test.step("the UI-generated table accepts synced users without a password", async () => {
-      const definitions = getUserSyncColumnDefinitions(
-        await admin.db.users!.getColumns(),
-      );
-      await projectDatabase.none(
-        `CREATE TABLE ui_generated_users (${definitions.join(", ")})`,
-      );
-      await projectDatabase.none(
-        `INSERT INTO ui_generated_users (id, username, status, last_updated)
-         SELECT id, username, status, last_updated FROM users`,
-      );
-      expect(
-        await projectDatabase.one(
-          "SELECT count(*)::int AS count FROM information_schema.columns WHERE table_name = 'ui_generated_users' AND column_name IN ('password', '2fa', 'registration', 'auth_provider_profile')",
-        ),
-      ).toEqual({ count: 0 });
-    });
-
-    await test.step("profile edits advance last_updated and clear previously copied secrets", async () => {
+    await test.step("profile edits advance last_updated", async () => {
       const before = await stateDatabase.one(
         "SELECT * FROM users WHERE username = 'member'",
-      );
-      await projectDatabase.none(
-        `UPDATE users SET "2fa" = '{"secret":"old"}', registration = '{"otp_code":"old"}'
-         WHERE username = 'member'`,
       );
       await admin.db.users!.update(
         { id: before.id },
@@ -241,27 +429,31 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       );
       await expect
         .poll(() => findProjectUser("member"))
-        .toMatchObject({
-          options: { theme: "dark" },
-          "2fa": null,
-          registration: null,
-        });
+        .toMatchObject({ options: { theme: "dark" } });
       expect(
         BigInt((await findProjectUser("member")).last_updated),
       ).toBeGreaterThan(BigInt(before.last_updated));
     });
 
-    await test.step("deleted users are disabled while foreign-key references survive", async () => {
+    await test.step("a referenced user is disabled and deleted on the next sync after its reference is removed", async () => {
       await projectDatabase.none(
         "INSERT INTO records (user_id) SELECT id FROM users WHERE username = 'removed'",
       );
-      await admin.db.users!.delete({ username: "removed" });
+      await admin.db.users!.delete({
+        username: { $in: ["removed", "unreferenced"] },
+      });
       await expect
         .poll(() => findProjectUser("removed"))
         .toMatchObject({ status: "disabled" });
+      await expect.poll(() => findProjectUser("unreferenced")).toBeNull();
       expect(
         await projectDatabase.one("SELECT count(*)::int AS count FROM records"),
       ).toEqual({ count: 1 });
+      await projectDatabase.none("DELETE FROM records");
+      await stateDatabase.none(
+        "UPDATE users SET name = 'Sync after reference removal' WHERE username = 'member'",
+      );
+      await expect.poll(() => findProjectUser("removed")).toBeNull();
     });
 
     await test.step("equal timestamps spanning batches do not drop users or later updates", async () => {
@@ -286,7 +478,7 @@ test("CLI user sync reconciles profiles and access without copying credentials",
         .toMatchObject({ name: "Updated outside the old cursor" });
     });
 
-    await test.step("access through another connection backfills older users and revocation disables them", async () => {
+    await test.step("revoking a grant deletes or disables users and restoring it reactivates both", async () => {
       const sibling = await stateDatabase.one<{ id: string }>(
         `INSERT INTO connections (name, type, db_name, db_host, db_port, db_user, db_pass, db_conn)
          SELECT 'Other sync connection', type, db_name, db_host, db_port, db_user, db_pass, db_conn
@@ -311,19 +503,35 @@ test("CLI user sync reconciles profiles and access without copying credentials",
       await expect
         .poll(() => findProjectUser("later"))
         .toMatchObject({ status: "active" });
+      const record = await projectDatabase.one<{ id: number }>(
+        "INSERT INTO records (previous_user_id) SELECT id FROM users WHERE username = 'later' RETURNING id",
+      );
+      await projectDatabase.none(
+        "INSERT INTO records (user_id) SELECT id FROM users WHERE username = 'retained'",
+      );
       await stateDatabase.none(
         "DELETE FROM access_control_connections WHERE access_control_id = $1",
         [rule.id],
       );
+      await expect.poll(() => findProjectUser("later")).toBeNull();
       await expect
-        .poll(() => findProjectUser("later"))
+        .poll(() => findProjectUser("retained"))
         .toMatchObject({ status: "disabled" });
+      expect(
+        await projectDatabase.one(
+          "SELECT previous_user_id FROM records WHERE id = $1",
+          [record.id],
+        ),
+      ).toEqual({ previous_user_id: null });
       await stateDatabase.none(
         "INSERT INTO access_control_connections (connection_id, access_control_id) VALUES ($1, $2)",
         [sibling.id, rule.id],
       );
       await expect
         .poll(() => findProjectUser("later"))
+        .toMatchObject({ status: "active" });
+      await expect
+        .poll(() => findProjectUser("retained"))
         .toMatchObject({ status: "active" });
     });
 
@@ -412,8 +620,34 @@ test("CLI user sync reconciles profiles and access without copying credentials",
         .poll(() => findProjectUser("member"))
         .toMatchObject({ name: "While disabled" });
     });
+
+    await test.step("sync rejects destination secret columns and preserves their values", async () => {
+      await projectDatabase.none(`
+        ALTER TABLE users
+          ADD COLUMN password text NOT NULL DEFAULT 'local',
+          ADD COLUMN "2fa" boolean GENERATED ALWAYS AS (false) STORED,
+          ADD COLUMN registration text DEFAULT 'local',
+          ADD COLUMN auth_provider_profile jsonb
+      `);
+      await deployment.syncSchema();
+      await expect
+        .poll(() => readFileSync(deployment.logPath, "utf8"))
+        .toContain(
+          "User sync forbids these columns in the destination users table: password, 2fa, registration, auth_provider_profile",
+        );
+      expect(await findProjectUser("member")).toMatchObject({
+        registration: "local",
+      });
+    });
   } finally {
     pgp.end();
     await deployment.dispose();
   }
 });
+
+const expectReadOnlyUsers = (users: TestDeploymentClient["db"]["users"]) => {
+  expect(users?.findOne).toBeDefined();
+  expect(users?.insert).toBeUndefined();
+  expect(users?.update).toBeUndefined();
+  expect(users?.delete).toBeUndefined();
+};

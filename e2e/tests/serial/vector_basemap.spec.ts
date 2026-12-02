@@ -6,7 +6,7 @@ import { MVT_COLORS } from "../../../client/src/dashboard/Map/MVTRendering/MVTLa
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { TWENTY_SECONDS_OR_MORE } from "../utils/utils";
-import { expect, test } from "./fixtures";
+import { expect, test } from "../utils/fixtures";
 
 test.use({ viewport: { width: 800, height: 800 } });
 

@@ -2,7 +2,7 @@ import type { DBS } from "..";
 import { connectionManager } from "..";
 import type { ConnectionInsert } from "../connectionUtils/validateConnection";
 import { upsertConnection } from "../upsertConnection";
-import { getSchemaConfig } from "./getSchemaConfig";
+import { loadSchemaConfig } from "./getSchemaConfig";
 import { syncSchemaConfig } from "./syncSchemaConfig";
 import type { DB } from "prostgles-server/dist/Prostgles";
 import { getCliDatabaseConfig } from "../cli/getCliDatabaseConfig";
@@ -13,7 +13,7 @@ export const getStartupSchemaConfig = () => {
   const configPath = process.env.PROSTGLES_UI_CONFIG;
   if (!configPath) return;
 
-  const loadedSchemaConfig = getSchemaConfig({
+  const loadedSchemaConfig = loadSchemaConfig({
     configPath,
     type: "cli",
     lastSynced: new Date().toISOString(),

@@ -1,7 +1,7 @@
 import React from "react";
 import RTComp from "../RTComp";
 
-import { isDefined } from "prostgles-types";
+import { isDefined, isEqual, pickKeys } from "prostgles-types";
 import type { MAP_PROJECTIONS } from "../W_Map/W_MapMenu";
 import type { DeckGLFeatureEditorProps } from "./DeckGLFeatureEditor";
 import "./DeckGLMap.css";
@@ -274,6 +274,7 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
           initialViewState: _initialState,
           type: projection,
           onLoad: () => {
+            this.renderLayers();
             this.props.onLoad?.({
               deck: this.deckW!,
               fitBounds: this.fitBounds,
@@ -302,27 +303,29 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
               screenCoordinates: e.pixel,
             });
           },
-          layers: this.getLayers().layers,
         },
         this.deckGlLibs.lib,
       );
     }
 
-    if (
-      this.deckW &&
-      ((dP?.geoJsonLayers && this.props.geoJsonLayers) ||
-        dP?.dataOpacity ||
-        dP?.basemapDesaturate ||
-        dP?.basemapOpacity ||
-        dP?.basemapZoomOffset ||
-        (dP && "enableCollisionFilter" in dP) ||
-        "editedFeaturesLayer" in dD)
-    ) {
-      this.deckW.render({
-        layers: this.getLayers().layers,
-      });
+    if ("editedFeaturesLayer" in dD) {
+      this.renderLayers();
     }
   };
+
+  onUpdated(previousProps: DecKGLMapProps) {
+    if (!this.deckW) return;
+    const { geoJsonLayers } = this.props;
+    if (
+      geoJsonLayers?.length !== previousProps.geoJsonLayers?.length ||
+      geoJsonLayers?.some(
+        (layer, index) => layer !== previousProps.geoJsonLayers?.[index],
+      ) ||
+      !isEqual(getLayerOptions(previousProps), getLayerOptions(this.props))
+    ) {
+      this.renderLayers();
+    }
+  }
 
   _rootSizeKey = "";
   get rootSizeKey(): string {
@@ -394,10 +397,11 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
   isHovering = false;
   mouseDown = false;
 
-  getLayers = () => {
-    // const { basemap, dataOpacity = 1 } = this.state;
+  renderLayers = () => {
+    const { deckGlLibs, deckW } = this;
+    if (!deckGlLibs || !deckW) return;
+    const { geoJsonLayers = [] } = this.props;
     const {
-      geoJsonLayers = [],
       tileURLs,
       tileSize,
       projection = "mercator",
@@ -407,10 +411,7 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
       basemapOpacity,
       enableCollisionFilter,
       basemapZoomOffset,
-    } = this.props;
-    const { deckGlLibs } = this;
-    if (!deckGlLibs) return { layers: [], dataLayers: [], tileLayers: [] };
-
+    } = getLayerOptions(this.props);
     const dataLayers = geoJsonLayers.map(
       (g) =>
         new deckGlLibs.lib.GeoJsonLayer<GeoJSONFeature["properties"]>({
@@ -478,8 +479,7 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
     );
 
     const tileLayers =
-      !this.deckGlLibs ? []
-      : projection === "mercator" ?
+      projection === "mercator" ?
         [
           makeTileLayer(
             {
@@ -489,25 +489,22 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
               tileSize,
               zoomOffset: basemapZoomOffset ?? 0,
             },
-            this.deckGlLibs,
+            deckGlLibs,
           ),
         ]
-      : basemapImage ?
-        [makeImageLayer({ ...basemapImage, deckGlLibs: this.deckGlLibs })]
+      : basemapImage ? [makeImageLayer({ ...basemapImage, deckGlLibs })]
       : [];
 
-    const layers = [
-      ...tileLayers,
-      ...dataLayers,
-      ...(this.d.editedFeaturesLayer ? [this.d.editedFeaturesLayer] : []),
-    ];
-
-    return {
-      layers,
-      tileLayers,
-      dataLayers,
-      geoJsonLayers,
-    };
+    deckW.render(
+      {
+        layers: [
+          ...tileLayers,
+          ...dataLayers,
+          ...(this.d.editedFeaturesLayer ? [this.d.editedFeaturesLayer] : []),
+        ],
+      },
+      projection,
+    );
   };
   onRenderLayer = (editedFeaturesLayer: GeoJsonLayer<any, {}> | undefined) => {
     this.setData({ editedFeaturesLayer });
@@ -553,3 +550,16 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
     );
   }
 }
+
+const getLayerOptions = (props: DecKGLMapProps) =>
+  pickKeys(props, [
+    "tileURLs",
+    "tileSize",
+    "projection",
+    "basemapImage",
+    "dataOpacity",
+    "basemapDesaturate",
+    "basemapOpacity",
+    "enableCollisionFilter",
+    "basemapZoomOffset",
+  ]);

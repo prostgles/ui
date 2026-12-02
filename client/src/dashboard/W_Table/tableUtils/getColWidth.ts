@@ -2,12 +2,13 @@ import type { ProstglesTableColumn } from "./getTableCols";
 import { _PG_numbers, includes } from "prostgles-types";
 
 const minColumnWidth = 60;
+const minBarchartColumnWidth = 180;
 const maxColumnWidth = 300;
 
 export const getColWidth = <
   T extends Pick<
     ProstglesTableColumn,
-    "name" | "tsDataType" | "udt_name" | "width" | "nested"
+    "name" | "tsDataType" | "udt_name" | "width" | "nested" | "style"
   >,
   K extends keyof T,
 >(
@@ -15,26 +16,20 @@ export const getColWidth = <
   data: any[] = [],
   key: K,
   windowWidth?: number,
-): (T & { width: number })[] => {
+) => {
   /** If data AND no existing widths then calculate width based on row content length */
   const someColumnHasWidth = cols.some((c) => Number.isFinite(c.width));
-  if (someColumnHasWidth) {
-    return cols as (T & { width: number })[];
-  }
-
-  const [firstCol] = cols;
   const tableWidth = windowWidth ?? maxColumnWidth;
-  if (cols.length === 1 && !includes(_PG_numbers, firstCol?.udt_name)) {
-    return cols.map((c) => {
-      return {
-        ...c,
-        width: tableWidth - 10,
-      };
-    });
-  }
-
   let assignedColumnWidth = 0;
   return cols.map((c, i) => {
+    const chartMinWidth =
+      hasCellBarchart(c) ? minBarchartColumnWidth : undefined;
+    if (someColumnHasWidth) {
+      return { ...c, width: c.width ?? chartMinWidth };
+    }
+    if (cols.length === 1 && !includes(_PG_numbers, c.udt_name)) {
+      return { ...c, width: Math.max(tableWidth - 10, chartMinWidth ?? 0) };
+    }
     const isLastColumn = i === cols.length - 1;
     let width = 20;
 
@@ -102,7 +97,7 @@ export const getColWidth = <
         }
       }
     }
-    width = Math.max(width, minColumnWidth);
+    width = Math.max(width, chartMinWidth ?? minColumnWidth);
 
     assignedColumnWidth += width;
     return {
@@ -111,3 +106,11 @@ export const getColWidth = <
     };
   });
 };
+
+const hasCellBarchart = (
+  column: Pick<ProstglesTableColumn, "nested" | "style">,
+): boolean =>
+  column.nested ?
+    (!column.nested.display || column.nested.display.type === "values") &&
+    column.nested.columns.some((child) => child.show && hasCellBarchart(child))
+  : column.style?.type === "Barchart";

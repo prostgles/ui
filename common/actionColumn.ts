@@ -5,7 +5,13 @@ import {
 } from "./filterUtils";
 import { getKeys, parsedJoinPathSchema } from "prostgles-types";
 
-export const ACTION_VARIANTS = ["text", "faded", "filled", "outline"] as const;
+export const ACTION_VARIANTS = [
+  "text",
+  "icon",
+  "faded",
+  "filled",
+  "outline",
+] as const;
 export const ACTION_COLORS = [
   "default",
   "action",

@@ -106,6 +106,7 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
     );
   }
 
+  const inHeader = props.mode === "header";
   const addFilter = (
     <SmartAddFilter
       selectedColumns={selectedColumns ?? []}
@@ -115,9 +116,9 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
       tables={tables}
       detailedFilter={filter}
       onChange={onFilterChange}
+      style={inHeader ? { boxShadow: "none" } : undefined}
     />
   );
-  const inHeader = props.mode === "header";
   const search = (
     <SmartFilterBarSearch
       focusSearchOnOpen={props.focusSearchOnOpen}
@@ -133,6 +134,7 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
         inHeader ?
           {
             width: "240px",
+            minWidth: 0,
             maxWidth: "40vw",
             margin: "unset",
             marginRight: ".25em",

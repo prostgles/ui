@@ -184,6 +184,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     throw new Error("Missing provider port");
   const config = {
     id: "configured-workflows-test",
+    databaseConfig: { sync_users: true },
     connection: {
       table_options: {
         prostgles_jobs: {

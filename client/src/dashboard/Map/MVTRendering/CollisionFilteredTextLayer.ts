@@ -181,6 +181,8 @@ export const updateLabelCollisions = (deck: Pick<Deck, "getViewports">) => {
   for (const layer of textLayers)
     layer.setVisibleLabels(visibleLabels.get(layer) ?? new Map());
   layerManager.updateLayers();
+  /* The frame about to draw already includes these layer updates. */
+  layerManager.needsRedraw({ clearRedrawFlags: true });
 };
 
 type LabelCandidate = {

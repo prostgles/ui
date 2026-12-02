@@ -7,7 +7,7 @@ export const getAlertRecipients = async (
   dbs: DBS,
   dbo: DBHandlerServer,
   userFilter: AlertRule["userFilter"],
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
 ) => {
   /* Config projects add user types beyond the state schema's generated enum. */
   const stateUsers = dbs.users as TableHandlerForColumns<{
@@ -20,11 +20,11 @@ export const getAlertRecipients = async (
     { $and: [{ status: "active" }, userFilter] },
     { select: ["id"], limit: null },
   );
-  if (!syncUsers || !users.length) return users;
-  const syncedUsers = dbo.users as
+  if (!hasLocalUsersTable || !users.length) return users;
+  const localUsers = dbo.users as
     TableHandlerForColumns<{ id: string; status: string }> | undefined;
-  if (!syncedUsers) throw new Error('User sync requires a "users" table');
-  return syncedUsers.find(
+  if (!localUsers) throw new Error('Expected a local "users" table');
+  return localUsers.find(
     { id: { $in: users.map(({ id }) => id) }, status: "active" },
     { select: ["id"], limit: null },
   );

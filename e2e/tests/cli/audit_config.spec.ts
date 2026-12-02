@@ -50,6 +50,7 @@ test("PostgreSQL audit triggers capture transactional row changes", async () => 
 
     const config = {
       id: "audit-trigger-e2e",
+      databaseConfig: { sync_users: true },
       audit: {
         tableName: "audit_events",
         tables: {
@@ -70,13 +71,53 @@ test("PostgreSQL audit triggers capture transactional row changes", async () => 
         db = pgp({ host, port, user, password, database });
       },
     });
-    const reloadAudit = async (audit: SchemaConfigAudit) => {
+    const reloadConfig = async (overrides: Partial<SchemaConfig>) => {
       writeFileSync(
         join(configPath!, "index.js"),
-        `module.exports = ${JSON.stringify({ ...config, audit })};`,
+        `module.exports = ${JSON.stringify({ ...config, ...overrides })};`,
       );
       await deployment!.syncSchema();
     };
+    const reloadAudit = (audit: SchemaConfigAudit) => reloadConfig({ audit });
+    await test.step("audit requires effective user sync before applying the project schema", async () => {
+      const state = await deployment!.connectStateAs("admin");
+      const databaseConfigs = state.db.database_configs!;
+      const database = { db_name: deployment!.projectDatabaseName };
+      const reloadWithUserSync = (sync_users?: boolean) =>
+        reloadConfig({
+          databaseConfig: { sync_users },
+          onInitSQL: "INSERT INTO ignored VALUES (99)",
+        });
+      const expectedError = {
+        message: expect.stringContaining("databaseConfig.sync_users"),
+      };
+
+      await expect(reloadWithUserSync()).rejects.toMatchObject(expectedError);
+      await databaseConfigs.update(database, { sync_users: true });
+      await expect(reloadWithUserSync(false)).rejects.toMatchObject(
+        expectedError,
+      );
+      expect(
+        await db.oneOrNone("SELECT id FROM ignored WHERE id = 99"),
+      ).toBeNull();
+
+      await reloadWithUserSync();
+      const savedConfig = (await databaseConfigs.findOne(database))
+        ?.config_sync;
+      await expect(
+        reloadConfig({ onInitSQL: "SELECT 1 / 0" }),
+      ).rejects.toMatchObject({
+        message: expect.stringContaining("division by zero"),
+      });
+      expect((await databaseConfigs.findOne(database))?.config_sync).toEqual(
+        savedConfig,
+      );
+      await expect(
+        databaseConfigs.update(database, { sync_users: false }),
+      ).rejects.toMatchObject(expectedError);
+      expect((await databaseConfigs.findOne(database))?.sync_users).toBe(true);
+      state.disconnect();
+    });
     await test.step("creates storage and captures raw SQL with the request actor", async () => {
       await db.tx(async (tx) => {
         await tx.none(
@@ -258,6 +299,7 @@ test("PostgreSQL audit triggers capture transactional row changes", async () => 
 test("audits existing and configured tables without inferring names from audit rules", async () => {
   const config = {
     id: "audit-discovery-e2e",
+    databaseConfig: { sync_users: true },
     audit: { tableName: "audit_events" },
     onInitSQL: `
       DROP TABLE IF EXISTS existing_records CASCADE;
@@ -281,7 +323,7 @@ test("audits existing and configured tables without inferring names from audit r
           "INSERT INTO existing_records VALUES (1); INSERT INTO configured_records VALUES (2)",
         );
         const { rows } = await projectDatabase.query(
-          "SELECT schema_name, table_name, new_id FROM audit_events ORDER BY table_name",
+          "SELECT schema_name, table_name, new_id FROM audit_events WHERE table_name <> 'users' ORDER BY table_name",
         );
         expect(rows).toEqual([
           {

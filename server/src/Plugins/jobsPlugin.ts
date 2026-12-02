@@ -17,12 +17,12 @@ export const getJobsPlugin = ({
   functions,
   functionOptions,
   plugins,
-  syncUsers,
+  hasLocalUsersTable,
 }: Pick<SchemaConfig, "jobs" | "functions"> & {
   tableName: string;
   functionOptions: FunctionOptionsMap | null | undefined;
   plugins: PluginDefinition[];
-  syncUsers: boolean;
+  hasLocalUsersTable: boolean;
 }):
   | (PluginDefinition & {
       jobs: NonNullable<SchemaConfig["jobs"]>;
@@ -87,7 +87,7 @@ export const getJobsPlugin = ({
     jobs: { ...jobs, tableName, definitions },
     displays,
     tableConfig:
-      syncUsers ?
+      hasLocalUsersTable ?
         {
           [tableName]: {
             columns: { user_id: "UUID" },

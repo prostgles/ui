@@ -14,11 +14,15 @@ import { getRestApiConfig } from "./connectionManagerUtils";
 import { getConnectionAuth } from "./getConnectionAuth";
 import { getConnectionServerFunctions } from "./getConnectionServerFunctions";
 import { getConnectionSocketPath } from "./getConnectionSocketPath";
-import { getSchemaConfig } from "./getSchemaConfig";
+import {
+  resolveDatabaseConfig,
+  validateUserSyncConfig,
+} from "./getSchemaConfig";
 import type { CONNECTION_HOT_RELOAD_COLUMNS } from "./initConnectionManager";
 import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
 import { modifyClientSchema } from "./modifyClientSchema";
 import { getAuditActorTableConfig } from "./getAuditActorTableConfig";
+import { applyUserSyncTableConfig } from "./applyUserSyncTableConfig";
 
 export type HotReloadConfigOptions = RequiredKeepUndefined<
   Pick<
@@ -60,15 +64,13 @@ export const getHotReloadConfigs = async ({
   dbs: DBS;
   _dbs: DB;
 }) => {
-  const loadedSchemaConfig = getSchemaConfig(databaseConfig.config_sync);
-  const schemaConfig = loadedSchemaConfig?.config;
+  const resolved = resolveDatabaseConfig(databaseConfig);
+  /* A saved connection can load an edited config file without a table write. */
+  validateUserSyncConfig(resolved);
+  const { schemaConfig, databaseConfig: configuredDatabaseConfig } = resolved;
   const configuredConnection = {
     ...connection,
     ...schemaConfig?.connection,
-  };
-  const configuredDatabaseConfig = {
-    ...databaseConfig,
-    ...schemaConfig?.databaseConfig,
   };
   const { socketPath, socketUrl } = getConnectionSocketPath(connection);
   const connectionServers = connectionManager.getConnectionHttpServer({
@@ -86,7 +88,7 @@ export const getHotReloadConfigs = async ({
 
   const {
     fileTable,
-    tableConfig,
+    tableConfig: pluginTableConfig,
     tableHooks,
     jobs,
     tableOptions,
@@ -94,11 +96,18 @@ export const getHotReloadConfigs = async ({
     functionOptions: pluginFunctionOptions,
     jobDisplays,
   } = await parsePlugins({
+    schemaConfig,
     dbs,
     con: configuredConnection,
     conMgr: connectionManager,
     app,
     databaseConfig: configuredDatabaseConfig,
+  });
+  const tableConfig = await applyUserSyncTableConfig({
+    dbs,
+    tableConfig: pluginTableConfig,
+    databaseConfig: configuredDatabaseConfig,
+    stateDatabaseId: stateDatabaseConfig.id,
   });
 
   const auth = await getConnectionAuth(app, dbs, _dbs, {
@@ -129,7 +138,8 @@ export const getHotReloadConfigs = async ({
 
   const { functions: connectionFunctions, functionOptions } =
     await getConnectionServerFunctions({
-      databaseConfig,
+      schemaConfig,
+      syncUsers: configuredDatabaseConfig.sync_users,
       dbs,
       connection,
     });
@@ -145,11 +155,7 @@ export const getHotReloadConfigs = async ({
       io: connectionServers.ioConnection,
       restApi,
       fileTable,
-      tableConfig: getAuditActorTableConfig(
-        tableConfig,
-        schemaConfig?.audit,
-        !!configuredDatabaseConfig.sync_users || !!connection.is_state_db,
-      ),
+      tableConfig: getAuditActorTableConfig(tableConfig, schemaConfig?.audit),
       tableHooks,
       jobs,
       audit: schemaConfig?.audit,

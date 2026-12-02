@@ -1906,23 +1906,21 @@ test("sectioned cards order fields independently of table visibility and reveal 
       const { card: userCard, columns: userColumns } = module.exports.connection.table_options.users;
       /* Configure the action explicitly so no generated Actions field precedes the section. */
       userColumns.action = { renderAs: { type: "Action", params: { methodName: "startUserAction" } } };
-      Object.assign(userCard, ${JSON.stringify(
-        {
-          summaryFields: [],
-          layoutSections: [
-            {
-              header: "Overview",
-              layout: "inline",
-              items: [
-                { key: "id", labelPlacement: "inline" },
-                { key: "manager_id", labelPlacement: "hidden" },
-                "email",
-                "name_copy",
-              ],
-            },
-          ],
-        },
-      )});`,
+      Object.assign(userCard, ${JSON.stringify({
+        summaryFields: [],
+        layoutSections: [
+          {
+            header: "Overview",
+            layout: "inline",
+            items: [
+              { key: "id", labelPlacement: "inline" },
+              { key: "manager_id", labelPlacement: "hidden" },
+              "email",
+              "name_copy",
+            ],
+          },
+        ],
+      })});`,
     );
     await page.setViewportSize({ width: 1280, height: 900 });
     await sync();
@@ -3946,11 +3944,11 @@ test("reference displays resolve into ordinary linked columns", async ({
     await openDashboard();
     const aliceTask = taskRows.filter({ hasText: "Open one" });
     const bobTask = taskRows.filter({ hasText: "Bob closed" });
-    await expect(aliceTask.locator(".ProgressBar > .shadow")).toHaveAttribute(
+    await expect(aliceTask.locator(".CellBarchartFill")).toHaveAttribute(
       "style",
       /width: 100%;/,
     );
-    await expect(bobTask.locator(".ProgressBar > .shadow")).toHaveAttribute(
+    await expect(bobTask.locator(".CellBarchartFill")).toHaveAttribute(
       "style",
       /(?:^|; )width: 0%;/,
     );
@@ -4611,6 +4609,8 @@ test("linked columns render independent barcharts and scales", async ({
   };
   const rootColumns = configuredColumns.filter((column) => !column.nested);
   const state = await deployment.connectStateAs("admin");
+  const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
+  const project = await deployment.connectProjectAs("admin");
   try {
     await state.db.windows!.update(usersWindowFilter, {
       columns: [...rootColumns, bars, scales, parentStyleOnly],
@@ -4629,8 +4629,8 @@ test("linked columns render independent barcharts and scales", async ({
     const rows = users.getByTestId("TableBody").getByRole("row");
     const alice = rows.filter({ hasText: "Alice" });
     const bob = rows.filter({ hasText: "Bob" });
-    const aliceBars = alice.locator(".ProgressBar > .shadow");
-    const bobBars = bob.locator(".ProgressBar > .shadow");
+    const aliceBars = alice.locator(".CellBarchartFill");
+    const bobBars = bob.locator(".CellBarchartFill");
     await expect(alice).toBeVisible();
     await expect(aliceBars).toHaveCount(0);
 
@@ -4671,6 +4671,8 @@ test("linked columns render independent barcharts and scales", async ({
       .click();
     await expect(aliceBars).toHaveCount(2);
     await expect(bobBars).toHaveCount(2);
+    await expect(alice.locator(".CellBarchartTrack").nth(1)).toBeVisible();
+    await expect(aliceBars.nth(1)).toHaveCSS("width", "0px");
     const savedWindow = await state.db.windows!.findOne(usersWindowFilter);
     const savedColumn = savedWindow!.columns!.find(
       (c) => c.name === "Task status",
@@ -4785,11 +4787,54 @@ test("linked columns render independent barcharts and scales", async ({
       "rgb(0, 0, 0)",
     );
     await expect(bobBars).toHaveCount(0);
+
+    /* A linked update must leave the two-card list and its viewport in place. */
+    await state.db.windows!.update(usersWindowFilter, {
+      options: {
+        ...originalWindow!.options,
+        viewAs: { type: "card" },
+        refresh: { type: "Realtime", throttleSeconds: 0 },
+      },
+    });
+    const bobCard = users
+      .getByTestId("CardView.row")
+      .filter({ has: page.getByRole("button", { name: "Bob", exact: true }) });
+    await expect(bobCard).toBeVisible();
+    await expect(users.getByTestId("Pagination")).toHaveCount(0);
+    const originalCard = await bobCard.elementHandle();
+    const viewportChanges = await users.evaluateHandle((table) => {
+      let paginationAppeared = false;
+      const observer = new MutationObserver(() => {
+        paginationAppeared ||= !!table.querySelector(
+          '[data-command="Pagination"]',
+        );
+      });
+      observer.observe(table, { subtree: true, childList: true });
+      return () => {
+        observer.disconnect();
+        return paginationAppeared;
+      };
+    });
+    await project.db.tasks!.update!(
+      { title: "Bob closed" },
+      { status: "open" },
+    );
+    await expect(bobCard.locator(".ProgressBar")).toBeVisible();
+    expect(await originalCard.evaluate((card) => card.isConnected)).toBe(true);
+    expect(
+      await viewportChanges.evaluate((stopObserving) => stopObserving()),
+    ).toBe(false);
   } finally {
+    await project.db.tasks!.update!(
+      { title: "Bob closed" },
+      { status: "closed" },
+    );
     await state.db.windows!.update(usersWindowFilter, {
       columns: configuredColumns,
       filter: [],
+      options: originalWindow!.options,
     });
+    project.disconnect();
     state.disconnect();
   }
 });
@@ -4880,7 +4925,7 @@ test("column palettes preserve CSS variables and update fixed, conditional, scal
     const aliceEmail = alice.getByText("alice@example.com", { exact: true });
     const bobEmail = bob.getByText("bob@example.com", { exact: true });
     const aliceScale = alice.locator('[style*="color-mix"]');
-    const aliceBar = alice.locator(".ProgressBar > .shadow").first();
+    const aliceBar = alice.locator(".CellBarchartFill").first();
     await expect(aliceName).toBeVisible();
 
     for (const theme of ["light", "dark"]) {
@@ -6354,7 +6399,7 @@ test("LLM-generated nested columns preserve presentation, drill-down and styles"
     await expect(managerCards).toHaveCount(1);
     await expect(managerCards).toContainText("bob@example.com");
     await page.getByTestId("Popup.close").last().click();
-    await expect(alice.locator(".ProgressBar > .shadow")).toHaveCSS(
+    await expect(alice.locator(".CellBarchartFill")).toHaveCSS(
       "background-color",
       "rgb(18, 52, 86)",
     );
@@ -6496,7 +6541,8 @@ test("unconfigured job columns show status and group job controls before other a
     {
       blocked: false,
       action: {
-        ...config.tableConfig.job_targets.columns.action.jsonbSchema.defaultValue,
+        ...config.tableConfig.job_targets.columns.action.jsonbSchema
+          .defaultValue,
         icon: "Play",
       },
     },
@@ -6655,7 +6701,8 @@ test("unconfigured job columns show status and group job controls before other a
       { id: target.id },
       {
         action:
-          config.tableConfig.job_targets.columns.action.jsonbSchema.defaultValue,
+          config.tableConfig.job_targets.columns.action.jsonbSchema
+            .defaultValue,
       },
     );
     await expect(completedJob.locator("svg path")).not.toHaveAttribute(
@@ -6815,7 +6862,9 @@ test("job action buttons retain their names across states and keep controls in t
       project.tableSchema!.find(({ name }) => name === "job_targets")
         ?.uniqueColumnGroups?.[0],
     ).toEqual(["alternate_key"]);
-    expect(project.methodSchema!.startTargetJob!.function_options).toMatchObject({
+    expect(
+      project.methodSchema!.startTargetJob!.function_options,
+    ).toMatchObject({
       title: "Process target",
       action: {
         defaultValue: { text: "Start target", icon: "Cog", color: "indigo" },
@@ -7334,7 +7383,9 @@ test("function metadata shares action styling, conditions and popup defaults acr
       renderOutputAsMarkdown: true,
       ...config.connection.function_options.styledUser,
     });
-    expect(project.methodSchema!.rerunTargetJob!.function_options).toMatchObject({
+    expect(
+      project.methodSchema!.rerunTargetJob!.function_options,
+    ).toMatchObject({
       title: "Rerun target",
     });
     const functionColumn = {

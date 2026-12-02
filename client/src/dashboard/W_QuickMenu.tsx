@@ -150,8 +150,8 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
             onClick={props.onInsertRow}
           />
         )}
-        {filterButton}
         {filterButton && w.options.showFilters && headerFilterControls}
+        {filterButton}
         {filterButton &&
           (hasMinimisedCharts || showTableViewOptions || showAddChartMenu) && (
             <div

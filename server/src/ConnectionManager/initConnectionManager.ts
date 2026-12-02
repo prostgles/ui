@@ -1,11 +1,16 @@
 import { fromEntries, getConnectionApiPaths } from "@common/utils";
 import { setHttpAppSecurity } from "@src/createHttpAndIOServers/setHttpAppSecurity";
 import type { DB } from "prostgles-server/dist/Prostgles";
-import { getSerialisableError, isDefined } from "prostgles-types";
+import {
+  getKeys,
+  getSerialisableError,
+  isDefined,
+  pickKeys,
+} from "prostgles-types";
 import { type DBS } from "../index";
 import { type ConnectionManager } from "./ConnectionManager";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
-import { getSchemaConfig } from "./getSchemaConfig";
+import { resolveDatabaseConfig } from "./getSchemaConfig";
 import { saveCertificates } from "./saveCertificates";
 import { startConnectionOnRequestHandler } from "./startConnectionOnRequestHandler";
 import type { DBSSchema } from "@common/publishUtils";
@@ -36,6 +41,8 @@ export async function initConnectionManager(
   db: DB,
   beforeConfigSubscribe?: () => Promise<void>,
 ) {
+  await this.userSyncSetup;
+  await this.stopUserSyncSubscriptions();
   this.dbs = dbs;
   this.db = db;
   await this.sessionAccessSub?.unsubscribe();
@@ -100,13 +107,8 @@ export async function initConnectionManager(
           connectionPartialItem.id,
         );
         if (!prglCon && !connectionPartialItem.is_state_db) continue;
-        const schemaConfig = getSchemaConfig(
-          databaseConfig.config_sync,
-        )?.config;
-        const configuredDatabaseConfig = {
-          ...databaseConfig,
-          ...schemaConfig?.databaseConfig,
-        };
+        const { schemaConfig, databaseConfig: configuredDatabaseConfig } =
+          resolveDatabaseConfig(databaseConfig);
         const configuredConnection = {
           ...connectionPartialItem,
           ...schemaConfig?.connection,
@@ -139,6 +141,10 @@ export async function initConnectionManager(
                 _dbs: db,
               });
               await activeConnection.prgl.update(hotReloadConfig);
+              activeConnection.dbConf = {
+                ...activeConnection.dbConf,
+                ...pickKeys(databaseConfig, getKeys(dbConfColumnListSelect)),
+              };
             },
           );
           await this.setSyncUserSub();

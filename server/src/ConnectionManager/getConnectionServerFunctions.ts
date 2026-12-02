@@ -2,7 +2,7 @@ import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBSSchema } from "@common/publishUtils";
 import type { FunctionOptions } from "@common/functionOptions";
 import type { SUser } from "@src/authConfig/sessionUtils";
-import type { ProstglesContext } from "@src/schemaConfig";
+import type { ProstglesContext, SchemaConfig } from "@src/schemaConfig";
 import {
   getConnectionInviteUserTypeFilter,
   getUserInviteFunctions,
@@ -13,22 +13,20 @@ import { getKeys } from "prostgles-types";
 import type { DBS } from "..";
 import { getEvaledExports } from "./connectionManagerUtils";
 import type { ConnectionHotReloadProperties } from "./getHotReloadConfigs";
-import { getSchemaConfig } from "./getSchemaConfig";
 
 type Args = {
   dbs: DBS;
-  databaseConfig: DBSSchema["database_configs"];
+  schemaConfig: SchemaConfig | undefined;
+  syncUsers: DBSSchema["database_configs"]["sync_users"];
   connection: ConnectionHotReloadProperties;
 };
 
 export const getConnectionServerFunctions = async ({
-  databaseConfig,
+  schemaConfig,
+  syncUsers,
   dbs,
   connection,
 }: Args) => {
-  const schemaConfig = getSchemaConfig(databaseConfig.config_sync)?.config;
-  const syncUsers =
-    schemaConfig?.databaseConfig?.sync_users ?? databaseConfig.sync_users;
   const inviteUserTypes =
     syncUsers && !connection.is_state_db ?
       await dbs.user_types.find(

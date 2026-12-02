@@ -37,8 +37,7 @@
   "include": [
     "**/*.ts",
     "**/*.tsx",
-    "../playwright.config.ts",
-    "../playwright.cli.config.ts",
+    "../playwright*.config.ts",
     "../../server/src/testing/ui/playwright.d.ts",
     "../../client/src/**/*.d.ts"
   ],

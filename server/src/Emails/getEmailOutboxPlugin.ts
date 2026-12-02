@@ -14,7 +14,7 @@ export const getEmailOutboxPlugin = (
   authProviders: DatabaseConfigs["auth_providers"],
   jobsTableName: string,
   alertDeliveriesTableName: string | undefined,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
 ): PluginDefinition | undefined => {
   if (!options) return;
   const names = getEmailOutboxTableNames(options);
@@ -22,7 +22,7 @@ export const getEmailOutboxPlugin = (
     options,
     jobsTableName,
     alertDeliveriesTableName,
-    syncUsers,
+    hasLocalUsersTable,
   );
   const defineJob = createJobDefiner<void, ProstglesContext>();
   return {

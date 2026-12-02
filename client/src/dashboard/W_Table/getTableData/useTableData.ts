@@ -8,7 +8,7 @@ import {
   usePromise,
   type TableHandlerClient,
 } from "prostgles-client";
-import { pickKeys, type AnyObject } from "prostgles-types";
+import { omitKeys, pickKeys, type AnyObject } from "prostgles-types";
 import type { W_TableProps } from "../W_Table";
 import type { ColumnSort } from "@common/ColumnConfig/ColumnConfig";
 import { getTableSelect } from "../tableUtils/getTableSelect";
@@ -164,16 +164,11 @@ export const useTableData = ({
       deps: refreshDependencies,
     },
   );
-  const groupedData = groupedRows.data as Awaited<
-    ReturnType<typeof getGroupedTableData>
-  >;
+  const groupedData = groupedRows.data;
   const rowResult = groupColumn ? groupedRows : foundRows;
   const fetchedRows: AnyObject[] | undefined =
     groupColumn ? groupedData?.rows : foundRows.data;
-  const [retainedRows, setRetainedRows] = useState<AnyObject[] | undefined>();
-  useEffect(() => {
-    if (fetchedRows) setRetainedRows(fetchedRows);
-  }, [fetchedRows]);
+
   const hasFullPage =
     groupColumn ?
       !!groupedData?.fullPages.length
@@ -235,16 +230,46 @@ export const useTableData = ({
   if (countEnabled && !count.isLoading && typeof count.data === "number") {
     previousCount.current = { key: countKey, count: count.data };
   }
-  const exactCount =
+  const fetchedCount =
     countIsExact ? inferredCount
     : showCounts && previousCount.current?.key === countKey ?
       previousCount.current.count
     : undefined;
 
-  const rows = selection && !canFetch ? [] : (fetchedRows ?? retainedRows);
-  const isLoading =
+  const pageRequest = useDeepCompareMemoize({
+    selectionInput,
+    ...omitKeys(params, ["select"]),
+    showCounts,
+  });
+  const previousPage = useRef<{
+    request: typeof pageRequest;
+    rows: AnyObject[];
+    rowCount: number | undefined;
+    hasNextPage: boolean;
+  }>();
+  const retainedPage = previousPage.current;
+  const samePage = retainedPage?.request === pageRequest;
+  const rowsPending =
     !selection ||
     (canFetch && (rowResult.isLoading || (!!groupColumn && groups.isLoading)));
+  const retainPagination =
+    samePage && (rowsPending || (nextPageEnabled && nextPageResult.isLoading));
+  const exactCount = retainPagination ? retainedPage.rowCount : fetchedCount;
+  const pageHasNext = retainPagination ? retainedPage.hasNextPage : hasNextPage;
+  useEffect(() => {
+    if (fetchedRows) {
+      previousPage.current = {
+        request: pageRequest,
+        rows: fetchedRows,
+        rowCount: exactCount,
+        hasNextPage: pageHasNext,
+      };
+    }
+  }, [pageRequest, fetchedRows, exactCount, pageHasNext]);
+
+  const rows =
+    selection && !canFetch ? [] : (fetchedRows ?? retainedPage?.rows);
+  const isLoading = rowsPending && !samePage;
   const [runningQuerySince, setRunningQuerySince] = useState<
     number | undefined
   >();
@@ -292,7 +317,7 @@ export const useTableData = ({
     pagination: {
       ...pagination,
       totalRows: exactCount,
-      hasNextPage: groupColumn || exactCount == null ? hasNextPage : undefined,
+      hasNextPage: groupColumn || exactCount == null ? pageHasNext : undefined,
       pageCountInfo:
         exactCount == null ? ""
         : groupColumn ? `${exactCount.toLocaleString()} rows`
@@ -303,8 +328,9 @@ export const useTableData = ({
 
 const emptyFind = () => Promise.resolve([]);
 const emptyCount = () => Promise.resolve(undefined);
-const useEmptyFind: TableHandlerClient["useFind"] = (filter, params, options) =>
-  useFetch(emptyFind, [filter, params], options);
+const useEmptyFind = (
+  ...[filter, params, options]: Parameters<TableHandlerClient["useFind"]>
+) => useFetch(emptyFind, [filter, params], options);
 const useEmptyCount: TableHandlerClient["useCount"] = (
   filter,
   params,

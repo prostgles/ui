@@ -11,14 +11,14 @@ export const alertChannelsJoinName = "prostgles_alert_channels";
 export const getAlertTables = (
   options: AlertsOptions,
   jobsTableName: string,
-  syncUsers: boolean,
+  hasLocalUsersTable: boolean,
 ) => {
   const names = getAlertTableNames(options);
   const id = "UUID PRIMARY KEY DEFAULT gen_random_uuid()";
   const alertReference =
     `UUID NOT NULL REFERENCES ${asName(names.alerts)}(id)` as const;
   const userReference =
-    syncUsers ? "UUID NOT NULL REFERENCES users(id)" : "UUID NOT NULL";
+    hasLocalUsersTable ? "UUID NOT NULL REFERENCES users(id)" : "UUID NOT NULL";
   return {
     alerts: {
       columns: {
@@ -26,7 +26,7 @@ export const getAlertTables = (
         config_key: "TEXT",
         name: "TEXT NOT NULL CHECK (length(trim(name)) > 0)",
         enabled: "BOOLEAN NOT NULL DEFAULT TRUE",
-        created_by: syncUsers ? "UUID REFERENCES users(id)" : "UUID",
+        created_by: hasLocalUsersTable ? "UUID REFERENCES users(id)" : "UUID",
         user_filter: {
           nullable: false,
           jsonbSchema: { record: { values: "unknown" } },

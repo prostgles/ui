@@ -4,11 +4,9 @@ import type { SchemaConfigAudit, TableConfig } from "prostgles-server";
 export const getAuditActorTableConfig = (
   tableConfig: TableConfig | undefined,
   audit: SchemaConfigAudit | undefined,
-  syncUsers: boolean,
 ): TableConfig | undefined => {
   if (!audit || audit.tableName === "users") return tableConfig;
   const usersConfig = tableConfig?.users;
-  if (!usersConfig && !syncUsers) return tableConfig;
   return {
     ...tableConfig,
     users: {
