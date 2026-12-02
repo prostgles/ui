@@ -2,16 +2,16 @@ import { sliceText } from "@common/utils";
 import Btn from "@components/Btn";
 import { FileInput } from "@components/FileInput/FileInput";
 import { FlexRow, FlexRowWrap } from "@components/Flex";
-import { Select, type FullOption } from "@components/Select/Select";
+import { LookupSelect, useLookupOptions } from "@components/Select/LookupSelect";
+import type { OptionKey } from "@components/Select/Select";
 import { mdiClose } from "@mdi/js";
-import { useMemoDeep } from "prostgles-client/dist/prostgles";
 import {
   isDefined,
   isObject,
   pickKeys,
   type ValidatedColumnInfo,
 } from "prostgles-types";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   type ColumnData,
   NewRowDataHandler,
@@ -20,7 +20,6 @@ import { RenderValue } from "./RenderValue";
 import type { SmartColumnInfo, SmartFormFieldProps } from "./SmartFormField";
 import { type SmartFormFieldLinkedDataInsertState } from "./SmartFormFieldLinkedData";
 import { fetchForeignKeyOptions } from "./fetchForeignKeyOptions";
-import { useIsMounted } from "prostgles-client";
 
 export type SmartFormFieldForeignKeyProps = Pick<
   SmartFormFieldProps,
@@ -31,6 +30,7 @@ export type SmartFormFieldForeignKeyProps = Pick<
       references: NonNullable<ValidatedColumnInfo["references"]>;
     };
     onChange: (newValue: ColumnData) => Promise<void> | void;
+    onAutofill: ((key: NonNullable<OptionKey>) => void) | undefined;
     readOnly: boolean;
     newRowDataHandler: NewRowDataHandler;
     id: string;
@@ -44,6 +44,7 @@ export const SmartFormFieldForeignKey = (
     column,
     db,
     onChange,
+    onAutofill,
     tables,
     value,
     row,
@@ -53,8 +54,7 @@ export const SmartFormFieldForeignKey = (
     setShowNestedInsertForm,
   } = props;
 
-  const [fullOptions, setFullOptions] = useState<FullOption[]>();
-  const getIsMounted = useIsMounted();
+  const [term, setTerm] = useState("");
   const newValue = newRowDataHandler.getNewRow()[column.name];
 
   const isUpsertingFile = column.file && isObject(newValue);
@@ -74,29 +74,10 @@ export const SmartFormFieldForeignKey = (
     return pickKeys(row, fkeyColNames);
   }, [row, column, isNestedInsert, isUpsertingFile]);
 
-  const rowWithFKeyValsMemo = useMemoDeep(
-    () => rowWithFKeyVals,
-    [rowWithFKeyVals],
+  const { options: fullOptions, canAutofill } = useLookupOptions(
+    fetchForeignKeyOptions,
+    { column, db, table, tables, row: rowWithFKeyVals, term },
   );
-  const onSearchOptions = useCallback(
-    async (term: string) => {
-      const options = await fetchForeignKeyOptions({
-        column,
-        db,
-        table,
-        tables,
-        row: rowWithFKeyValsMemo,
-        term,
-      });
-      if (!getIsMounted()) return;
-      setFullOptions(options);
-    },
-    [column, db, table, tables, rowWithFKeyValsMemo, getIsMounted],
-  );
-
-  useEffect(() => {
-    void onSearchOptions("");
-  }, [value, onSearchOptions]);
 
   const valueStyle = {
     fontSize: "16px",
@@ -228,12 +209,14 @@ export const SmartFormFieldForeignKey = (
   }
 
   return (
-    <Select
+    <LookupSelect
+      autofill={!!onAutofill && canAutofill && !newValue}
+      onAutofill={onAutofill}
       className="SmartFormFieldForeignKey FormField_Select noselect"
       variant="div"
       data-command="SmartFormFieldForeignKey"
       fullOptions={fullOptions ?? []}
-      onSearch={onSearchOptions}
+      onSearch={setTerm}
       onChange={(newVal) => onChange({ type: "column", value: newVal })}
       value={value}
       labelAsValue={true}

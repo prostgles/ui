@@ -9,13 +9,11 @@ MCP Servers can be used to extend the AI capabilities with custom tools and inte
 - **Agentic Workflows**: Generate, save and re-run TypeScript automations in an isolated sandbox with granular access to data, MCP tools and filesystem.
 - **Progressive schema discovery**: Each conversation fetches only the table and tool schemas it actually needs, keeping the context window clean and focused.
 - **Granular per-chat permissions**: Configure database access, schema visibility, and tool permissions independently for each conversation
-- **Works with hosted and local models**: It supports OpenAI, Anthropic, Gemini, OpenRouter, Ollama, and OpenAI-compatible local models.
+- **Works with hosted and local models**: It supports OpenAI, Anthropic, Gemini, OpenRouter, SayGM, Ollama, and OpenAI-compatible local models.
 - **Multimodal input with document support**: Attach files, convert supported documents and images into markdown context (Docling), and use speech-to-text (Faster Whisper).
 
 
 <img src="./screenshots/ai_assistant.svgif.svg" alt="AI assistant popup screenshot" style="border: 1px solid; margin: 1em 0;" />
-
-Supported AI Providers: OpenAI, Anthropic, Google Gemini, OpenRouter, Ollama and any other Local Models that support the openai spec. 
 
 *Note: AI providers are configured in Server Settings > LLM Providers*
 

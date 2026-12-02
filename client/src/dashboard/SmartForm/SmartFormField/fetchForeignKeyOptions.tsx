@@ -1,6 +1,7 @@
 import type { FileTable } from "@common/utils";
 import { MediaViewer } from "@components/MediaViewer/MediaViewer";
-import { type FullOption } from "@components/Select/Select";
+import type { FullOption, OptionKey } from "@components/Select/Select";
+import type { LookupOptions } from "@components/Select/LookupSelect";
 import { SvgIconFromURL } from "@components/SvgIcon";
 import {
   _PG_numbers,
@@ -38,7 +39,9 @@ export const fetchForeignKeyOptions = async ({
   tables,
   row,
   term,
-}: FetchForeignKeyOptionsArgs): Promise<FullOption[]> => {
+}: FetchForeignKeyOptionsArgs): Promise<
+  LookupOptions<FullOption<OptionKey>>
+> => {
   const rootFkeyTable = getFtableSearchOpts({
     column,
     table,
@@ -49,7 +52,7 @@ export const fetchForeignKeyOptions = async ({
   });
 
   if (!rootFkeyTable) {
-    return fetchSearchResults({
+    const options = await fetchSearchResults({
       mainColumn: column.name,
       textColumn: undefined,
       db,
@@ -57,6 +60,7 @@ export const fetchForeignKeyOptions = async ({
       term,
       filter: undefined,
     });
+    return { options, canAutofill: false };
   }
 
   const { filterFilterWithoutCurrentValue } = rootFkeyTable;
@@ -92,7 +96,7 @@ export const fetchForeignKeyOptions = async ({
     }
   }
 
-  return result;
+  return { options: result, canAutofill: column.references.length === 1 };
 };
 
 /**
@@ -113,8 +117,9 @@ const getRootFkeyTable = ({
       table: DBSchemaTableWJoins;
     }) => {
   const column = table.columns.find((c) => c.name === columnName);
-  if (!column || !db[table.name]?.find) return;
-  if (column.is_pkey) {
+  if (!column || (prevPath.length && !db[table.name]?.find)) return;
+  const getCurrentTarget = () => {
+    if (!prevPath.length) return;
     const bestTextCols = getBestTextColumns(
       table,
       prevPath.flatMap(({ on }) => on.map((o) => o[1])),
@@ -125,6 +130,9 @@ const getRootFkeyTable = ({
       prevPath,
       bestTextCol: bestTextCols[0],
     };
+  };
+  if (prevPath.length && (column.is_pkey || !column.references?.length)) {
+    return getCurrentTarget();
   }
   const fcolsInfo =
     column.references
@@ -142,7 +150,7 @@ const getRootFkeyTable = ({
       })
       .filter(isDefined) ?? [];
 
-  return fcolsInfo
+  const referencedTarget = fcolsInfo
     .flatMap((fcolInfo) => {
       const ftable = tables.find((t) => t.name === fcolInfo.ftable);
       if (!ftable) return;
@@ -159,6 +167,7 @@ const getRootFkeyTable = ({
       return res;
     })
     .find((d) => d);
+  return referencedTarget ?? getCurrentTarget();
 };
 
 const getFtableSearchOpts = ({
@@ -184,10 +193,13 @@ const getFtableSearchOpts = ({
   /**
    * If we have a current row AND the fkey relationship is on multiple columns we add other column values into the filter
    */
-  if (row && !isEmpty(row) && tableJoin && tableJoin.on.length > 1) {
+  if (
+    tableJoin &&
+    (tableJoin.on.length > 1 || rootFkeyTable.prevPath.length > 1)
+  ) {
     const nextTableFilter = {};
     tableJoin.on.forEach(([col, fcol]) => {
-      if (col !== column.name) {
+      if (col !== column.name && row?.[col] != null) {
         nextTableFilter[fcol] = row[col];
       }
     });
@@ -240,7 +252,7 @@ export const fetchSearchResults = async ({
   term,
   searchColumns,
   limit = OPTIONS_LIMIT,
-}: Args): Promise<FullOption[]> => {
+}: Args): Promise<FullOption<OptionKey>[]> => {
   const { name: tableName, rowIconColumn, isFileTable } = table;
   const fileUrl = isFileTable ? "url" : undefined;
   const extraColumns =
@@ -291,7 +303,7 @@ export const fetchSearchResults = async ({
       key: row[mainColumn],
       label,
       subLabel: isDefined(label) ? row[mainColumn]?.toString() : undefined,
-    } satisfies FullOption;
+    } satisfies FullOption<OptionKey>;
   });
 };
 

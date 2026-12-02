@@ -84,6 +84,7 @@ const JSONBExamplePreview = ({
       <strong>{label}</strong>
       <div className="o-auto p-p5" style={{ minHeight: "60px" }}>
         <JSONBSchema
+          autofillLookups
           {...controlProps}
           schema={schema}
           value={value}

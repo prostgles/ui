@@ -1,8 +1,7 @@
-import { usePromise } from "prostgles-client";
 import { isDefined, type JSONB } from "prostgles-types";
 import React, { useId, useState } from "react";
 import FormField from "../FormField/FormField";
-import { Select } from "../Select/Select";
+import { LookupSelect, useLookupOptions } from "../Select/LookupSelect";
 import type { JSONBSchemaCommonProps } from "./JSONBSchema";
 import {
   fetchJSONBLookupOptions,
@@ -19,21 +18,25 @@ export const JSONBSchemaDataLookup = ({
   noLabels,
   labelStyle,
   showErrors,
+  autofillLookups,
 }: JSONBSchemaCommonProps & {
   schema: JSONB.RowLookup | JSONB.ValueLookup;
   onChange: (value: unknown) => void;
 }) => {
   const inputId = useId();
-  const [searchTerm, setSearchTerm] = useState("");
+  const [term, setTerm] = useState("");
   const table = tables.find(({ name }) => name === schema.table);
   const isRowLookup = !("column" in schema);
   const isArray = schema.type.endsWith("[]");
   const getKey = (lookupValue: unknown) =>
     getJSONBLookupKey(lookupValue, table);
-  const options = usePromise(
-    () => fetchJSONBLookupOptions({ db, table, schema, value, searchTerm }),
-    [table, db, schema, value, searchTerm],
-  );
+  const { options, canAutofill } = useLookupOptions(fetchJSONBLookupOptions, {
+    db,
+    table,
+    schema,
+    value,
+    term,
+  });
 
   return (
     <FormField
@@ -52,7 +55,8 @@ export const JSONBSchemaDataLookup = ({
         showErrors && !isCompleteJSONB(value, schema) ? "Required" : undefined
       }
       inputContent={
-        <Select
+        <LookupSelect
+          autofill={!!autofillLookups && canAutofill}
           className="max-w-full"
           btnProps={{ id: inputId }}
           multiSelect={isArray}
@@ -72,7 +76,7 @@ export const JSONBSchemaDataLookup = ({
               .filter(isDefined);
             onChange(isArray ? selectedRows : selectedRows[0]);
           }}
-          onSearch={setSearchTerm}
+          onSearch={setTerm}
           disabledInfo={
             !table ? "Table not found"
             : !options ?

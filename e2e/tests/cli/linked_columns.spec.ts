@@ -7159,22 +7159,29 @@ test("job action buttons retain their names across states and keep controls in t
     const jobStatus = jobDetails.getByTitle("Status", { exact: true });
     await expect(jobStatus).toHaveText("running");
     await expect(jobDetails).toContainText("Working on target");
-    /* Job summaries show date and age without milliseconds, with progress last. */
+    /* Open the full job record from the queue age in the summary header. */
     const jobSummaryFields = jobDetails.locator(".SmartCardCol");
     await expect(jobSummaryFields.last()).toContainText("Progress message");
     await expect(jobDetails.getByText("Started", { exact: true })).toHaveCount(
       0,
     );
-    const queuedField = jobSummaryFields.filter({
-      has: page.getByText("Queued", { exact: true }),
-    });
-    await expect(queuedField.locator("time")).toHaveCount(1);
-    await expect(queuedField).toContainText("ago");
-    await expect(queuedField).not.toContainText(/\d+ms\b/);
-    await jobDetails
-      .getByRole("button", { name: "Process target", exact: true })
-      .click();
+    const queuedHeader = jobDetails
+      .getByTitle("Queued", { exact: true })
+      .getByRole("button");
+    await expect(queuedHeader.locator("time")).toBeVisible();
+    await expect(queuedHeader).toContainText("ago");
+    await expect(queuedHeader).not.toContainText(/\d+ms\b/);
+    await queuedHeader.click();
     const jobCard = page.locator(".DetailedCardPopup");
+    await expect(jobCard.locator(".SmartCardHeader")).toContainText(
+      "Process target",
+    );
+    await expect(
+      jobCard
+        .locator(".SmartCardCol")
+        .filter({ has: page.getByText("Queued", { exact: true }) })
+        .locator("time"),
+    ).toBeVisible();
     await expect(jobCard.getByText("Started", { exact: true })).toBeVisible();
     const leaseToken = jobCard.getByText("Lease token", { exact: true });
     await expect(leaseToken).toHaveCount(0);

@@ -96,7 +96,7 @@ export const W_MethodControls = ({
           isRowLookup ? fixedRowArgument.row
           : isValueLookup ? fixedRowArgument.row[arg.column]
           : undefined;
-      } else if (!isRowLookup) {
+      } else {
         const defaultValue =
           (
             functionOptions?.defaultArgs &&
@@ -179,6 +179,7 @@ export const W_MethodControls = ({
             }
           >
             <JSONBSchema
+              autofillLookups
               schema={argSchema}
               value={args}
               onChange={(v) => {

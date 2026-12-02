@@ -260,9 +260,9 @@ export const getJSONBExamples = (
       schema: {
         ...userSearch,
         type: "ValueLookup",
-        title: "Admin username",
+        title: "Current username",
         column: "username",
-        filter: { type: "admin" },
+        filter: { id: user?.id },
       },
       value: undefined,
     },

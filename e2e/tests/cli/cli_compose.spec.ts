@@ -1780,6 +1780,7 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
     shutdown_date: "2099-01-01",
     created: openAIModelMetadata.created + 1,
   };
+  const sayGMModelsPath = "/v1/models?api_shape=chat.completions";
   const requests: {
     url: string | undefined;
     method: string | undefined;
@@ -1834,6 +1835,24 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
                 top_provider: { max_completion_tokens: null },
               },
               { ...openRouterModel, id: "qwen/qwen3.5-397b-a17b" },
+            ],
+          }
+        : request.url === sayGMModelsPath ?
+          {
+            data: [
+              {
+                id: "chat-model",
+                available: true,
+                capabilities: { tools: true },
+                pricing: {
+                  unit: "ndollars_per_mtok",
+                  dimensions: {
+                    input_per_mtok_ndollars: 500_000_000,
+                    output_per_mtok_ndollars: 2_000_000_000,
+                  },
+                },
+              },
+              { id: "upcoming-model", available: false },
             ],
           }
         : request.url?.startsWith("/v1beta/models") ?
@@ -1920,6 +1939,12 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
         headers: { authorization: "Bearer test-key" },
       },
       {
+        id: "SayGM",
+        apiPath: "/v1/chat/completions",
+        modelsPath: sayGMModelsPath,
+        headers: { authorization: "Bearer test-key" },
+      },
+      {
         id: "Prostgles",
         apiPath: "/api/v1",
         modelsPath: "/api/v1/models",
@@ -1973,6 +1998,15 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
         },
       ]);
     }
+    expect(
+      await state.db.llm_models!.find({ provider_id: "SayGM" }),
+    ).toMatchObject([
+      {
+        name: "chat-model",
+        mcp_tool_support: true,
+        pricing_info: { input: 0.5, output: 2 },
+      },
+    ]);
     expect(
       await state.db.llm_models!.findOne({
         provider_id: "Google",

@@ -24,6 +24,7 @@ import {
 import type { useSmartFormMode } from "./useSmartFormMode";
 import { isJoinedFilter } from "@common/filterUtils";
 import { useMemoDeep } from "prostgles-client";
+import type { OptionKey } from "@components/Select/Select";
 
 type Args = {
   columns: ValidatedColumnInfo[];
@@ -208,6 +209,14 @@ export const useNewRowDataHandler = (args: Args) => {
     onChange: onSetColumnData,
     onChanged: (newRow) => setNewRowData({ ...newRow }),
   });
+  const setForeignKeyDefault = (
+    columnName: string,
+    value: NonNullable<OptionKey>,
+  ) => {
+    if (newRowDataHandler.getNewRow()[columnName]) return;
+    setInitialNewRow((defaults) => ({ ...defaults, [columnName]: value }));
+    newRowDataHandler.setColumn(columnName, value);
+  };
 
   const newRow = useMemo(
     () => newRowDataHandler.getRow(),
@@ -396,6 +405,7 @@ export const useNewRowDataHandler = (args: Args) => {
     getErrors,
     newRowDataHandler,
     newRowData,
+    setForeignKeyDefault,
     newRow,
     row,
     hasUnsavedChanges,

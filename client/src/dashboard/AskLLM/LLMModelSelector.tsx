@@ -181,9 +181,9 @@ export const LLMModelSelector = ({
               const name = rawName.split("/")[1] || rawName;
               const noCredentials = !llm_credentials.length;
               const iconUrl = llm_providers[0]?.logo_url;
-              const isFree = Object.values(pricing_info ?? {}).every(
-                (v) => v === 0,
-              );
+              const isFree =
+                pricing_info &&
+                Object.values(pricing_info).every((v) => v === 0);
               return {
                 key: id,
                 label: name + (isFree ? " (free)" : ""),

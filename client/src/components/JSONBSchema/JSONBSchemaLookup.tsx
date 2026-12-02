@@ -2,7 +2,7 @@ import type { JSONB } from "prostgles-types";
 import { getKeys, isEmpty, isObject, pickKeys } from "prostgles-types";
 import React from "react";
 import { areEqual } from "../../utils/utils";
-import { Select } from "../Select/Select";
+import { LookupSelect } from "../Select/LookupSelect";
 import type { JSONBSchemaCommonProps } from "./JSONBSchema";
 import { JSONBSchemaDataLookup } from "./JSONBSchemaDataLookup";
 
@@ -103,7 +103,8 @@ export const JSONBSchemaLookup = ({
       : rawValue;
 
     return (
-      <Select
+      <LookupSelect
+        autofill={!!otherProps.autofillLookups}
         label={otherProps.noLabels ? undefined : schema.title}
         value={selectedValue}
         optional={schema.optional}

@@ -1,17 +1,25 @@
 import type { DBSSchemaForInsert } from "@common/publishUtils";
-import { getEntries } from "prostgles-types";
+import { getEntries, includes } from "prostgles-types";
 import type { DBS } from "../..";
 import { prostglesSignupModel } from "./fetchModels";
 import { openAIEndpoints } from "./openAIResponses";
+import { sayGMProvider } from "./sayGM";
 
-export const llmProviderNames = [
+const chatCompletionsProviders = [
   "OpenAI",
-  "Anthropic",
-  "Google",
-  "Hetzner",
   "Ollama",
   "OpenRouter",
   "Prostgles",
+  sayGMProvider.id,
+] as const;
+export const supportsChatCompletions = (provider: string) =>
+  includes(chatCompletionsProviders, provider);
+
+export const llmProviderNames = [
+  ...chatCompletionsProviders,
+  "Anthropic",
+  "Google",
+  "Hetzner",
   "Custom",
 ] as const;
 export type LLMProviderName = (typeof llmProviderNames)[number];
@@ -115,6 +123,7 @@ export const setupLLMProviders = async (dbs: DBS) => {
         logo_url: "/v2.svg",
         llm_models: [prostglesSignupModel],
       },
+      [sayGMProvider.id]: { ...sayGMProvider, llm_models: [] },
       Custom: {
         api_url: "",
         api_docs_url: "",
@@ -132,6 +141,7 @@ export const setupLLMProviders = async (dbs: DBS) => {
       getEntries(providers).map(([id, provider]) => ({ id, ...provider })),
     );
   } else {
+    await dbs.llm_providers.insert(sayGMProvider, { onConflict: "DoNothing" });
     await dbs.llm_providers.update(
       { id: "OpenAI", api_url: openAIEndpoints.chatCompletions },
       { api_url: openAIEndpoints.responses },

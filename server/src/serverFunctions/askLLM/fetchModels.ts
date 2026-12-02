@@ -8,6 +8,7 @@ import { isDefined, isObject, pickKeys } from "prostgles-types";
 import type { DBS } from "../..";
 import { refreshOpenAIModelMetadata } from "./refreshOpenAIModelMetadata";
 import { openAIEndpoints } from "./openAIResponses";
+import { getSayGMModel, sayGMProvider } from "./sayGM";
 
 export const credentialOrderBy = [
   { key: "is_default", asc: false },
@@ -56,6 +57,9 @@ export const fetchModels = async (
       `${API_ENDPOINTS.REST}/schema`
     : (LLM_MODELS_PATHS[provider.id] ??
       modelsUrl.pathname.replace("/chat/completions", "/models"));
+  if (provider.id === sayGMProvider.id) {
+    modelsUrl.searchParams.set("api_shape", "chat.completions");
+  }
   const headers = new Headers({
     "Content-Type": "application/json",
     ...(provider.id === "Anthropic" ?
@@ -130,11 +134,13 @@ export const fetchModels = async (
     } satisfies DBSSchemaForInsert["llm_models"];
   });
   if (modelRows.length) {
+    const refreshFromCatalog =
+      provider.id === "OpenRouter" || provider.id === sayGMProvider.id;
     /* Native model listings can omit metadata supplied by the administrator. */
     await dbs.llm_models.insertMany(modelRows, {
-      onConflict: provider.id === "OpenRouter" ? "DoUpdate" : "DoNothing",
+      onConflict: refreshFromCatalog ? "DoUpdate" : "DoNothing",
     });
-    if (provider.id !== "OpenRouter") {
+    if (!refreshFromCatalog) {
       const refreshFields = [
         "chat_suitability_rank",
         "agent_suitability_rank",
@@ -176,6 +182,7 @@ const getFetchedModel = (
   }
   const name =
     providerId === "Google" ? modelName.replace("models/", "") : modelName;
+  if (providerId === sayGMProvider.id) return getSayGMModel(model, name);
   const contextLength: unknown =
     providerId === "Google" ? model.inputTokenLimit : model.max_model_len;
   const modelRow = {

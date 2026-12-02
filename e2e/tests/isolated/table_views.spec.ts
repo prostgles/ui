@@ -957,10 +957,14 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
     configPath: createConfigTestProject({
       id: configId,
       tableConfig: {
+        form_owners: {
+          columns: { id: "integer PRIMARY KEY", name: "text NOT NULL" },
+        },
         form_records: {
           columns: {
             id: "serial PRIMARY KEY",
             name: "text DEFAULT 'Untitled'",
+            owner_id: "integer REFERENCES form_owners(id)",
             notes:
               "text DEFAULT 'A saved note that is long enough to open in a multiline input.'",
             tags: "text[] DEFAULT ARRAY['alpha', 'beta']",
@@ -970,9 +974,10 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
     }),
     logPath: test.info().outputPath("smart-form-close-server.log"),
     seed: async ({ projectDatabase }) => {
-      await projectDatabase.query(
-        "INSERT INTO form_records (name) VALUES ('Saved')",
-      );
+      await projectDatabase.query(`
+        INSERT INTO form_owners VALUES (0, 'Only owner');
+        INSERT INTO form_records (name) VALUES ('Saved');
+      `);
     },
   });
   try {
@@ -986,6 +991,7 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
       .getByTestId("SmartFormField")
       .and(page.locator(getDataKey("name")))
       .locator("textarea, input");
+    const ownerSelect = form.getByTestId("SmartFormFieldForeignKey");
     const confirmation = page.getByRole("dialog").filter({
       has: page.getByTestId("SmartForm.close.confirm"),
     });
@@ -993,6 +999,7 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
     await test.step("Insert defaults close immediately; edited drafts require confirmation from every close control", async () => {
       await table.getByTestId("dashboard.window.rowInsert").click();
       await expect(nameInput).toHaveValue("Untitled");
+      await expect(ownerSelect).toContainText("Only owner");
       await form.getByTestId("SmartForm.close").click();
       await expect(form).toHaveCount(0);
 
@@ -1102,6 +1109,7 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
     await test.step("Discarding updates preserves the saved row; reverting edits and saving close without a discard prompt", async () => {
       await table.getByTestId("dashboard.window.viewEditRow").click();
       await expect(nameInput).toHaveValue("Saved");
+      await expect(ownerSelect).not.toContainText("Only owner");
       await nameInput.fill("Discarded update");
       await form.getByTestId("SmartForm.close").click();
       await expect(confirmation).toBeVisible();
@@ -1135,6 +1143,30 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
       await expect(confirmation).toHaveCount(0, { timeout: 0 });
       await expect(form).toHaveCount(0);
       await expect(table.getByText("Inserted", { exact: true })).toBeVisible();
+      const { db } = await deployment.connectProjectAs("admin");
+      expect(
+        await db.form_records!.findOne!({ name: "Inserted" }),
+      ).toMatchObject({ owner_id: 0 });
+    });
+
+    await test.step("A single foreign-key search result requires a selection", async () => {
+      const { db } = await deployment.connectProjectAs("admin");
+      await db.form_owners!.insertMany!(
+        Array.from({ length: 20 }, (_, index) => ({
+          id: index + 1,
+          name: `Owner ${index + 1}`,
+        })),
+      );
+      await table.getByTestId("dashboard.window.rowInsert").click();
+      await ownerSelect.click();
+      const options = page.getByTestId("SearchList").last();
+      await options.getByTestId("SearchList.Input").fill("Owner 17");
+      await expect(options.getByRole("option")).toHaveCount(1);
+      await expect(options.getByRole("option")).toContainText("Owner 17");
+      await page.keyboard.press("Escape");
+      await expect(ownerSelect).not.toContainText("Owner 17");
+      await form.getByTestId("SmartForm.close").click();
+      await expect(form).toHaveCount(0);
     });
   } finally {
     await deployment.dispose();

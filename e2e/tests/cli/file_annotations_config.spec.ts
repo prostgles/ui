@@ -2659,23 +2659,18 @@ module.exports.onMount = ({ dbo, context }) => {
     const jobSummaryCard = jobDetails.locator(".SmartCard");
     await expect(jobSummaryCard).toBeVisible();
     await expect(jobSummaryCard).not.toHaveCSS("border-top-left-radius", "0px");
-    await expect(jobSummaryCard.locator(".SmartCardHeader")).toContainText(
-      "Extract file text",
-    );
     await expect(
-      jobSummaryCard.locator(".SmartCardHeader .btn-color-indigo svg"),
-    ).toBeVisible();
+      jobSummaryCard.getByTitle("Queued", { exact: true }).getByRole("button"),
+    ).toContainText("48min");
+    await expect(jobSummaryCard).not.toContainText("Extract file text");
     await expect(
       jobSummaryCard.getByText("running", { exact: true }).locator(".."),
     ).toHaveCSS("border-radius", "12px");
     await expect(
-      jobSummaryCard.getByText("Queued", { exact: true }),
-    ).toBeVisible();
-    await expect(
       jobSummaryCard.locator(".SmartCardCol").filter({
         has: page.getByText("Queued", { exact: true }),
       }),
-    ).toContainText("48min");
+    ).toHaveCount(0);
     await expect(
       jobSummaryCard.getByText("Started", { exact: true }),
     ).toHaveCount(0);

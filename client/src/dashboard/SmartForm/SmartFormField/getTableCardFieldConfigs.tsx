@@ -15,7 +15,8 @@ import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
 import { isEmptyColumnValue } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 
 export const getTableCardFieldConfigs = async ({
-  table,
+  table: baseTable,
+  card,
   tables,
   db,
   methods,
@@ -24,10 +25,13 @@ export const getTableCardFieldConfigs = async ({
   hideColumns,
 }: Pick<Prgl, "tables" | "db" | "methods"> & {
   table: DBSchemaTableWJoins;
+  card?: DBSchemaTableWJoins["card"];
   columnConfig?: ColumnConfig[];
   cardMode?: CardMode;
   hideColumns?: string[];
 }): Promise<FieldConfig[]> => {
+  const table =
+    card ? { ...baseTable, card: { ...baseTable.card, ...card } } : baseTable;
   const columns = getColumnsWithInfo(table.name, tables, columnConfig, {
     maxReferenceDepth: MAX_NESTED_JOIN_DEPTH,
     showAllColumns: cardMode !== "summary" || hasCardFieldLists(table.card),

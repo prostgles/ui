@@ -37,7 +37,7 @@ type P = Pick<
   | "methods"
 > &
   SmartFormModeState &
-  Pick<SmartFormState, "error" | "errors"> & {
+  Pick<SmartFormState, "error" | "errors" | "setForeignKeyDefault"> & {
     newRowDataHandler: NewRowDataHandler;
     newRowData: NewRow | undefined;
     row: AnyObject;
@@ -194,6 +194,7 @@ export const SmartFormFieldList = (props: P) => {
             style={formFieldStyle}
             enableInsert={enableInsert}
             newRowDataHandler={newRowDataHandler}
+            setForeignKeyDefault={props.setForeignKeyDefault}
             someColumnsHaveIcons={someColumnsHaveIcons}
           />
         );

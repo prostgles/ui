@@ -1,6 +1,5 @@
 import { filterArr } from "@common/llmUtils";
 import {
-  includes,
   isDefined,
   omitKeys,
   tryCatchV2,
@@ -10,6 +9,7 @@ import type { LLMMessage } from "./askLLM";
 import type { FetchLLMResponseArgs } from "./fetchLLMResponse";
 import { getToolResultText } from "./getToolResultText";
 import { getCompactedMessages } from "./getCompactedMessages";
+import { supportsChatCompletions } from "./setupLLMProviders";
 import {
   getOpenAIResponsesInput,
   getOpenAIResponsesOptions,
@@ -115,10 +115,9 @@ export const getLLMRequestBody = ({
   if (otherSM.length) throw "Multiple prompts found";
   const { api_key } = llm_credential;
   const model = llm_model.name;
-  const provider = llm_provider.id as
-    "OpenAI" | "Anthropic" | "Google" | "Prostgles" | "OpenRouter" | "Ollama";
+  const provider = llm_provider.id;
   const messages =
-    includes(["OpenAI", "OpenRouter", "Prostgles", "Ollama"], provider) ?
+    supportsChatCompletions(provider) ?
       messagesAfterCompaction
     : messagesAfterCompaction.filter((m) => m.role !== "system");
   const headers: RequestInit["headers"] =

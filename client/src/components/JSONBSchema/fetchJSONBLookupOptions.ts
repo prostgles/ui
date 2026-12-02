@@ -16,6 +16,7 @@ import {
 } from "../../dashboard/SmartForm/SmartFormField/fetchForeignKeyOptions";
 import { getTableRowIdentityColumns } from "../../dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import type { FullOption, OptionKey } from "../Select/Select";
+import type { LookupOptions } from "../Select/LookupSelect";
 
 type LookupOption = FullOption<OptionKey> & { row: AnyObject | undefined };
 
@@ -24,13 +25,13 @@ export const fetchJSONBLookupOptions = async ({
   table,
   schema,
   value,
-  searchTerm,
+  term,
 }: Pick<Prgl, "db"> & {
   table: DBSchemaTableWJoins | undefined;
   schema: JSONB.RowLookup | JSONB.ValueLookup;
   value: unknown;
-  searchTerm: string;
-}): Promise<LookupOption[]> => {
+  term: string;
+}): Promise<LookupOptions<LookupOption>> => {
   const valueColumn = "column" in schema ? schema.column : undefined;
   const getKey = (lookupValue: unknown) =>
     getJSONBLookupKey(lookupValue, table);
@@ -38,7 +39,7 @@ export const fetchJSONBLookupOptions = async ({
     .filter(isDefined)
     .filter((selectedValue) => selectedValue !== null);
   const tableHandler = db[schema.table];
-  if (!table || !tableHandler?.find) return [];
+  if (!table || !tableHandler?.find) return { options: [], canAutofill: false };
   const [bestTextColumn] = getBestTextColumns(table, []);
   const hasUniqueValue = table.uniqueColumnGroups?.some(
     (columns) => columns.length === 1 && columns[0] === valueColumn,
@@ -103,11 +104,7 @@ export const fetchJSONBLookupOptions = async ({
       row,
     }));
   };
-  const searchOptions = await fetchOptions(
-    searchTerm,
-    schema.filter,
-    OPTIONS_LIMIT,
-  );
+  const searchOptions = await fetchOptions(term, schema.filter, OPTIONS_LIMIT);
   const optionsByKey = new Map(
     searchOptions.map((option) => [option.key, option]),
   );
@@ -146,7 +143,10 @@ export const fetchJSONBLookupOptions = async ({
       });
     }
   });
-  return [...optionsByKey.values()];
+  return {
+    options: [...optionsByKey.values()],
+    canAutofill: searchOptions.length < OPTIONS_LIMIT,
+  };
 };
 
 export const getJSONBLookupKey = (

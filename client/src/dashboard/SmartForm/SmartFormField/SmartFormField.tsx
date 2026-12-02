@@ -45,6 +45,7 @@ import { AlertFieldEditor } from "../../W_Table/ManagedColumn/Alerts/AlertFieldE
 import { ColorPicker } from "../../W_Table/ColumnMenu/ColorPicker";
 import { chipColorsFaded } from "@common/ColumnConfig/chipColors";
 import { DEFAULT_ANNOTATION_COLOR } from "@common/managedTableSchema";
+import type { SmartFormNewRowState } from "../useNewRowDataHandler";
 
 export type SmartFormFieldValue = string | number | LocalMedia | null;
 
@@ -71,6 +72,7 @@ export type SmartFormFieldProps = Pick<
   table: DBSchemaTableWJoins;
   enableInsert: boolean;
   newRowDataHandler: NewRowDataHandler;
+  setForeignKeyDefault: SmartFormNewRowState["setForeignKeyDefault"];
   someColumnsHaveIcons: boolean;
 };
 export type SmartColumnInfo = DBSchemaTableWJoins["columns"][number] &
@@ -137,6 +139,8 @@ export const SmartFormField = (props: SmartFormFieldProps) => {
   });
 
   const readOnly = columnIsReadOnly(action, column);
+  const autofillLookups =
+    action === "insert" && !readOnly && !column.has_default;
   const foreignDataState = useSmartFormFieldForeignDataState({
     readOnly,
     row,
@@ -288,6 +292,7 @@ export const SmartFormField = (props: SmartFormFieldProps) => {
             />
           : renderAsJSON?.component === "JSONBSchema" ?
             <JSONBSchemaA
+              autofillLookups={autofillLookups}
               db={db}
               schema={renderAsJSON.jsonbSchema}
               tables={tables}
@@ -315,6 +320,11 @@ export const SmartFormField = (props: SmartFormFieldProps) => {
                 db={db}
                 readOnly={readOnly}
                 onChange={onChange}
+                onAutofill={
+                  autofillLookups ?
+                    (key) => props.setForeignKeyDefault(column.name, key)
+                  : undefined
+                }
                 tables={tables}
                 value={value}
                 row={row}

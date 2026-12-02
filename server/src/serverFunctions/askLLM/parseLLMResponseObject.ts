@@ -13,6 +13,7 @@ import type {
   OpenAIChatCompletionResponse,
 } from "./LLMResponseTypes";
 import { wrapCode } from "@common/llmUtils";
+import { supportsChatCompletions } from "./setupLLMProviders";
 
 export type LLMResponseParser<T = AnyObject> = (args: {
   provider: string;
@@ -96,12 +97,7 @@ export const parseLLMResponseObject: LLMResponseParser = ({
       meta,
       ...getLLMUsageCost(model, { type: "Anthropic", meta }),
     };
-  } else if (
-    provider === "OpenAI" ||
-    provider === "OpenRouter" ||
-    provider === "Ollama" ||
-    provider === "Prostgles"
-  ) {
+  } else if (supportsChatCompletions(provider)) {
     const { choices, ...meta } = responseData as OpenAIChatCompletionResponse;
     const content: LLMMessageWithRole["content"] = choices
       .flatMap((c) => {

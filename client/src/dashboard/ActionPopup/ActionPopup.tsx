@@ -256,6 +256,7 @@ export const ActionPopup = ({
             aria-busy={isRunning}
           >
             <JSONBSchema
+              autofillLookups
               schema={editableSchema}
               value={args}
               onChange={(value) => setArgs(value)}

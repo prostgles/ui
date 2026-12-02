@@ -48,6 +48,7 @@ export type SmartCardListProps<T extends AnyObject = AnyObject> = Pick<
   style?: React.CSSProperties;
   variant?: "row" | "col" | "row-wrap";
   cardMode?: CardMode;
+  card?: DBSchemaTableWJoins["card"];
   bordered?: boolean;
   flat?: boolean;
 
@@ -138,10 +139,11 @@ export const SmartCardList = <T extends AnyObject>(
     tableName,
     fieldConfigs,
     hideColumns,
+    card,
     cardMode = "summary",
   } = props;
   const table = tables.find((table) => table.name === tableName);
-  const useTableCard = !fieldConfigs && !!table?.card;
+  const useTableCard = !fieldConfigs && !!table && !!(card ?? table.card);
   const tableFieldConfigs = usePromise(async () => {
     if (!useTableCard) return;
     return getTableCardFieldConfigs({
@@ -151,8 +153,9 @@ export const SmartCardList = <T extends AnyObject>(
       methods,
       cardMode,
       hideColumns,
+      card,
     });
-  }, [useTableCard, table, tables, db, methods, cardMode, hideColumns]);
+  }, [useTableCard, table, tables, db, methods, cardMode, hideColumns, card]);
 
   if (useTableCard && !tableFieldConfigs) return <Loading />;
 

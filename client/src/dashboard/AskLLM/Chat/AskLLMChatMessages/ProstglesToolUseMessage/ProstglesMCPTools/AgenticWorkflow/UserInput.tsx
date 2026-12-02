@@ -126,6 +126,7 @@ export const UserInput = ({
             return (
               <div key={inputKey} data-key={inputKey} className="max-w-full">
                 <JSONBSchema
+                  autofillLookups
                   db={db}
                   tables={tables}
                   schema={{ ...schema, title }}
