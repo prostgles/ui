@@ -9,32 +9,17 @@ import {
   getTextColor,
   getTextSize,
 } from "./MVTRendering/MVTLayerProps";
-import type { Extent } from "@common/ColumnConfig/mapConstants";
+import { OSM_TILE_URLS, type Extent } from "@common/ColumnConfig/mapConstants";
 import {
   getMVTLayerNames,
   renderMVTSubLayers,
 } from "./MVTRendering/renderMVTSubLayers";
 
-export const DEFAULT_PNG_TILE_URLS = [
-  // 'http://{s}.tile.stamen.com/watercolor/{z}/{x}/{y}.jpg'
-  // http://stamen-tiles-c.a.ssl.fastly.net/watercolor/{z}/{x}/{y}.jpg
-
-  "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
-  "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
-  "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
-
-  // "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-];
-
-export const DEFAULT_VECTOR_TILE_URLS = [
-  "https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt",
-];
-
 export function makeTileLayer(
   {
     opacity = 1,
     desaturate = 22,
-    tileURLs = DEFAULT_PNG_TILE_URLS,
+    tileURLs = OSM_TILE_URLS.raster,
     onTilesLoad = undefined,
     showBorder = false,
     tileSize = 256, // 256 / devicePixelRatio; // or 512
@@ -46,7 +31,7 @@ export function makeTileLayer(
     !Array.isArray(tileURLs) ||
     !tileURLs.find((url) => typeof url === "string")
   ) {
-    tileURLs = DEFAULT_PNG_TILE_URLS;
+    tileURLs = OSM_TILE_URLS.raster;
   }
   tileURLs = tileURLs.map((url) => url.trim());
 

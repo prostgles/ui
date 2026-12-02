@@ -7168,7 +7168,7 @@ test("job action buttons retain their names across states and keep controls in t
     const queuedHeader = jobDetails
       .getByTitle("Queued", { exact: true })
       .getByRole("button");
-    await expect(queuedHeader.locator("time")).toBeVisible();
+    await expect(jobDetails.locator("time")).toHaveCount(0);
     await expect(queuedHeader).toContainText("ago");
     await expect(queuedHeader).not.toContainText(/\d+ms\b/);
     await queuedHeader.click();
@@ -7210,6 +7210,10 @@ test("job action buttons retain their names across states and keep controls in t
     await expect(jobStatus).toHaveText("running");
     await expect(cancelButton).toHaveAttribute("aria-busy", "true");
     await expect(cancelButton).toBeDisabled();
+    /* The open detailed card follows the worker's status change. */
+    await queuedHeader.click();
+    const detailedStatus = jobCard.getByTitle("Status", { exact: true });
+    await expect(detailedStatus).toHaveText("running");
     await project.db.job_targets!.update!(
       { id: target.id },
       { cancel_blocked: false },
@@ -7217,6 +7221,8 @@ test("job action buttons retain their names across states and keep controls in t
     await expect
       .poll(async () => (await linkedJob())!.status)
       .toBe("cancelled");
+    await expect(detailedStatus).toHaveText("cancelled");
+    await jobCard.getByTestId("Popup.close").click();
     await expect(jobStatus).toHaveText("cancelled");
     await expect(secondaryControls).toHaveCount(0);
     await expect(

@@ -1,4 +1,4 @@
-import type { AuditTableRow, JSONB } from "prostgles-types";
+import type { AuditTableRow, JobRecord, JSONB } from "prostgles-types";
 import type { ActionColumnsParams } from "./actionColumn";
 import type { ColumnConfig } from "./ColumnConfig/ColumnConfig";
 import type { UserColumnFormat } from "./columnDisplayFormat.schema";
@@ -6,6 +6,10 @@ import type { DBSSchema } from "./publishUtils";
 import type { RequiredKeepUndefined } from "./utils";
 
 export const DEFAULT_JOB_ICON = "BriefcaseClockOutline";
+export const jobQueuedAgoColumn = {
+  name: "queued_ago",
+  sourceColumn: "created_at" satisfies keyof JobRecord,
+} as const;
 export type JobDisplay = Extract<
   UserColumnFormat,
   { type: "Mapped" }

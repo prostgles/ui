@@ -1,6 +1,7 @@
 import { CHIP_COLOR_NAMES } from "@common/ColumnConfig/chipColors";
 import {
   DEFAULT_JOB_ICON,
+  jobQueuedAgoColumn,
   type JobDisplay,
   type TableOptions,
 } from "@common/managedTableSchema";
@@ -206,6 +207,19 @@ const getJobsTableOptions = (
     progress_numeric: { label: "Progress", width: 180 },
     attempts: { label: "Attempts", width: 100 },
     created_at: { label: "Queued", width: 160, renderAs: jobAgeFormat },
+    [jobQueuedAgoColumn.name]: {
+      label: "Queued",
+      computedConfig: {
+        column: jobQueuedAgoColumn.sourceColumn,
+        tsDataType: "string",
+        udt_name: "timestamptz",
+        funcDef: { key: "$column", label: "Queued", subLabel: "" },
+      },
+      renderAs: {
+        ...jobAgeFormat,
+        params: { ...jobAgeFormat.params, showTimestamp: false },
+      },
+    },
     started_at: { label: "Started", width: 160, renderAs: jobAgeFormat },
     finished_at: { label: "Finished", width: 160, renderAs: jobAgeFormat },
     duration: {
@@ -265,7 +279,10 @@ const getJobsTableOptions = (
     stalled_count: { label: "Stalled attempts" },
   } satisfies Partial<
     Record<
-      keyof JobRecord | "duration" | typeof jobTitleColumn,
+      | keyof JobRecord
+      | "duration"
+      | typeof jobTitleColumn
+      | typeof jobQueuedAgoColumn.name,
       NonNullable<NonNullable<TableOptions["columns"]>[string]>
     >
   >,

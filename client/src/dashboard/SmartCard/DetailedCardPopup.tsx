@@ -72,6 +72,7 @@ export const DetailedCardPopup = ({
         ...prgl,
         tableName: table.name,
         filter,
+        realtime: !!prgl.db[table.name]?.subscribe,
         fieldConfigs: expandedFieldConfigs ?? fieldConfigs,
         showEdit,
         cardMode: expandedFieldConfigs ? "expanded" : "details",

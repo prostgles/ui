@@ -1,7 +1,7 @@
 import type { TableConfig } from "prostgles-server";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
 
-const defaultTableOptions = {
+export const defaultWindowOptions = {
   maxCellChars: 500,
   showFilters: false,
   refresh: { type: "Realtime", throttleSeconds: 1, intervalSeconds: 1 },
@@ -96,7 +96,7 @@ export const tableConfigWindows = {
       },
       having: `JSONB NOT NULL DEFAULT '[]'::jsonb`,
       options: {
-        defaultValue: defaultTableOptions,
+        defaultValue: defaultWindowOptions,
         jsonbSchema: { type: "any" },
       },
       sql_options: {
@@ -179,7 +179,7 @@ export const tableConfigWindows = {
         query: `
           BEGIN
             IF NEW.type = 'table' THEN
-              NEW.options = '${JSON.stringify(defaultTableOptions)}'::jsonb || COALESCE(NEW.options, '{}'::jsonb);
+              NEW.options = '${JSON.stringify(defaultWindowOptions)}'::jsonb || COALESCE(NEW.options, '{}'::jsonb);
             END IF;
             RETURN NEW;
           END;

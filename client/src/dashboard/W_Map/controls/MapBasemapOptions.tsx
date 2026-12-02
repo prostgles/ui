@@ -12,10 +12,7 @@ import type { SyncDataItem } from "prostgles-client/dist/SyncedTable/SyncedTable
 import { isEqual } from "prostgles-types";
 import React, { useCallback, useState } from "react";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
-import {
-  DEFAULT_PNG_TILE_URLS,
-  DEFAULT_VECTOR_TILE_URLS,
-} from "../../Map/mapUtils";
+import { OSM_TILE_URLS } from "@common/ColumnConfig/mapConstants";
 import SmartTable from "../../SmartTable";
 import { MAP_PROJECTIONS } from "../W_MapMenu";
 import { SegmentedToggle } from "@components/SegmentedToggle";
@@ -39,8 +36,10 @@ export const MapBasemapOptions = ({ w, className, asPopup }: P) => {
     tileSize,
     basemapZoomOffset,
   } = asPopup ? localOptions : w.options;
-  const tileURLsOrDefaults =
-    tileURLs?.length ? tileURLs : DEFAULT_PNG_TILE_URLS;
+  const tileURLsOrDefaults = tileURLs?.length ? tileURLs : OSM_TILE_URLS.raster;
+  const usesVectorTiles = tileURLsOrDefaults.some((url) =>
+    OSM_TILE_URLS.vector.includes(url),
+  );
   const updateOptions = useCallback(
     (options: Partial<(typeof w)["options"]>) => {
       setLocalOptions({ ...localOptions, ...options });
@@ -173,25 +172,12 @@ export const MapBasemapOptions = ({ w, className, asPopup }: P) => {
             <Label label="Tile URLs" variant="header" />
             <SegmentedToggle
               options={{
-                Raster: { iconPath: "Image", title: "Raster" },
-                Vector: { iconPath: "Svg", title: "Vector" },
+                raster: { iconPath: "Image", title: "Raster" },
+                vector: { iconPath: "Svg", title: "Vector" },
               }}
-              value={
-                (
-                  tileURLsOrDefaults.some((url) =>
-                    DEFAULT_VECTOR_TILE_URLS.includes(url),
-                  )
-                ) ?
-                  "Vector"
-                : "Raster"
-              }
+              value={usesVectorTiles ? "vector" : "raster"}
               onChange={(tileType) => {
-                updateOptions({
-                  tileURLs:
-                    tileType === "Raster" ?
-                      DEFAULT_PNG_TILE_URLS
-                    : DEFAULT_VECTOR_TILE_URLS,
-                });
+                updateOptions({ tileURLs: OSM_TILE_URLS[tileType] });
               }}
             />
           </FlexRow>

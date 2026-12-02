@@ -683,6 +683,8 @@ type LayerDataSource =
 export type MapWindowInsertModel = {
   id: string;
   type: "map";
+  /** OpenStreetMap basemap. Defaults to raster tiles. */
+  basemap?: "raster" | "vector";
   hideLayersBtn?: boolean;
   title?: string;
   layers: ((

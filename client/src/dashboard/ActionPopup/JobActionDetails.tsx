@@ -1,10 +1,12 @@
-import type { TableOptions } from "@common/managedTableSchema";
+import { jobQueuedAgoColumn } from "@common/managedTableSchema";
 import { FlexCol } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import type { JobRecord } from "prostgles-types";
 import React from "react";
-import { SmartCardList } from "../SmartCardList/SmartCardList";
+import {
+  SmartCardList,
+  type SmartCardListProps,
+} from "../SmartCardList/SmartCardList";
 import { ActionColumnWorkflows } from "../W_Table/ColumnMenu/ColumnDisplayFormat/ActionColumnWorkflows";
 
 export const JobActionDetails = ({
@@ -22,7 +24,7 @@ export const JobActionDetails = ({
   const jobTableHandler = prgl.db[tableName];
   const jobTable = prgl.tables.find((table) => table.name === tableName);
   const canViewQueueTime = jobTable?.columns.some(
-    ({ name, select }) => name === jobPopupCard.headerColumn && select,
+    ({ name, select }) => name === jobQueuedAgoColumn.sourceColumn && select,
   );
   return (
     <section aria-label="Job details" className="min-w-0">
@@ -37,7 +39,7 @@ export const JobActionDetails = ({
             tableName={tableName}
             filter={{ id: jobId }}
             cardMode="summary"
-            card={canViewQueueTime ? jobPopupCard : undefined}
+            {...(canViewQueueTime && jobPopupCard)}
             flat={false}
             realtime={!!jobTableHandler.subscribe}
             showTopBar={false}
@@ -56,5 +58,6 @@ export const JobActionDetails = ({
 };
 
 const jobPopupCard = {
-  headerColumn: "created_at" satisfies keyof JobRecord,
-} satisfies TableOptions["card"];
+  card: { headerColumn: jobQueuedAgoColumn.name },
+  hideColumns: [jobQueuedAgoColumn.sourceColumn],
+} satisfies Pick<SmartCardListProps, "card" | "hideColumns">;

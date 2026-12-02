@@ -1,8 +1,11 @@
 import { getPaletteRGBColor } from "@common/ColumnConfig/COLOR_PALETTE";
+import { OSM_TILE_URLS } from "@common/ColumnConfig/mapConstants";
+import type { WindowData } from "@common/ColumnConfig/WindowData";
 import type {
   MapWindowInsertModel,
   WorkspaceInsertModel,
 } from "@common/DashboardTypes";
+import { defaultWindowOptions } from "../../tableConfig/tableConfigWindows";
 import type { LinkOption, WindowInsertModel } from "./loadGeneratedWorkspaces";
 
 export const loadGeneratedMap = (
@@ -73,13 +76,15 @@ export const loadGeneratedMap = (
   const tableSource = links
     .map(({ options }) => options.dataSource)
     .find((source) => source.type === "local-table" || source.type === "table");
+  const { basemap, hideLayersBtn } = generatedWindow;
   return {
     window: {
       type: "map",
       title: generatedWindow.title,
-      ...(generatedWindow.hideLayersBtn && {
-        options: { hideLayersBtn: true },
-      }),
+      options: {
+        ...(hideLayersBtn ? { hideLayersBtn } : defaultWindowOptions),
+        ...(basemap && { tileURLs: OSM_TILE_URLS[basemap] }),
+      } satisfies WindowData<"map">["options"],
       table_name:
         tableSource?.type === "table" ?
           tableSource.tableName
