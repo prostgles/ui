@@ -5,6 +5,7 @@ import type { LoginClientInfo } from "prostgles-server/dist/Auth/AuthTypes";
 import type { DBOFullyTyped } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
 import { type AuthResponse, isEmpty, pickKeys } from "prostgles-types";
 import { waitForDatabaseConfig } from "./subscribeToAuthSetupChanges";
+import { getLoginIp } from "./sessionUtils";
 
 type FailedAttemptsInfo =
   | {
@@ -180,10 +181,15 @@ export const getIPsFromClientInfo = (
   >,
 ) => {
   const { ip_address } = clientInfo;
+  const { column: matchByFilterKey, ip: ipFromMatchByFilterKey } = getLoginIp(
+    clientInfo,
+    groupBy,
+  );
 
   if (!login_rate_limit_enabled) {
     return {
       ip:
+        ipFromMatchByFilterKey ||
         ip_address ||
         clientInfo.ip_address_remote ||
         clientInfo.x_real_ip ||
@@ -192,15 +198,6 @@ export const getIPsFromClientInfo = (
       disabled: true,
     } satisfies FailedAttemptsInfo;
   }
-  const matchByFilterKey = (
-    {
-      ip: "ip_address",
-      "x-real-ip": "x_real_ip",
-      remote_ip: "ip_address_remote",
-    } as const
-  )[groupBy];
-
-  const ipFromMatchByFilterKey = clientInfo[matchByFilterKey];
   const ip = ipFromMatchByFilterKey ?? ip_address;
   return { ip, ipFromMatchByFilterKey, matchByFilterKey };
 };

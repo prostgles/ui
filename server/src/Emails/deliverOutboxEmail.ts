@@ -1,7 +1,7 @@
 import type { DBTableHandlersFromSchema } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
 import { isObject } from "prostgles-types";
 import type { DatabaseConfigs } from "..";
-import { getEmailClient } from "../authConfig/emailProvider/getEmailClient";
+import { getSMTPWithTLS } from "../authConfig/emailProvider/getEmailClient";
 import type { EmailOutboxOptions } from "./EmailOutboxTypes";
 import { getEmailOutboxDb } from "./getEmailOutboxTables";
 import { getEmailSender } from "./sendEmail";
@@ -19,16 +19,16 @@ export const deliverOutboxEmail = async (
   if (email.outcome !== "pending") {
     return { providerId: email.provider_id };
   }
-  const sender =
-    options.provider ?
-      await getEmailSender(options.provider.smtp, options.provider.websiteUrl)
-    : await getEmailClient(authProviders ?? undefined);
-  if (!sender) {
+  const smtp =
+    options.provider?.smtp ??
+    (authProviders?.email && getSMTPWithTLS(authProviders.email.smtp));
+  const websiteUrl = options.provider?.websiteUrl ?? authProviders?.website_url;
+  if (!smtp || !websiteUrl) {
     throw new Error("Configure an email provider before sending emails");
   }
+  const sender = await getEmailSender(smtp, websiteUrl, email.from);
   signal.throwIfAborted();
   const result = await sender.sendEmail({
-    from: email.from,
     to: email.to,
     subject: email.subject,
     text: email.text,

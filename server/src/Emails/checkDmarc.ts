@@ -1,19 +1,19 @@
-import { promises } from "node:dns";
+import { dmarc } from "mailauth/lib/dmarc";
+import addressparser from "nodemailer/lib/addressparser";
 
-export const checkDmarc = async (websiteUrl: string) => {
-  const { host, hostname } = new URL(websiteUrl);
-  const ignoredHosts = ["localhost", "127.0.0.1"];
-  if (!hostname || ignoredHosts.includes(hostname)) {
-    return;
-  }
-  const dmarc = await promises.resolveTxt(`_dmarc.${host}`);
-  const dmarcTxt = dmarc[0]?.[0];
+export const checkDmarc = async (websiteUrl: string, from: string) => {
+  const { hostname } = new URL(websiteUrl);
+  if (hostname === "localhost" || hostname === "127.0.0.1") return;
+
+  const headerFrom = addressparser(from, { flatten: true }).map(
+    ({ address }) => address,
+  );
+  const result = await dmarc({ headerFrom, strict: true });
+  if (result && result.error) throw new Error(result.error);
   if (
-    !dmarcTxt?.includes("v=DMARC1") ||
-    (!dmarcTxt.includes("p=reject") && !dmarcTxt.includes("p=quarantine"))
+    !result ||
+    (result.policy !== "reject" && result.policy !== "quarantine")
   ) {
-    throw new Error("DMARC not set to reject/quarantine");
-  } else {
-    console.log("DMARC set to reject");
+    throw new Error(`DMARC policy for ${from} must be reject or quarantine`);
   }
 };

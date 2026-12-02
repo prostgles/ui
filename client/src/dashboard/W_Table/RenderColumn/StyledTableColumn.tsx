@@ -8,6 +8,7 @@ import type { DBSchemaTablesWJoins } from "src/dashboard/Dashboard/dashboardUtil
 import { RenderValue } from "../../SmartForm/SmartFormField/RenderValue";
 import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import type {
+  BarchartStyle,
   ChipStyle,
   ColumnValue,
 } from "@common/ColumnConfig/columnStyleTypes";
@@ -37,8 +38,6 @@ export const StyledTableColumn = ({
   if (column.nested) return renderedValRaw;
   const value = valueOrNestedValue;
   const renderedVal = formattedValue ?? renderedValRaw;
-  const chartValues = barchartVals?.get(column.name);
-  const range = chartValues?.type !== "nested" ? chartValues?.range : undefined;
   if (column.style?.type === "Icons") {
     const valueKey = String(value?.toString() ?? "");
     const iconName = valueKey && column.style.valueToIconMap[valueKey];
@@ -46,13 +45,25 @@ export const StyledTableColumn = ({
     const iconNode = iconName && <SvgIcon icon={iconName} size={sizeNum} />;
     return <FlexRow>{iconNode || renderedVal}</FlexRow>;
   }
-  if (
-    column.style?.type === "Barchart" &&
-    range &&
-    value != null &&
-    Number.isFinite(range.min) &&
-    Number.isFinite(range.max)
-  ) {
+  if (column.style?.type === "Barchart") {
+    const chartValues = barchartVals?.get(column.name);
+    const customRange = column.style.range;
+    const range =
+      customRange ?
+        {
+          min: getRangeBound(customRange.min, row),
+          max: getRangeBound(customRange.max, row),
+        }
+      : chartValues?.type !== "nested" ? chartValues?.range
+      : undefined;
+    if (
+      value == null ||
+      !range ||
+      !Number.isFinite(range.min) ||
+      !Number.isFinite(range.max) ||
+      (customRange && range.max <= range.min)
+    )
+      return renderedVal;
     const numVal =
       (
         chartValues?.type === "date" &&
@@ -60,12 +71,11 @@ export const StyledTableColumn = ({
       ) ?
         +new Date(value)
       : Number(value);
-    const numMin = range.min;
-    const numMax = range.max;
+    if (!Number.isFinite(numVal)) return renderedVal;
     return (
       <CellBarchart
-        min={numMin}
-        max={numMax}
+        min={range.min}
+        max={range.max}
         barColor={column.style.barColor}
         textColor={column.style.textColor}
         value={numVal}
@@ -339,3 +349,16 @@ export const getColumnButtonColors = (
   backgroundColor: colors?.chipColor ?? colors?.cellColor,
   border: colors?.borderColor ? `1px solid ${colors.borderColor}` : undefined,
 });
+
+const getRangeBound = (
+  bound: NonNullable<BarchartStyle["range"]>["min"],
+  row: Record<string, unknown>,
+) => {
+  if (typeof bound === "number") return bound;
+  const value = row[bound.column];
+  return (
+    typeof value === "number" ? value
+    : typeof value === "string" && value.trim() ? Number(value)
+    : NaN
+  );
+};

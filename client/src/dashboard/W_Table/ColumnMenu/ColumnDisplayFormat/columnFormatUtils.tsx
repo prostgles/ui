@@ -53,12 +53,12 @@ import {
   HTML_COLUMN_ALLOWED_TAGS,
   type UserColumnFormat,
 } from "@common/columnDisplayFormat.schema";
-import { bytesToSize } from "../../../BackupAndRestore/BackupsControls";
+import { formatFileSize } from "src/utils/formatFileSize";
 import { MarkdownColumn } from "./MarkdownColumn";
 import { StopwatchColumn } from "./StopwatchColumn";
 
 const tryParseNumber = (v) => {
-  if (typeof v === "string" && v.length && Number.isFinite(+v)) {
+  if (typeof v === "string" && v.trim() && Number.isFinite(+v)) {
     return +v;
   }
   return v;
@@ -146,6 +146,11 @@ const metricPrefixOptions = {
   notation: "compact",
   compactDisplay: "short",
 } as const;
+
+const percentageFormatter = new Intl.NumberFormat(undefined, {
+  style: "unit",
+  unit: "percent",
+});
 
 const renderDiff: FormattedColRender<
   Extract<ColumnFormat, { type: "JSON Diff" | "Text Diff" }>
@@ -361,14 +366,24 @@ export const DISPLAY_FORMATS = [
     },
   },
   {
+    type: "Percentage",
+    tsDataType: ["number", "string"],
+    render: (rawValue) => {
+      const value = tryParseNumber(rawValue);
+      return Number.isFinite(value) ?
+          percentageFormatter.format(value)
+        : rawValue;
+    },
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Percentage" }>>,
+  {
     type: "File size",
     tsDataType: ["number", "string"],
-    render: (rawValue: any) => {
-      const bytes = tryParseNumber(rawValue);
-      if (!Number.isFinite(bytes) || bytes < 0) return rawValue;
-      return bytesToSize(bytes);
+    render: (rawValue, _row, _ctx, { params }) => {
+      const size = tryParseNumber(rawValue);
+      if (!Number.isFinite(size) || size < 0) return rawValue;
+      return formatFileSize(size, params?.sourceUnit);
     },
-  },
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "File size" }>>,
   {
     type: "Media",
     tsDataType: ["string", "string[]"],

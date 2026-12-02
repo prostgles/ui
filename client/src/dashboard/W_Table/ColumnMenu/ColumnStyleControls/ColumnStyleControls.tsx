@@ -3,7 +3,7 @@ import { COLUMN_BUTTON_VARIANTS } from "@common/DashboardTypes";
 import { FlexCol, FlexRowWrap } from "@components/Flex";
 import { Select } from "@components/Select/Select";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import { _PG_numbers, includes } from "prostgles-types";
+import { _PG_date, includes } from "prostgles-types";
 import type { ValidatedColumnInfo } from "prostgles-types/lib";
 import React from "react";
 import { type Prgl } from "../../../../App";
@@ -19,6 +19,8 @@ import { UpdateColumnGlobalConfig } from "../UpdateColumnGlobalConfig";
 import { getValueColors } from "./getValueColors";
 import type { BarchartStyle } from "@common/ColumnConfig/columnStyleTypes";
 import { MINI_BARCHART_COLOR } from "@common/ColumnConfig/COLOR_PALETTE";
+import { isNumericColumn } from "../../../W_SQL/getSQLResultTableColumns";
+import { BarchartRangeControls } from "./BarchartRangeControls";
 
 export type StyleColumnProps = Pick<Prgl, "db" | "tables"> & {
   column: ColumnConfig;
@@ -38,10 +40,8 @@ export const ColumnStyleControls = (props: StyleColumnProps) => {
   ];
   const { style = { type: "None" as const } } = column;
 
-  if (
-    ["number", "Date"].includes(tsDataType) ||
-    includes(_PG_numbers, udt_name)
-  ) {
+  const isNumeric = isNumericColumn({ tsDataType, udt_name });
+  if (isNumeric || includes(_PG_date, udt_name)) {
     STYLE_MODES.push("Scale");
     STYLE_MODES.push("Barchart");
   }
@@ -223,6 +223,16 @@ export const ColumnStyleControls = (props: StyleColumnProps) => {
         </FlexRowWrap>
       : style.type === "Barchart" ?
         <FlexRowWrap>
+          {isNumeric && (
+            <BarchartRangeControls
+              range={style.range}
+              columns={
+                props.tables.find((table) => table.name === tableName)
+                  ?.columns ?? []
+              }
+              onChange={(range) => setStyle({ ...style, range })}
+            />
+          )}
           <ColorPicker
             label="Bar"
             className="m-p5"

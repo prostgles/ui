@@ -66,14 +66,26 @@ const ScaleStyle = {
   },
 } as const;
 
+const rangeBound = {
+  oneOf: ["number", { type: { column: "string" } }],
+} as const;
+
 const BarchartStyle = {
   type: {
     type: { enum: ["Barchart"] },
     ...FontStyle,
     barColor: "string",
     textColor: "string",
+    range: {
+      optional: true,
+      description:
+        "Numeric bounds for this row. Omit to use the observed range.",
+      type: { min: rangeBound, max: rangeBound },
+    },
   },
 } as const;
+
+export type BarchartStyle = JSONB.GetSchemaType<typeof BarchartStyle>;
 
 const sortSchema = {
   key: "string",

@@ -28,7 +28,11 @@ export const getEmailClient = async (
   if (!email || !website_url) return undefined;
   const { smtp: smtpWithoutTLS, emailTemplate } = email;
   const smtp = getSMTPWithTLS(smtpWithoutTLS);
-  const { sendEmail } = await getEmailSender(smtp, website_url);
+  const { sendEmail } = await getEmailSender(
+    smtp,
+    website_url,
+    emailTemplate.from,
+  );
 
   return {
     sendEmail,
@@ -40,7 +44,6 @@ export const getEmailClient = async (
       });
       return sendEmail({
         to,
-        from: emailTemplate.from,
         subject: verificationEmail.subject,
         html: verificationEmail.body,
       });
@@ -61,7 +64,6 @@ export const getEmailClient = async (
       });
       return sendEmail({
         to,
-        from: emailTemplate.from,
         subject: magicLinkEmail.subject,
         html: magicLinkEmail.body,
       });

@@ -53,6 +53,7 @@ export const fetchChartRangeValues = async (
 
   if (column.style?.type !== "Barchart" && column.style?.type !== "Scale")
     return;
+  if (column.style.type === "Barchart" && column.style.range) return;
   const isDate =
     column.udt_name.startsWith("timestamp") || column.udt_name === "date";
   const type = isDate ? "date" : "number";

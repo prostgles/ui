@@ -63,7 +63,6 @@ export const sendInviteEmail = async (
     : "You have been invited to Prostgles. Open this link to confirm your email and sign in:";
   const values = { url: url.href };
   await mailClient.sendEmail({
-    from: authProviders.email.emailTemplate.from,
     to: email,
     subject: "Your Prostgles invitation",
     text: renderEmailText(

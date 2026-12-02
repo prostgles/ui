@@ -26,6 +26,8 @@ export const getColumnDrillDownDisabledInfo = (
       "Mapped",
       "Currency",
       "Metric Prefix",
+      "Percentage",
+      "File size",
       "Age",
       "UNIX Timestamp",
       "Avatar",

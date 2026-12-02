@@ -25,33 +25,27 @@ const sendEmail = (smtpConfig: SMTPConfig, email: Email) => {
   return send(transporter, email);
 };
 
-/**
- * Verifies DMARC and that the website has a valid DMARC records
- */
-const emailSenderCache: Map<string, boolean> = new Map();
+const verifiedEmailSenders = new Set<string>();
 export const getEmailSender = async (
   smtpConfig: SMTPConfig,
   websiteUrl: string,
+  from: string,
 ) => {
   const result = {
-    sendEmail: (email: Email) => sendEmail(smtpConfig, email),
+    sendEmail: (email: Omit<Email, "from">) =>
+      sendEmail(smtpConfig, { ...email, from }),
   };
-  const configStr = JSON.stringify({ smtpConfig, websiteUrl });
-  if (emailSenderCache.has(configStr)) {
+  const configStr = JSON.stringify({ smtpConfig, websiteUrl, from });
+  if (verifiedEmailSenders.has(configStr)) {
     return result;
   }
   if (!websiteUrl) {
     throw new Error("websiteUrl is required for checking DMARC");
   }
-  await checkDmarc(websiteUrl);
+  await checkDmarc(websiteUrl, from);
 
   await verifySMTPConfig(smtpConfig);
-
-  /**
-   * Setup nodemailer transporters
-   */
-  getOrSetTransporter(smtpConfig);
-  emailSenderCache.set(configStr, true);
+  verifiedEmailSenders.add(configStr);
   return result;
 };
 

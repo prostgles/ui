@@ -186,6 +186,15 @@ export const getRequiredTableSelect = (
       addColumn(
         column.style?.type === "Conditional" ? column.style.column : undefined,
       );
+      if (
+        column.style?.type === "Barchart" &&
+        column.style.range &&
+        !hasAggregates
+      ) {
+        for (const bound of Object.values(column.style.range)) {
+          if (typeof bound !== "number") addColumn(bound.column);
+        }
+      }
     }
     addColumn(column.nested?.fallbackColumn);
     getParentTableJoinColumnNames(column, table).forEach(addColumn);

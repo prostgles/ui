@@ -1,4 +1,5 @@
 import { getDetailedFilterOperators } from "./filterOperators";
+import type { BarchartStyle } from "./ColumnConfig/columnStyleTypes";
 
 /**
  * Keep these declarations self-contained. The dashboard tool distributes this file on its own.
@@ -303,6 +304,16 @@ export const COLUMN_BUTTON_VARIANTS = [
   "card",
 ] as const;
 
+export const FILE_SIZE_UNITS = {
+  decimal: ["B", "KB", "MB", "GB", "TB", "PB", "EB"],
+  binary: ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"],
+} as const;
+export type FileSizeUnit =
+  (typeof FILE_SIZE_UNITS)[keyof typeof FILE_SIZE_UNITS][number];
+
+/** Both bounds accept a number or a numeric column from the same row. */
+export type BarchartRange = NonNullable<BarchartStyle["range"]>;
+
 export type TableColumn = {
   show?: boolean;
   /**
@@ -428,6 +439,10 @@ export type TableColumn = {
         type: "Barchart";
         barColor?: string;
         textColor?: string;
+        /** Numeric bounds, each a number or a column from this row. Omit for automatic scaling.
+         * @example { min: 0, max: { column: "capacity" } }
+         */
+        range?: BarchartRange;
       }
     | {
         /**
@@ -505,8 +520,13 @@ export type TableColumn = {
         type: "Metric Prefix";
       }
     | {
-        /** Display bytes as a readable file size (e.g. 1.25 MB) */
+        /** Display a value already expressed as a percentage (12.5 → 12.5%). */
+        type: "Percentage";
+      }
+    | {
+        /** Scale sizes to readable units (e.g. 1,500,000 KB → 1.5 GB). Defaults to a byte count. */
         type: "File size";
+        params?: { sourceUnit: FileSizeUnit };
       }
     | {
         /**

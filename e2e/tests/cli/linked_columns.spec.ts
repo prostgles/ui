@@ -4570,6 +4570,11 @@ test("linked columns render independent barcharts and scales", async ({
       ...nested,
       columns: nested.columns.map((column) => ({
         ...column,
+        format:
+          column.name === "Open" ? { type: "Percentage" }
+          : column.name === "Closed" ?
+            { type: "File size", params: { sourceUnit: "MB" } }
+          : undefined,
         style: { type: "None" },
       })),
     },
@@ -4650,6 +4655,23 @@ test("linked columns render independent barcharts and scales", async ({
       .locator('[data-key="Barchart"]')
       .click();
     await expect(aliceBars).toHaveCount(1);
+    /* A custom range also works on linked aggregate values. */
+    const openStyle = page.locator('[data-key="Open"]');
+    await openStyle.getByRole("button", { name: "Auto", exact: true }).click();
+    await page.getByRole("option", { name: "Custom", exact: true }).click();
+    await openStyle
+      .getByRole("spinbutton", { name: "Maximum value" })
+      .fill("8");
+    await expect(aliceBars).toHaveAttribute("style", /width: 25%;/);
+    await openStyle
+      .getByRole("spinbutton", { name: "Minimum value" })
+      .fill("8");
+    await expect(aliceBars).toHaveCount(0);
+    await openStyle
+      .getByRole("button", { name: "Custom", exact: true })
+      .click();
+    await page.getByRole("option", { name: "Auto", exact: true }).click();
+    await expect(aliceBars).toHaveAttribute("style", /width: 100%;/);
     await page.getByTestId("Popup.close").last().click();
 
     await users.getByTestId("dashboard.window.menu").click();
@@ -4671,6 +4693,8 @@ test("linked columns render independent barcharts and scales", async ({
       .click();
     await expect(aliceBars).toHaveCount(2);
     await expect(bobBars).toHaveCount(2);
+    await expect(alice.locator(".ProgressBar")).toHaveText(["2%", "1 MB"]);
+    await expect(bob.locator(".ProgressBar")).toHaveText(["0%", "2 MB"]);
     await expect(alice.locator(".CellBarchartTrack").nth(1)).toBeVisible();
     await expect(aliceBars.nth(1)).toHaveCSS("width", "0px");
     const savedWindow = await state.db.windows!.findOne(usersWindowFilter);

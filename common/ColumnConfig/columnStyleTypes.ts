@@ -54,8 +54,4 @@ export type ScaleStyle = {
   minColor: string;
   maxColor: string;
 };
-export type BarchartStyle = {
-  type: "Barchart";
-  barColor: string;
-  textColor: string;
-};
+export type { BarchartStyle } from "./columnConfigSchema";

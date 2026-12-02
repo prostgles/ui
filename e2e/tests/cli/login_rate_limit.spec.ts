@@ -425,6 +425,35 @@ test("login rate limits handle stale sessions and email confirmation", async ({
         await rejectConfirmation(email, "123456");
       }
     });
+    await test.step("X-Real-IP identifies sessions with rate limiting disabled and missing headers fail the allowlist check", async () => {
+      await admin.db.database_configs!.update(
+        { $existsJoined: { connections: { is_state_db: true } } },
+        {
+          login_rate_limit: { groupBy: "x-real-ip", maxAttemptsPerHour: 5 },
+          login_rate_limit_enabled: false,
+        },
+      );
+      await expect
+        .poll(async () => {
+          const { ip, isAllowed } = await admin.methods!.getMyIP!();
+          return { ip, isAllowed };
+        })
+        .toStrictEqual({ ip: undefined, isAllowed: false });
+      const ip = "2001:db8::42";
+      const userAgent = "proxied-login";
+      const login = await request.post(loginUrl, {
+        headers: { "x-real-ip": ip, "user-agent": userAgent, cookie: "" },
+        data: { username, password },
+        maxRedirects: 0,
+      });
+      expect(login.status()).toBe(302);
+      expect(
+        await admin.db.sessions!.findOne({
+          user_id: user.id,
+          user_agent: userAgent,
+        }),
+      ).toMatchObject({ ip_address: ip });
+    });
   } finally {
     await Promise.all([deployment.dispose(), smtp?.close()]);
   }

@@ -9,6 +9,7 @@ import { usePromise } from "prostgles-client";
 import { omitKeys, type FilterItem } from "prostgles-types";
 import React, { useState } from "react";
 import { dataCommand } from "../../Testing";
+import { formatFileSize } from "../../utils/formatFileSize";
 import type { Backups } from "../Dashboard/dashboardUtils";
 import type { FieldConfig } from "../SmartCard/SmartCard";
 import { SmartCardList } from "../SmartCardList/SmartCardList";
@@ -279,13 +280,5 @@ export const BackupsControls = () => {
   );
 };
 
-export const bytesToSize = (bytes, _precision = 2) => {
-  const sizes = ["Bytes", "KB", "MB", "GB", "TB"];
-  if (bytes == 0) return "0 Byte";
-  const i = parseInt(Math.floor(Math.log(bytes) / Math.log(1024)) + "");
-  const unit = sizes[i];
-  const value = bytes / Math.pow(1024, i);
-  const precision = i > 0 ? _precision : 0;
-  const valueStr = value.toFixed(precision);
-  return `${valueStr} ${unit}`;
-};
+export const bytesToSize = (bytes: number | string, precision = 2) =>
+  formatFileSize(Number(bytes), undefined, precision);

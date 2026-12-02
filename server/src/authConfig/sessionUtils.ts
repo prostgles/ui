@@ -1,9 +1,11 @@
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
 import * as crypto from "crypto";
+import { isIP } from "node:net";
 import { getClientRequestIPsInfo } from "prostgles-server/dist/Auth/AuthHandler";
 import type {
   BasicSession,
+  LoginClientInfo,
   NetworkClientRequest,
 } from "prostgles-server/dist/Auth/AuthTypes";
 import type { DBHandlerServer } from "prostgles-server";
@@ -73,6 +75,26 @@ export const authCookieOpts =
       sameSite: "lax", //  "none"
     };
 
+const loginIpColumns = {
+  ip: "ip_address",
+  "x-real-ip": "x_real_ip",
+  remote_ip: "ip_address_remote",
+} as const satisfies Record<
+  DBSSchema["database_configs"]["login_rate_limit"]["groupBy"],
+  keyof LoginClientInfo
+>;
+
+export const getLoginIp = (
+  clientInfo: LoginClientInfo,
+  groupBy: keyof typeof loginIpColumns,
+) => {
+  const column = loginIpColumns[groupBy];
+  const address = clientInfo[column];
+  const ip =
+    address && isIP(address) && !address.includes("%") ? address : undefined;
+  return { column, ip };
+};
+
 /**
  * This is mainly used to ensure that when there is passwordless admin access external IPs cannot connect
  */
@@ -84,29 +106,16 @@ export const checkClientIP = async (
     login_rate_limit,
   }: Pick<DBSSchema["database_configs"], "id" | "login_rate_limit">,
 ) => {
-  const { ip_address, ip_address_remote, x_real_ip } =
-    getClientRequestIPsInfo(args);
-  const { groupBy } = login_rate_limit;
-  const ipValue =
-    groupBy === "x-real-ip" ? x_real_ip
-    : groupBy === "remote_ip" ? ip_address_remote
-    : ip_address;
-
-  const isAllowedRow = await dbsOrTxSql.oneOrNone<{
-    is_allowed?: boolean | null;
-  }>(
-    "SELECT inet ${ip} <<= any (allowed_ips::inet[]) as is_allowed FROM database_configs WHERE id = ${database_config_id}",
-    { ip: ipValue, database_config_id: id },
+  const clientInfo = getClientRequestIPsInfo(args);
+  const { ip } = getLoginIp(clientInfo, login_rate_limit.groupBy);
+  const { ip_address, ip_address_remote, x_real_ip } = clientInfo;
+  const addresses = { ip, ip_address, ip_address_remote, x_real_ip };
+  if (!ip) return { ...addresses, isAllowed: false };
+  const row = await dbsOrTxSql.oneOrNone<{ is_allowed: boolean | null }>(
+    "SELECT ${ip}::inet <<= any (allowed_ips::inet[]) AS is_allowed FROM database_configs WHERE id = ${database_config_id}",
+    { ip, database_config_id: id },
   );
-  const isAllowed = isAllowedRow?.is_allowed;
-
-  return {
-    ip: ipValue,
-    ip_address,
-    ip_address_remote,
-    x_real_ip,
-    isAllowed,
-  };
+  return { ...addresses, isAllowed: row?.is_allowed };
 };
 
 export const PASSWORDLESS_ADMIN_ALREADY_EXISTS_ERROR =

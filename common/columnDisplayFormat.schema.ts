@@ -5,6 +5,7 @@ import {
   actionColumnsParamsSchema,
 } from "./actionColumn";
 import { HTML_COLUMN_ALLOWED_STYLES } from "./htmlColumnStyles";
+import { FILE_SIZE_UNITS } from "./DashboardTypes";
 
 export const ContentTypes = ["image", "video", "audio"] as const;
 export const DEFAULT_SHOW_TENTHS = true;
@@ -265,9 +266,28 @@ export const columnDisplayFormatSchema = {
     },
     {
       type: {
+        enum: ["Percentage"],
+        title: "Format",
+        description:
+          "Display a value already expressed as a percentage (12.5 → 12.5%).",
+      },
+    },
+    {
+      type: {
         enum: ["File size"],
         title: "Format",
-        description: "Display bytes as a readable file size (e.g. 1.25 MB)",
+        description: "Automatically scale a size to a readable unit.",
+      },
+      params: {
+        optional: true,
+        type: {
+          sourceUnit: {
+            enum: [...new Set(Object.values(FILE_SIZE_UNITS).flat())],
+            title: "Source unit",
+            description:
+              "Unit stored in the column. KB uses 1,000 bytes and KiB uses 1,024.",
+          },
+        },
       },
     },
     {
