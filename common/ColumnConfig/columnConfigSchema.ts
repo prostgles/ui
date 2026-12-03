@@ -1,8 +1,8 @@
-import { MAX_NESTED_JOIN_DEPTH } from "./ColumnConfig";
-import { type JSONB, parsedJoinPathSchema } from "prostgles-types";
+import { parsedJoinPathSchema, type JSONB } from "prostgles-types";
 import { columnDisplayFormatSchema } from "../columnDisplayFormat.schema";
-import { COLUMN_BUTTON_VARIANTS } from "../DashboardTypes";
+import { COLUMN_BUTTON_VARIANTS, type BarchartRange } from "../DashboardTypes";
 import { COLUMN_COLOR_DESCRIPTION } from "./chipColors";
+import { MAX_NESTED_JOIN_DEPTH } from "./ColumnConfig";
 
 const FontStyle = {
   fontWeight: { enum: ["normal", "bold"], optional: true },
@@ -70,7 +70,7 @@ const rangeBound = {
   oneOf: ["number", { type: { column: "string" } }],
 } as const;
 
-const BarchartStyle = {
+const barchartStyleSchema = {
   type: {
     type: { enum: ["Barchart"] },
     ...FontStyle,
@@ -85,7 +85,10 @@ const BarchartStyle = {
   },
 } as const;
 
-export type BarchartStyle = JSONB.GetSchemaType<typeof BarchartStyle>;
+export type BarchartStyle = JSONB.GetSchemaType<typeof barchartStyleSchema>;
+
+/* DashboardTypes ships standalone, so check its range against the stored schema in both directions. */
+({}) as NonNullable<BarchartStyle["range"]> satisfies BarchartRange;
 
 const sortSchema = {
   key: "string",
@@ -134,7 +137,7 @@ const columnFields = {
       },
       ConditionalStyle,
       ScaleStyle,
-      BarchartStyle,
+      barchartStyleSchema,
     ],
   },
   computedConfig: {

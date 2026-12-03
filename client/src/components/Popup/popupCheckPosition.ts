@@ -36,6 +36,7 @@ export const popupCheckPosition = function (this: Popup) {
   }
   const {
     anchorEl,
+    anchorRect,
     anchorPadding = 0,
     anchorXY,
     positioning,
@@ -94,11 +95,11 @@ export const popupCheckPosition = function (this: Popup) {
     return;
   }
 
-  if (positioning === "beneath-left-css" && this.cssAnchor) {
+  if (positioning === "beneath-left-css" && anchorRect && this.cssAnchorName) {
     this.setState({
       stateStyle: {
         ...commonState,
-        positionAnchor: this.cssAnchor.name,
+        positionAnchor: this.cssAnchorName,
         positionArea: "bottom span-right",
         positionTryFallbacks:
           "flip-inline, flip-block, flip-inline flip-block, --popup-viewport-left, --popup-viewport",
@@ -142,26 +143,24 @@ export const popupCheckPosition = function (this: Popup) {
     anchorWidth = 0,
     anchorHeight = 0;
 
+  const bounds = anchorRect ?? anchorEl?.getBoundingClientRect();
   if (anchorXY) {
     anchorX = anchorXY.x;
     anchorY = anchorXY.y;
-  } else if (anchorEl) {
-    if (!anchorEl.isConnected) {
+  } else if (bounds) {
+    if (anchorEl && !anchorEl.isConnected) {
       console.warn("Popup anchorEl is not connected to the DOM");
     }
-    const anchorR = anchorEl.getBoundingClientRect();
-    anchorX = anchorR.x - anchorPadding;
-    anchorY = anchorR.y - anchorPadding;
-    anchorHeight = anchorR.height + 2 * anchorPadding;
-    anchorWidth = anchorR.width + 2 * anchorPadding;
+    anchorX = bounds.x - anchorPadding;
+    anchorY = bounds.y - anchorPadding;
+    anchorHeight = bounds.height + 2 * anchorPadding;
+    anchorWidth = bounds.width + 2 * anchorPadding;
   } else {
     anchorX = (window.innerWidth - width) / 2;
     anchorY = (window.innerHeight - height) / 2;
 
     if (positioning && !["top-center", "center"].includes(positioning)) {
-      console.warn(
-        "Popup positioning provided without an anchorEl or anchorXY",
-      );
+      console.warn("Popup positioning provided without an anchor");
     }
   }
 

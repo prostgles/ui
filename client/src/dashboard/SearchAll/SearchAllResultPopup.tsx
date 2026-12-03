@@ -13,7 +13,7 @@ export type SearchAllResult =
       type: "row";
       table: SearchAllProps["tables"][number];
       rowFilter: DetailedFilterBase[];
-      anchorEl: HTMLElement;
+      anchorRect: DOMRectReadOnly;
     }
   | {
       type: "file";
@@ -42,7 +42,7 @@ export const SearchAllResultPopup = ({
       prgl={prgl}
       table={result.table}
       rowFilter={result.rowFilter}
-      anchorEl={result.anchorEl}
+      anchorRect={result.anchorRect}
       fieldConfigs={undefined}
       columnConfig={undefined}
       showEdit={undefined}

@@ -19,6 +19,9 @@ import { popupCheckPosition } from "./popupCheckPosition";
 const MODAL_ROOT_ID = "modal-root";
 let modalRoot: HTMLElement | null = null;
 let cssAnchorId = 0;
+const supportsCSSAnchors =
+  CSS.supports("position-area", "bottom span-right") &&
+  CSS.supports("position-try-fallbacks", "flip-inline");
 export const getModalRoot = (forPointer = false) => {
   const id = forPointer ? "pointer-root" : MODAL_ROOT_ID;
   let node = document.getElementById(id);
@@ -95,6 +98,8 @@ export type PopupProps = TestSelectors & {
   footerButtons?:
     FooterButton[] | ((popupClose: PopupProps["onClose"]) => FooterButton[]);
   anchorEl?: HTMLElement | Element;
+  /** Keep the original button's placement when a live row moves or unmounts. */
+  anchorRect?: DOMRectReadOnly;
   /**
    * Number of pixels to offset from anchor
    */
@@ -213,48 +218,12 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
   };
 
   rObserver?: ResizeObserver;
-  cssAnchor: { name: string; cleanup: VoidFunction } | undefined;
-  setCSSAnchor = () => {
-    this.cssAnchor?.cleanup();
-    this.cssAnchor = undefined;
-    const { anchorEl, positioning } = this.props;
-    if (
-      positioning !== "beneath-left-css" ||
-      !(anchorEl instanceof HTMLElement) ||
-      !CSS.supports("position-area", "bottom span-right") ||
-      !CSS.supports("position-try-fallbacks", "flip-inline")
-    ) {
-      return;
-    }
-
-    const name = `--popup-anchor-${++cssAnchorId}`;
-    const previousAnchorName = anchorEl.style.getPropertyValue("anchor-name");
-    const previousPriority = anchorEl.style.getPropertyPriority("anchor-name");
-    const currentAnchorName =
-      getComputedStyle(anchorEl).getPropertyValue("anchor-name");
-    anchorEl.style.setProperty(
-      "anchor-name",
-      currentAnchorName && currentAnchorName !== "none" ?
-        `${currentAnchorName}, ${name}`
-      : name,
-      previousPriority,
-    );
-    this.cssAnchor = {
-      name,
-      cleanup: () => {
-        anchorEl.style.setProperty(
-          "anchor-name",
-          previousAnchorName,
-          previousPriority,
-        );
-      },
-    };
-  };
+  readonly cssAnchorName =
+    supportsCSSAnchors ? `--popup-anchor-${++cssAnchorId}` : undefined;
 
   onMount() {
     this.el.classList.add("w-fit", "h-fit");
     if (modalRoot) modalRoot.appendChild(this.el);
-    this.setCSSAnchor();
     setTimeout(() => {
       this.checkPosition();
       const { autoFocusFirst } = this.props;
@@ -311,22 +280,16 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
 
   toggledFullScreen = 0;
   onDelta(deltaP: DeltaOf<PopupProps>, deltaS: DeltaOf<PopupState>): void {
-    if (
-      deltaP &&
-      ("anchorEl" in deltaP || "positioning" in deltaP) &&
-      (this.cssAnchor || this.props.positioning === "beneath-left-css")
-    ) {
-      this.setCSSAnchor();
-      this.checkPosition();
-    }
     if (deltaS && "fullScreen" in deltaS) {
       this.toggledFullScreen = Date.now();
     }
     /* Content can outgrow a constrained popup without resizing its root. */
     if (
-      !this.props.persistInitialSize &&
       deltaP &&
-      ("children" in deltaP || "content" in deltaP)
+      ("anchorRect" in deltaP ||
+        "positioning" in deltaP ||
+        (!this.props.persistInitialSize &&
+          ("children" in deltaP || "content" in deltaP)))
     ) {
       this.checkPosition();
     }
@@ -334,7 +297,6 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
   }
 
   onUnmount() {
-    this.cssAnchor?.cleanup();
     this.setMainNodeVisibility(true);
     if (modalRoot) {
       try {
@@ -376,11 +338,13 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
   };
   checkPosition = popupCheckPosition.bind(this);
   prevStateStyles: PopupState["stateStyle"][] = [];
+
   render() {
     const defaultContentClassName = "p-1";
     const {
       onClose,
       positioning,
+      anchorRect,
       content,
       children,
       clickCatchStyle = {},
@@ -424,6 +388,20 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
     const result = (
       <PopupPresenceContext.Provider value={true}>
         <>
+          {anchorRect && this.cssAnchorName && (
+            <span
+              aria-hidden="true"
+              style={{
+                anchorName: this.cssAnchorName,
+                position: "fixed",
+                pointerEvents: "none",
+                left: anchorRect.left,
+                top: anchorRect.top,
+                width: anchorRect.width,
+                height: anchorRect.height,
+              }}
+            />
+          )}
           {/* Used to improve UX for onWaitForContentFinish */}
           {onClose && style.opacity !== 0 && (
             <ClickCatchOverlay

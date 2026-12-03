@@ -659,11 +659,13 @@ test("user invitations confirm email, enforce roles independently of connection 
         storageState: deployment!.storageStateAs("admin"),
       });
       const page = await adminContext.newPage();
+      await page.goto(`${endpoint}/connections`);
+      await page.getByRole("link", { name: "Users", exact: true }).click();
+      const userDetails = page.locator(".DetailedCardPopup");
       for (const invitation of [
         { email, userType: readerType },
         { email: noAccessEmail, userType: noAccessType },
       ]) {
-        await page.goto(`${endpoint}/users`);
         const userList = page.getByTestId("SmartCardList");
         const inviteButton = userList
           .locator(".SmartCardListControls")
@@ -763,7 +765,6 @@ test("user invitations confirm email, enforce roles independently of connection 
         await userCard
           .getByRole("button", { name: invitation.email, exact: true })
           .click();
-        const userDetails = page.locator(".DetailedCardPopup");
         await expect(userDetails.locator("label")).toContainText([
           "Id",
           "Two-factor authentication",
@@ -819,8 +820,8 @@ test("user invitations confirm email, enforce roles independently of connection 
               ),
             )
             .toBeCloseTo(detailsWidth, 0);
-          await userDetails.getByTestId("Popup.close").click();
           await expect(detailsButton).toHaveCSS("anchor-name", "none");
+          await userDetails.getByTestId("Popup.close").click();
           /* When neither side fits, keep the full-width card near its trigger. */
           await detailsButton.evaluate((button) => {
             button.style.right = "auto";
@@ -897,6 +898,12 @@ test("user invitations confirm email, enforce roles independently of connection 
           path: test.info().outputPath(`user-card-${invitation.userType}.png`),
         });
       }
+      /* Browser Back dismisses the open user card when leaving Users. */
+      await page.getByRole("button", { name: email, exact: true }).click();
+      await expect(userDetails).toBeVisible();
+      await page.goBack();
+      await expect(page.getByTestId("Connections")).toBeVisible();
+      await expect(userDetails).toHaveCount(0);
       await adminContext.close();
       const user = await getUser(email);
       expect(user).toMatchObject({

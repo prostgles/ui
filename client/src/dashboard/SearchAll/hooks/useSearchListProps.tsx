@@ -246,7 +246,7 @@ export const useSearchAllListProps = ({
                 type: "row",
                 table,
                 rowFilter: m.rowFilter,
-                anchorEl: event.currentTarget,
+                anchorRect: event.currentTarget.getBoundingClientRect(),
               })
           ),
       };

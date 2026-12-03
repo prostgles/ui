@@ -1000,6 +1000,80 @@ test("linked column cells open filtered aggregates and linked records", async ({
   );
 });
 
+test("linked record details stay in place when realtime rows reorder and leave the page", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const project = await deployment.connectProjectAs("admin");
+  const tableWindow = await state.db.windows!.findOne(usersWindowFilter);
+  if (!tableWindow) throw new Error("Expected the users table window");
+  const newUsers = Array.from({ length: 25 }, (_, index) => ({
+    name: `Aardvark ${index}`,
+    email: `reorder-${index}@example.com`,
+  }));
+  try {
+    await state.db.windows!.update(usersWindowFilter, {
+      columns: configuredColumns,
+      sort: [{ key: "name", asc: true }],
+      options: {
+        ...tableWindow.options,
+        viewAs: { type: "table" },
+        refresh: { type: "Realtime", throttleSeconds: 0 },
+      },
+    });
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(
+      `${deployment.dashboardUrl}?workspaceId=${tableWindow.workspace_id}`,
+    );
+    const rows = page
+      .locator('[data-table-name="users"]')
+      .getByTestId("TableBody")
+      .getByRole("row");
+    const taskButton = rows
+      .getByTestId("LinkedColumn.OpenRecord")
+      .filter({ hasText: "Open two" });
+    await expect(rows.first()).toContainText("Alice");
+    await taskButton.click();
+    const detail = page.locator(".DetailedCardPopup");
+    await expect(detail.locator(".SmartCardHeader")).toContainText("Open two");
+    await expect(detail).toBeInViewport();
+    const originalBounds = await detail.boundingBox();
+
+    await project.db.users!.insert!(newUsers.slice(0, 1));
+    await expect(rows.nth(1)).toContainText("Alice");
+    await expect.poll(() => detail.boundingBox()).toEqual(originalBounds);
+
+    await project.db.users!.insert!(newUsers.slice(1));
+    await expect(taskButton).toHaveCount(0);
+    await expect(detail.locator(".SmartCardHeader")).toContainText("Open two");
+    await expect.poll(() => detail.boundingBox()).toEqual(originalBounds);
+    await project.db.tasks!.update!(
+      { title: "Open two" },
+      { title: "Updated task" },
+    );
+    await expect(detail.locator(".SmartCardHeader")).toContainText(
+      "Updated task",
+    );
+    await detail.getByTestId("Popup.close").click();
+    await expect(detail).toHaveCount(0);
+  } finally {
+    await project.db.tasks!.update!(
+      { title: "Updated task" },
+      { title: "Open two" },
+    );
+    await project.db.users!.delete!({
+      "email.$in": newUsers.map(({ email }) => email),
+    });
+    await state.db.windows!.update(usersWindowFilter, {
+      columns: tableWindow.columns,
+      sort: tableWindow.sort,
+      options: tableWindow.options,
+    });
+    project.disconnect();
+    state.disconnect();
+  }
+});
+
 test("computed linked columns discover parameters, persist edits and drill into aggregates", async ({
   page,
 }) => {

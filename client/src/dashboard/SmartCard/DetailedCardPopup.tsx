@@ -3,6 +3,7 @@ import {
   type DetailedFilterBase,
 } from "@common/filterUtils";
 import Popup from "@components/Popup/Popup";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import Btn from "@components/Btn";
 import React, { useMemo, useState } from "react";
 import {
@@ -20,7 +21,7 @@ import "./DetailedCardPopup.css";
 import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
 
 export const DetailedCardPopup = ({
-  anchorEl,
+  anchorRect,
   prgl,
   table,
   rowFilter,
@@ -30,7 +31,7 @@ export const DetailedCardPopup = ({
   onClose,
   renderDetails,
 }: {
-  anchorEl: HTMLElement;
+  anchorRect: DOMRectReadOnly;
   prgl: Pick<Prgl, "db" | "tables" | "methods" | "sql">;
   table: DBSchemaTableWJoins;
   rowFilter: DetailedFilterBase[];
@@ -54,7 +55,7 @@ export const DetailedCardPopup = ({
   return (
     <Popup
       onClose={onClose}
-      anchorEl={anchorEl}
+      anchorRect={anchorRect}
       positioning="beneath-left-css"
       clickCatchStyle={{ opacity: 1 }}
       contentClassName="DetailedCardPopup p-0 o-hidden"
@@ -109,4 +110,28 @@ export const DetailedCardPopup = ({
       })}
     </Popup>
   );
+};
+
+export const useOpenDetailedCard = () => {
+  const openRowPopup = useOpenRowPopup();
+  return async (
+    props: Omit<
+      React.ComponentProps<typeof DetailedCardPopup>,
+      "fieldConfigs" | "onClose"
+    >,
+  ) => {
+    const fieldConfigs = await getTableCardFieldConfigs({
+      ...props.prgl,
+      table: props.table,
+      columnConfig: props.columnConfig,
+      cardMode: "details",
+    });
+    openRowPopup((onClose) => (
+      <DetailedCardPopup
+        {...props}
+        fieldConfigs={fieldConfigs}
+        onClose={onClose}
+      />
+    ));
+  };
 };

@@ -8,7 +8,8 @@ import { mdiInformationOutline } from "@mdi/js";
 import type { ClientServerFunction, DBSchemaTable } from "prostgles-types";
 import React, { useState } from "react";
 import { ActionPopup } from "../../../ActionPopup/ActionPopup";
-import { useOpenRowActionPopup } from "../../../ActionPopup/RowActionPopupProvider";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
+import { RowActionPopup } from "../../../ActionPopup/RowActionPopup";
 import { ActionColumnWorkflows } from "./ActionColumnWorkflows";
 import type { getActionButtonState } from "./getActionButtonState";
 
@@ -23,7 +24,7 @@ export const ActionButton = (
 ) => {
   const [triggerButton, setTriggerButton] = useState<HTMLButtonElement>();
   const [showDetails, setShowDetails] = useState(false);
-  const openRowActionPopup = useOpenRowActionPopup();
+  const openRowPopup = useOpenRowPopup();
   const tableAction = "state" in props ? props : undefined;
   const state = tableAction?.state;
   if (tableAction && !state) return null;
@@ -75,11 +76,14 @@ export const ActionButton = (
               );
             } else if (tableAction && state) {
               const { x, bottom } = event.currentTarget.getBoundingClientRect();
-              openRowActionPopup({
-                state,
-                table: tableAction.table,
-                anchorXY: { x, y: bottom },
-              });
+              openRowPopup((onClose) => (
+                <RowActionPopup
+                  state={state}
+                  table={tableAction.table}
+                  anchorXY={{ x, y: bottom }}
+                  onClose={onClose}
+                />
+              ));
             } else {
               setTriggerButton(event.currentTarget);
             }

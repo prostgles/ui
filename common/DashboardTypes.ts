@@ -1,5 +1,4 @@
 import { getDetailedFilterOperators } from "./filterOperators";
-import type { BarchartStyle } from "./ColumnConfig/columnStyleTypes";
 
 /**
  * Keep these declarations self-contained. The dashboard tool distributes this file on its own.
@@ -311,8 +310,13 @@ export const FILE_SIZE_UNITS = {
 export type FileSizeUnit =
   (typeof FILE_SIZE_UNITS)[keyof typeof FILE_SIZE_UNITS][number];
 
+type BarchartRangeBound = number | { column: string };
+
 /** Both bounds accept a number or a numeric column from the same row. */
-export type BarchartRange = NonNullable<BarchartStyle["range"]>;
+export type BarchartRange = {
+  min: BarchartRangeBound;
+  max: BarchartRangeBound;
+};
 
 export type TableColumn = {
   show?: boolean;
