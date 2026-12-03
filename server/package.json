@@ -20,6 +20,7 @@
     "@modelcontextprotocol/sdk": "^1.29.0",
     "@types/cookie-parser": "^1.4.10",
     "@types/pidusage": "^2.0.5",
+    "binance": "^3.6.15",
     "check-disk-space": "^3.4.0",
     "connection-string": "^4.4.0",
     "cookie-parser": "^1.4.7",
