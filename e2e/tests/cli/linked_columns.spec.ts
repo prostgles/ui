@@ -3177,6 +3177,7 @@ test("cards resolve four automatic and configured joins and preserve leaf format
   let project = await deployment.connectProjectAs("admin");
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
   const windowFilter = { id: originalWindow!.id };
+  const dashboardUrl = `${deployment.dashboardUrl}?workspaceId=${originalWindow!.workspace_id}`;
   const bob = await project.db.users!.findOne!({ name: "Bob" });
   const alice = await project.db.users!.findOne!({ name: "Alice" });
   const sourcePath = `${configPath}/index.js`;
@@ -3253,9 +3254,7 @@ test("cards resolve four automatic and configured joins and preserve leaf format
       .addCookies([
         { name: sidKeyName, value: sessionId, url: deployment.endpoint },
       ]);
-    await page.goto(
-      `${deployment.dashboardUrl}?workspaceId=${originalWindow!.workspace_id}`,
-    );
+    await page.goto(dashboardUrl);
     const aliceRow = users
       .getByTestId("TableBody")
       .getByRole("row")
@@ -3263,6 +3262,7 @@ test("cards resolve four automatic and configured joins and preserve leaf format
     await expect(
       aliceRow.getByRole("cell", { name: `${alice!.id}`, exact: true }),
     ).toBeVisible();
+    await page.goto("about:blank");
 
     /* Four distinct managers make the exact stopping point visible on a cycle. */
     const fourthManager = await project.db.users!.insert!(
@@ -3286,6 +3286,7 @@ test("cards resolve four automatic and configured joins and preserve leaf format
       ],
       options: { ...originalWindow!.options, viewAs: { type: "card" } },
     });
+    await page.goto(dashboardUrl);
     const aliceCard = users.getByTestId("CardView.row").filter({
       has: page.getByRole("button", { name: "Alice", exact: true }),
     });
