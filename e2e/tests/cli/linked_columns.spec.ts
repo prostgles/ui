@@ -1556,7 +1556,7 @@ test("cards align header controls and wrap content-sized actions only when space
       name: "Close",
       exact: true,
     });
-    await expect(closeDetails).toBeVisible();
+    await expect(closeDetails).toBeInViewport({ ratio: 1 });
     const detailCardBox = (await detailCard.boundingBox())!;
     const closeDetailsBox = (await closeDetails.boundingBox())!;
     const detailHeaderBox = (await details

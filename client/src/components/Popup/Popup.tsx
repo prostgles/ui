@@ -395,10 +395,11 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
                 anchorName: this.cssAnchorName,
                 position: "fixed",
                 pointerEvents: "none",
-                left: anchorRect.left,
-                top: anchorRect.top,
-                width: anchorRect.width,
-                height: anchorRect.height,
+                /* Keep the saved anchor inside the viewport as it resizes. */
+                left: `clamp(0px, ${anchorRect.left}px, 100%)`,
+                top: `clamp(0px, ${anchorRect.top}px, 100%)`,
+                right: `clamp(0px, 100% - ${anchorRect.right}px, 100%)`,
+                bottom: `clamp(0px, 100% - ${anchorRect.bottom}px, 100%)`,
               }}
             />
           )}
