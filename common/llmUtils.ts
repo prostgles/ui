@@ -1,5 +1,10 @@
 import { DBSSchema } from "./publishUtils";
 
+export const llmModelKey = [
+  "name",
+  "provider_id",
+] satisfies (keyof DBSSchema["llm_models"])[];
+
 export type LLMMessage = DBSSchema["llm_messages"];
 
 export const getLLMMessageText = ({

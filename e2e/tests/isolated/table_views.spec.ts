@@ -1791,6 +1791,63 @@ test("Table tests", async ({ page }) => {
           await expect(canvas).toHaveAttribute("data-map-moving", "false");
         }
       });
+      await test.step("Edge labels slide only when their street has no readable label", async () => {
+        /* Each buffered Quay fragment spans three quarters of the viewport. */
+        for (const [edge, expectedPercentages] of [
+          /* Only the edge fragments of both disconnected streets are visible. */
+          [-0.51, [12, 12]],
+          /* The station covers one fixed label, so only that street needs to slide. */
+          [0.24, [12, 61]],
+          /* Panning ten percent moves every readable fixed label by ten percent. */
+          [0.45, [8, 8, 82]],
+          [0.55, [18, 18, 92]],
+        ] as const) {
+          await canvas.evaluate((canvasElement, edge) => {
+            const deck = (canvasElement as HTMLCanvasElement)._deckgl;
+            const [viewport] = deck?.getViewports() ?? [];
+            if (!deck || !viewport)
+              throw new Error("Expected an initialized map");
+            const zoom = 14 + Math.log2((4 * viewport.width) / 512);
+            const longitude = ((8188 + (0.5 - edge) / 4) / 2 ** 14) * 360 - 180;
+            const latitude =
+              (Math.atan(Math.sinh(Math.PI * (1 - (2 * 5447.25) / 2 ** 14))) *
+                180) /
+              Math.PI;
+            deck.setProps({
+              initialViewState: {
+                [viewport.id]: { longitude, latitude, zoom },
+              },
+            });
+          }, edge);
+          await expect
+            .poll(
+              () =>
+                canvas.evaluate((canvasElement) => {
+                  const deck = (canvasElement as HTMLCanvasElement)._deckgl;
+                  const [viewport] = deck?.getViewports() ?? [];
+                  if (!deck || !viewport) return [];
+                  return deck
+                    .pickObjects({
+                      x: 0,
+                      y: 0,
+                      width: viewport.width,
+                      height: viewport.height,
+                      layerIds: ["basemap-vector"],
+                    })
+                    .flatMap(({ object }) => {
+                      if (object.properties.name !== "Quay") return [];
+                      const [x = 0] = viewport.project(
+                        object.geometry.coordinates,
+                      );
+                      return [Math.round((x / viewport.width) * 100)];
+                    })
+                    .sort((a, b) => a - b);
+                }),
+              TWENTY_SECONDS_OR_MORE,
+            )
+            .toEqual(expectedPercentages);
+        }
+      });
       await test.step("Street names follow road sections and omit names that do not fit", async () => {
         await canvas.evaluate((canvasElement) => {
           const deck = (canvasElement as HTMLCanvasElement)._deckgl;

@@ -10,14 +10,17 @@ import type { _TextBackgroundLayer as TextBackgroundLayer } from "@deck.gl/layer
 import {
   filterLabelCollisions,
   getLabelBounds,
-  type LabelBounds,
+  LabelPlacement,
+  type CollisionCandidate,
 } from "./labelCollision";
+import type { StreetAnchor } from "./getStreetLabel";
 
 export class CollisionFilteredTextLayer extends TextLayer<
   unknown,
   {
     collisionPriority: number;
     getCollisionPriority: Accessor<unknown, number>;
+    getStreetAnchor?: (index: number) => StreetAnchor | undefined;
   }
 > {
   static layerName = "CollisionFilteredTextLayer";
@@ -97,18 +100,31 @@ export class CollisionFilteredTextLayer extends TextLayer<
         viewport,
         angle,
       );
-      if (bounds)
+      if (bounds) {
+        const streetAnchor = this.props.getStreetAnchor?.(index);
+        const clipped =
+          streetAnchor &&
+          (bounds.left < 0 ||
+            bounds.top < 0 ||
+            bounds.right > viewport.width ||
+            bounds.bottom > viewport.height);
         candidates.push({
           layer: this,
           index,
           size,
           bounds,
+          streetAnchor,
+          placement:
+            clipped ? LabelPlacement.Clipped
+            : streetAnchor?.sliding ? LabelPlacement.Sliding
+            : LabelPlacement.Fixed,
           priority: getAccessorValue(
             this.props.getCollisionPriority,
             label,
             info,
           ),
         });
+      }
     });
     return candidates;
   }
@@ -166,6 +182,7 @@ export const updateLabelCollisions = (deck: Pick<Deck, "getViewports">) => {
     (first, second) =>
       second.layer.props.collisionPriority -
         first.layer.props.collisionPriority ||
+      first.placement - second.placement ||
       second.size - first.size ||
       second.priority - first.priority,
   );
@@ -185,11 +202,10 @@ export const updateLabelCollisions = (deck: Pick<Deck, "getViewports">) => {
   layerManager.needsRedraw({ clearRedrawFlags: true });
 };
 
-type LabelCandidate = {
+type LabelCandidate = CollisionCandidate & {
   layer: CollisionFilteredTextLayer;
   index: number;
   size: number;
-  bounds: LabelBounds;
   priority: number;
 };
 const labelVisibility = new WeakMap<object, Map<number, number>>();

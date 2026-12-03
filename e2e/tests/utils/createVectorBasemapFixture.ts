@@ -95,6 +95,31 @@ export const createVectorBasemapFixture = () => {
       properties: { name, kind: "residential" },
       geometry: { type: "LineString", coordinates },
     })),
+    /* A station covers the fixed label on the lower Quay's right fragment. */
+    {
+      name: "public_transport",
+      properties: { name: "Quay station", kind: "station" },
+      geometry: { type: "Point", coordinates: [384 / 4096, 1121 / 4096] },
+    },
+    /* Both Quays cross the buffered seam at half a tile unit and round differently on either side. */
+    ...(
+      [
+        [-1, 768],
+        [3328, 4097],
+      ] as const
+    ).map(([start, end]) => ({
+      name: "street_labels",
+      properties: { name: "Quay", kind: "residential" },
+      geometry: {
+        type: "MultiLineString",
+        coordinates: [1024, 1088].map((y) =>
+          [start, end].map((x) => [
+            x,
+            Math.round(y + 0.5 + ((x - (start < 0 ? 0 : 4096)) * 129) / 1536),
+          ]),
+        ),
+      },
+    })),
     ...[
       { name: "Milton Keynes", population: 229_941, x: 0.5, y: 0.43 },
       { name: "Milton Keynes", population: 229_941, x: 0.52, y: 0.44 },

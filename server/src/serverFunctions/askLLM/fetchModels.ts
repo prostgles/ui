@@ -1,10 +1,11 @@
 import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
+import { llmModelKey } from "@common/llmUtils";
 import {
   API_ENDPOINTS,
   PROSTGLES_ASK_LLM_PATH,
   PROSTGLES_LLM_METHOD,
 } from "@common/utils";
-import { isDefined, isObject, pickKeys } from "prostgles-types";
+import { getKeys, isDefined, isObject, pickKeys } from "prostgles-types";
 import type { DBS } from "../..";
 import { refreshOpenAIModelMetadata } from "./refreshOpenAIModelMetadata";
 import { openAIEndpoints } from "./openAIResponses";
@@ -115,13 +116,16 @@ export const fetchModels = async (
   const fetchedModels = models
     .map((model: unknown) => getFetchedModel(model, provider.id))
     .filter(isDefined);
-  const unranked = provider.id === "OpenRouter" ? null : undefined;
+  if (!fetchedModels.length) return;
+  const isOpenRouter = provider.id === "OpenRouter";
+  const refreshCatalog = isOpenRouter || provider.id === sayGMProvider.id;
+  const unranked = isOpenRouter ? null : undefined;
   const modelRows = fetchedModels.map((model) => {
     const getRank = (ranking: string[]) =>
       ranking.findIndex((namePart) => {
         const latestNamePart = `${namePart}-latest`;
         const useLatestAlias =
-          provider.id === "OpenRouter" &&
+          isOpenRouter &&
           fetchedModels.some(({ name }) => name.endsWith(latestNamePart));
         return model.name.includes(useLatestAlias ? latestNamePart : namePart);
       });
@@ -133,40 +137,44 @@ export const fetchModels = async (
       agent_suitability_rank: agentRank >= 0 ? agentRank : unranked,
     } satisfies DBSSchemaForInsert["llm_models"];
   });
-  if (modelRows.length) {
-    const refreshFromCatalog =
-      provider.id === "OpenRouter" || provider.id === sayGMProvider.id;
-    /* Native model listings can omit metadata supplied by the administrator. */
-    await dbs.llm_models.insertMany(modelRows, {
-      onConflict: refreshFromCatalog ? "DoUpdate" : "DoNothing",
+  if (!refreshCatalog) {
+    /* Native listings supply initial metadata that administrators can edit. */
+    await dbs.llm_models.insertMany(modelRows, { onConflict: "DoNothing" });
+  }
+  const batches = new Map<string, typeof fetchedModels>();
+  for (const model of modelRows) {
+    const refresh = pickKeys(model, [
+      "chat_suitability_rank",
+      "agent_suitability_rank",
+      "model_created",
+    ]);
+    const fields = getKeys(refresh);
+    if (!refreshCatalog && !fields.length) continue;
+    /* An omitted rank or timestamp must survive even if a sibling row supplies it. */
+    const key = fields.join(",");
+    const batch = batches.get(key) ?? [];
+    batch.push(
+      refreshCatalog ? model : { ...pickKeys(model, llmModelKey), ...refresh },
+    );
+    batches.set(key, batch);
+  }
+  for (const batch of batches.values()) {
+    await dbs.llm_models.insertMany(batch, {
+      onConflict: {
+        action: "DoUpdate",
+        conflictColumns: llmModelKey,
+        missingColumns: "useInsertDefault",
+      },
     });
-    if (!refreshFromCatalog) {
-      const refreshFields = [
-        "chat_suitability_rank",
-        "agent_suitability_rank",
-        "model_created",
-      ] as const;
-      const modelsToRefresh = modelRows.filter((model) =>
-        refreshFields.some((field) => model[field] != null),
-      );
-      if (modelsToRefresh.length) {
-        await dbs.llm_models.updateBatch(
-          modelsToRefresh.map((model) => [
-            pickKeys(model, ["name", "provider_id"]),
-            pickKeys(model, refreshFields),
-          ]),
-        );
-      }
-      if (
-        provider.id === "OpenAI" &&
-        modelsUrl.origin === new URL(openAIEndpoints.responses).origin
-      ) {
-        await refreshOpenAIModelMetadata(
-          dbs.llm_models,
-          modelRows.map(({ name }) => name),
-        );
-      }
-    }
+  }
+  if (
+    provider.id === "OpenAI" &&
+    modelsUrl.origin === new URL(openAIEndpoints.responses).origin
+  ) {
+    await refreshOpenAIModelMetadata(
+      dbs.llm_models,
+      modelRows.map(({ name }) => name),
+    );
   }
 };
 

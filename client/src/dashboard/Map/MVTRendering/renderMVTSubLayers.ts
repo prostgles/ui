@@ -1,7 +1,12 @@
 import type { MVTLayerProps } from "deck.gl";
 import type { Feature } from "geojson";
 import type { DeckGlLibs } from "../DeckGLWrapped";
-import { getText, MVT_BUILDING_OUTLINE, MVT_LABEL_FONT } from "./MVTLayerProps";
+import {
+  getText,
+  MVT_BUILDING_OUTLINE,
+  MVT_LABEL_FONT,
+  STREET_LABEL_LAYER,
+} from "./MVTLayerProps";
 
 type TileRenderProps = Parameters<
   NonNullable<MVTLayerProps["renderSubLayers"]>
@@ -102,7 +107,7 @@ const MVT_RENDER_GROUPS = [
       "water_polygons_labels",
       "boundary_labels",
       "street_labels_points",
-      "street_labels",
+      STREET_LABEL_LAYER,
       "streets_polygons_labels",
       "public_transport",
     ],
@@ -152,7 +157,18 @@ const isOverviewFeature = ({ properties }: Feature, tileZoom: number) => {
 
 const getLabelFeatures = (features: Feature[]) => {
   const placeLabelKeys = new Set<string>();
-  return features.filter((feature) => {
+  const labelFeatures = features.flatMap((feature) =>
+    (
+      feature.properties?.layerName === STREET_LABEL_LAYER &&
+      feature.geometry.type === "MultiLineString"
+    ) ?
+      feature.geometry.coordinates.map((coordinates): Feature => ({
+        ...feature,
+        geometry: { type: "LineString", coordinates },
+      }))
+    : feature,
+  );
+  return labelFeatures.filter((feature) => {
     const label = getText(feature);
     if (!label) return false;
     if (feature.geometry.type === "Point") {

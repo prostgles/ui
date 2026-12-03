@@ -1,96 +1,118 @@
+import { _memoize } from "@deck.gl/core";
 import { MVTLayer } from "deck.gl";
-import type { AccessorFunction, GeoJsonLayer, Layer, Viewport } from "deck.gl";
-import type { Feature } from "geojson";
+import type { AccessorFunction, Layer, Viewport } from "deck.gl";
+import type { Position } from "geojson";
+import type { CollisionFilteredTextLayer } from "./CollisionFilteredTextLayer";
 import { getText, getTextSize, MVT_LABEL_FONT } from "./MVTLayerProps";
 import { getLabelBounds, type LabelBounds } from "./labelCollision";
-import { getStreetLabel } from "./getStreetLabel";
+import { getStreetLabels, type BasemapLabelFeature } from "./getStreetLabel";
+import {
+  getConnectedStreetLabels,
+  type LabelTileLayer,
+} from "./getConnectedStreetLabels";
 
 export class MVTBasemapLayer extends MVTLayer {
   static layerName = "MVTBasemapLayer";
+
+  private readonly getStreetGroups = _memoize(getConnectedStreetLabels);
 
   renderLayers() {
     super.renderLayers();
     const { viewport } = this.context;
     const { tileset } = this.state;
-    const labelLayers: GeoJsonLayer[] = [];
+    const labelLayers: LabelTileLayer[] = [];
     const geometryLayers: Layer[] = [];
-    const candidates: LabelCandidate[] = [];
     for (const tile of tileset?.tiles ?? []) {
       for (const layer of tile.layers ?? []) {
         if (!layer.id.endsWith("-labels")) {
           geometryLayers.push(layer);
           continue;
         }
-        if (!tile.isVisible) continue;
-        labelLayers.push(layer as GeoJsonLayer);
-        const project = (coordinates: number[]) =>
-          projectTilePoint(coordinates, tile.index, viewport);
-        for (const sourceFeature of layer.props.data as Feature[]) {
-          const text = getText(sourceFeature);
-          if (!text) continue;
-          const size = getTextSize(sourceFeature);
-          const width = getLabelWidth(text) * size;
-          const feature =
-            sourceFeature.geometry.type === "Point" ?
-              sourceFeature
-            : getStreetLabel(sourceFeature, project, viewport, width, size);
-          if (feature?.geometry.type !== "Point") continue;
-          const bounds = getLabelBounds(
-            project(feature.geometry.coordinates),
-            width,
-            size * 1.2,
-            viewport,
-            Number(feature.properties?.labelAngle ?? 0),
-          );
-          if (!bounds) continue;
-          candidates.push({ layerId: layer.id, feature, bounds, size, text });
-        }
+        if (tile.isVisible) labelLayers.push(layer as LabelTileLayer);
       }
     }
 
-    candidates.sort(
-      (first, second) =>
-        second.size - first.size ||
-        Number(second.feature.properties?.population ?? 0) -
-          Number(first.feature.properties?.population ?? 0) ||
-        first.text.localeCompare(second.text) ||
-        first.bounds.left - second.bounds.left ||
-        first.bounds.top - second.bounds.top,
-    );
-    const visibleLabels = new Map<string, Feature[]>();
-    for (const { layerId, feature } of candidates) {
-      const features = visibleLabels.get(layerId) ?? [];
-      features.push(feature);
-      visibleLabels.set(layerId, features);
-    }
-
+    const streetGroups =
+      viewport.zoom >= 12 ?
+        this.getStreetGroups({ layers: labelLayers })
+      : undefined;
     /* Labels from every tile must be drawn above all basemap geometry. */
     return [
       geometryLayers,
-      labelLayers.map((layer) => {
-        const features = visibleLabels.get(layer.id) ?? [];
-        const getCollisionPriority: AccessorFunction<unknown, number> = (
-          _label,
-          { index },
-        ) => Number(features[index]?.properties?.population ?? 0);
-        return layer.clone({
-          data: features,
-          _subLayerProps: {
-            ...layer.props._subLayerProps,
-            "points-text": {
-              ...layer.props._subLayerProps?.["points-text"],
-              getCollisionPriority,
-            },
-          },
-        });
-      }),
+      labelLayers.map((layer) =>
+        renderTileLabels(layer, viewport, streetGroups),
+      ),
     ];
   }
 }
 
+const renderTileLabels = (
+  layer: LabelTileLayer,
+  viewport: Viewport,
+  streetGroups: Map<Position[], Position[]> | undefined,
+) => {
+  const project = (coordinates: number[]) =>
+    projectTilePoint(coordinates, layer.props.tile.index, viewport);
+  const candidates: LabelCandidate[] = [];
+  for (const sourceFeature of layer.props.data) {
+    const text = getText(sourceFeature);
+    if (!text) continue;
+    const size = getTextSize(sourceFeature);
+    const width = getLabelWidth(text) * size;
+    const labels =
+      sourceFeature.geometry.type === "Point" ? [sourceFeature]
+      : streetGroups ?
+        getStreetLabels(
+          sourceFeature,
+          project,
+          viewport,
+          width,
+          size,
+          streetGroups,
+        )
+      : [];
+    for (const feature of labels) {
+      if (feature.geometry.type !== "Point") continue;
+      const bounds = getLabelBounds(
+        project(feature.geometry.coordinates),
+        width,
+        size * 1.2,
+        viewport,
+        Number(feature.properties?.labelAngle ?? 0),
+      );
+      if (bounds) candidates.push({ feature, bounds, size, text });
+    }
+  }
+
+  candidates.sort(
+    (first, second) =>
+      second.size - first.size ||
+      Number(second.feature.properties?.population ?? 0) -
+        Number(first.feature.properties?.population ?? 0) ||
+      first.text.localeCompare(second.text) ||
+      first.bounds.left - second.bounds.left ||
+      first.bounds.top - second.bounds.top,
+  );
+  const features = candidates.map(({ feature }) => feature);
+  const getCollisionPriority: AccessorFunction<unknown, number> = (
+    _label,
+    { index },
+  ) => Number(features[index]?.properties?.population ?? 0);
+  return layer.clone({
+    data: features,
+    _subLayerProps: {
+      ...layer.props._subLayerProps,
+      "points-text": {
+        ...layer.props._subLayerProps?.["points-text"],
+        getCollisionPriority,
+        getStreetAnchor: (index: number) => features[index]?.streetAnchor,
+      } satisfies Partial<CollisionFilteredTextLayer["props"]>,
+    },
+  });
+};
+
 type LabelCandidate = {
-  layerId: string;
-  feature: Feature;
+  feature: BasemapLabelFeature;
   bounds: LabelBounds;
   size: number;
   text: string;

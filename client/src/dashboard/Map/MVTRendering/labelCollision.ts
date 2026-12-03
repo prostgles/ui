@@ -1,12 +1,31 @@
 import type { Viewport } from "deck.gl";
+import type { StreetAnchor } from "./getStreetLabel";
 
-export const filterLabelCollisions = <
-  Candidate extends { bounds: LabelBounds },
->(
+export enum LabelPlacement {
+  Fixed,
+  Sliding,
+  Clipped,
+}
+
+export type CollisionCandidate = {
+  bounds: LabelBounds;
+  streetAnchor: StreetAnchor | undefined;
+  placement: LabelPlacement;
+};
+
+export const filterLabelCollisions = <Candidate extends CollisionCandidate>(
   candidates: Candidate[],
 ): Candidate[] => {
   const acceptedBounds: LabelBounds[] = [];
-  return candidates.filter(({ bounds }) => {
+  const labeledPaths = new Set<StreetAnchor["path"]>();
+  const readableStreets = new Set<StreetAnchor["street"]>();
+  return candidates.filter(({ bounds, streetAnchor, placement }) => {
+    if (
+      streetAnchor &&
+      (labeledPaths.has(streetAnchor.path) ||
+        (streetAnchor.sliding && readableStreets.has(streetAnchor.street)))
+    )
+      return false;
     if (
       acceptedBounds.some(
         (other) =>
@@ -18,6 +37,11 @@ export const filterLabelCollisions = <
     )
       return false;
     acceptedBounds.push(bounds);
+    if (streetAnchor) {
+      labeledPaths.add(streetAnchor.path);
+      if (placement !== LabelPlacement.Clipped)
+        readableStreets.add(streetAnchor.street);
+    }
     return true;
   });
 };

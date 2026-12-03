@@ -1,23 +1,32 @@
 import type { Viewport } from "deck.gl";
-import type { Feature } from "geojson";
-import { getLabelBounds } from "./labelCollision";
+import type { Feature, Position } from "geojson";
 
-export const getStreetLabel = (
+export type StreetAnchor = {
+  street: Position[];
+  path: Position[];
+  sliding: boolean;
+};
+export type BasemapLabelFeature = Feature & { streetAnchor?: StreetAnchor };
+
+export const getStreetLabels = (
   feature: Feature,
   project: (coordinates: number[]) => number[],
   viewport: Viewport,
   textWidth: number,
   textSize: number,
-): Feature | undefined => {
-  if (viewport.zoom < 12) return;
+  streetGroups: Map<Position[], Position[]>,
+): BasemapLabelFeature[] => {
   const { geometry } = feature;
   const paths =
     geometry.type === "LineString" ? [geometry.coordinates]
     : geometry.type === "MultiLineString" ? geometry.coordinates
     : [];
-  let placement: { feature: Feature; length: number } | undefined;
-  for (const coordinates of paths) {
-    const points = coordinates.map((position) => ({
+  type Placement = { feature: BasemapLabelFeature; length: number };
+  let fixed: Placement | undefined;
+  let visible: Placement | undefined;
+  for (const path of paths) {
+    const street = streetGroups.get(path);
+    const points = path.map((position) => ({
       position,
       screen: project(position),
     }));
@@ -28,43 +37,44 @@ export const getStreetLabel = (
       if (!first || !last) return;
       const [startX = 0, startY = 0] = first.screen;
       const [endX = 0, endY = 0] = last.screen;
-      const visibleRange = getVisibleLineRange(
-        first.screen,
-        last.screen,
-        viewport,
-      );
-      if (!visibleRange) return;
-      const [start, end] = visibleRange;
-      const length = Math.hypot(endX - startX, endY - startY) * (end - start);
-      if (length < textWidth + 8 || length <= (placement?.length ?? 0)) return;
-      const middle = (start + end) / 2;
-      const position = first.position.map(
-        (value, index) =>
-          value + ((last.position[index] ?? value) - value) * middle,
-      );
-      const [x = 0, y = 0] = position;
-      if (x < 0 || x >= 1 || y < 0 || y >= 1) return;
+      const length = Math.hypot(endX - startX, endY - startY);
+      if (length < textWidth + 8) return;
+      const range = getVisibleLineRange(first.screen, last.screen, viewport);
+      if (!range) return;
+      const [start, end] = range;
       let angle = (Math.atan2(startY - endY, endX - startX) * 180) / Math.PI;
       if (angle > 90) angle -= 180;
       if (angle < -90) angle += 180;
+      const getLabel = (fraction: number, sliding: boolean) => {
+        const coordinates = first.position.map(
+          (value, index) =>
+            value + ((last.position[index] ?? value) - value) * fraction,
+        );
+        const [x = 0, y = 0] = coordinates;
+        if (x < 0 || x >= 1 || y < 0 || y >= 1) return;
+        return {
+          ...feature,
+          geometry: { type: "Point", coordinates },
+          properties: { ...feature.properties, labelAngle: angle },
+          ...(street && { streetAnchor: { street, path, sliding } }),
+        } satisfies BasemapLabelFeature;
+      };
+      const fixedLabel =
+        street && start <= 0.5 && end >= 0.5 && length > (fixed?.length ?? 0) ?
+          getLabel(0.5, false)
+        : undefined;
+      if (fixedLabel) fixed = { feature: fixedLabel, length };
+
+      const visibleLength = length * (end - start);
       if (
-        !getLabelBounds(
-          project(position),
-          textWidth,
-          textSize * 1.2,
-          viewport,
-          angle,
-        )
+        visibleLength < textWidth + 8 ||
+        visibleLength <= (visible?.length ?? 0)
       )
         return;
-      placement = {
-        length,
-        feature: {
-          ...feature,
-          geometry: { type: "Point", coordinates: position },
-          properties: { ...feature.properties, labelAngle: angle },
-        },
-      };
+      const middle = (start + end) / 2;
+      const label =
+        middle === 0.5 && fixedLabel ? fixedLabel : getLabel(middle, true);
+      if (label) visible = { feature: label, length: visibleLength };
     };
     for (const point of points) {
       const first = run.at(0);
@@ -93,13 +103,16 @@ export const getStreetLabel = (
     }
     placeRun();
   }
-  return placement?.feature;
+  const labels = fixed ? [fixed.feature] : [];
+  if (visible && visible.feature !== fixed?.feature)
+    labels.push(visible.feature);
+  return labels;
 };
 
-const getVisibleLineRange = (
+export const getVisibleLineRange = (
   first: number[],
   last: number[],
-  viewport: Viewport,
+  viewport: Pick<Viewport, "width" | "height">,
 ) => {
   let start = 0;
   let end = 1;

@@ -22,6 +22,7 @@ type MVTFeatureProps = {
 export const MVT_BACKGROUND_COLOR: [number, number, number] = [227, 225, 210];
 export const MVT_BUILDING_OUTLINE: [number, number, number] = [161, 160, 150];
 export const MVT_LABEL_FONT = { family: "Arial, sans-serif", weight: 600 };
+export const STREET_LABEL_LAYER = "street_labels";
 
 export const MVT_COLORS = new Map<string, [number, number, number]>([
   /* Organic Maps' default light palette. */
@@ -293,7 +294,7 @@ const getLabelText = (props: MVTFeatureProps) => {
   if (layerName === "street_labels_points") {
     return ref?.trim() ? ref : "";
   }
-  if (layerName === "street_labels") return name;
+  if (layerName === STREET_LABEL_LAYER) return name;
 
   if (layerName === "streets_polygons_labels") {
     if (kind === "runway" || kind === "taxiway") return name;
@@ -331,7 +332,7 @@ export const getTextSize = (f: Feature) => {
   if (layerName === "water_polygons_labels") return 13;
   if (layerName === "boundary_labels") return 12;
   if (layerName === "street_labels_points") return 11;
-  if (layerName === "street_labels") return 11;
+  if (layerName === STREET_LABEL_LAYER) return 11;
   if (layerName === "streets_polygons_labels") return 11;
   if (layerName === "public_transport") return 12;
 

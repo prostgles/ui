@@ -1,4 +1,5 @@
 import type { TableConfig } from "prostgles-server";
+import { llmModelKey } from "@common/llmUtils";
 import type { JSONB } from "prostgles-types";
 import { tableConfigAgenticWorkflow } from "../tableConfigAgenticWorkflow";
 import { tableConfigLlmChats } from "./tableConfigLlmChats";
@@ -211,7 +212,7 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
     indexes: {
       unique_model_name: {
         unique: true,
-        columns: "name, provider_id",
+        columns: llmModelKey.join(", "),
       },
     },
   },

@@ -1,4 +1,5 @@
 import type { DBSSchemaForInsert } from "@common/publishUtils";
+import { llmModelKey } from "@common/llmUtils";
 import { isDeepStrictEqual } from "node:util";
 import { getKeys, includes, omitKeys, pickKeys } from "prostgles-types";
 import type { DBS } from "..";
@@ -135,7 +136,7 @@ const syncCustomProvider = async (
       {
         onConflict:
           Object.values(metadata).some((value) => value !== undefined) ?
-            { action: "DoUpdate", conflictColumns: ["name", "provider_id"] }
+            { action: "DoUpdate", conflictColumns: llmModelKey }
           : "DoNothing",
       },
     );

@@ -1852,6 +1852,7 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
                   },
                 },
               },
+              { id: "gpt-6.2-sol", available: true },
               { id: "upcoming-model", available: false },
             ],
           }
@@ -1913,6 +1914,20 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
     });
     const catalogModelFilter = { provider_id: "OpenAI", name: "gpt-6.2-sol" };
     await state.db.llm_models!.insert(catalogModelFilter);
+    /* Refresh catalog metadata while keeping ranks the catalog cannot supply. */
+    await state.db.llm_models!.insertMany([
+      {
+        provider_id: "SayGM",
+        name: "chat-model",
+        chat_suitability_rank: 4,
+        agent_suitability_rank: 5,
+      },
+      {
+        provider_id: "SayGM",
+        name: "gpt-6.2-sol",
+        agent_suitability_rank: 6,
+      },
+    ]);
     for (const provider of [
       {
         id: "OpenAI",
@@ -1999,12 +2014,22 @@ test("LLM credential checks fetch models with provider-specific URLs, headers an
       ]);
     }
     expect(
-      await state.db.llm_models!.find({ provider_id: "SayGM" }),
+      await state.db.llm_models!.find(
+        { provider_id: "SayGM" },
+        { orderBy: { name: 1 } },
+      ),
     ).toMatchObject([
       {
         name: "chat-model",
+        chat_suitability_rank: 4,
+        agent_suitability_rank: 5,
         mcp_tool_support: true,
         pricing_info: { input: 0.5, output: 2 },
+      },
+      {
+        name: "gpt-6.2-sol",
+        chat_suitability_rank: 2,
+        agent_suitability_rank: 6,
       },
     ]);
     expect(
