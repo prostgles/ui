@@ -1,5 +1,5 @@
 const SECOND = 1e3;
-import { WebSocket } from "ws";
+import { WebsocketClient, isWsFormattedMarkPriceUpdateArray } from "binance";
 
 const FUNDING_SYMBOLS = [
   "BTCUSDT",
@@ -40,15 +40,14 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
   }
 
   if (realtimeFutures) {
-    const socket = new WebSocket(
-      "wss://fstream.binance.com/ws/!markPrice@arr@1s",
-    );
-    socket.onmessage = async (rawData) => {
-      const dataItems = JSON.parse(rawData.data as string) as any[];
-      const data = dataItems.map((data) => ({
-        symbol: data.s,
-        price: data.p,
-        timestamp: new Date(data.E),
+    /** WebsocketClient uses the current Binance USD-M routes and reconnects automatically */
+    const wsClient = new WebsocketClient({ beautify: true });
+    wsClient.on("formattedMessage", async (message) => {
+      if (!isWsFormattedMarkPriceUpdateArray(message)) return;
+      const data = message.map((item) => ({
+        symbol: item.symbol,
+        price: item.markPrice,
+        timestamp: new Date(item.eventTime),
       }));
       console.log(`db.symbols.insert ${data.length} items`);
       await db.symbols.insertMany(
@@ -60,7 +59,8 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
       );
 
       await db.futures.insertMany(data);
-    };
+    });
+    wsClient.subscribe("!markPrice@arr@1s", "usdm");
   }
 
   const frequency = 20 * SECOND;
