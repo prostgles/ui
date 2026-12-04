@@ -1,244 +1,86 @@
+import type { TableWindowInsertModel } from "@common/DashboardTypes";
+import type { InternalColumnFormat } from "@common/managedTableSchema";
+import { HTML_COLUMN_ALLOWED_STYLES } from "@common/htmlColumnStyles";
+import { getAge } from "@common/utils";
+import { SvgIcon } from "@components/SvgIcon";
+import { FlexRowWrap } from "@components/Flex";
+import { MarkdownWithPluginsPopupBtn } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
+import type {
+  FILE_TABLE_SELECT,
+  FilesTableRow,
+} from "@components/MediaViewer/managedTableUtils";
+import { MediaViewer } from "@components/MediaViewer/MediaViewer";
+import { MonacoLogsWithFullscreen } from "@components/MonacoLogs/MonacoLogsWithFullscreen";
+import { QRCodeImage } from "@components/QRCodeImage";
 import {
   includes,
+  isObject,
+  omitKeys,
   type AnyObject,
   type DBSchemaTable,
-  type JSONB,
   type ValidatedColumnInfo,
 } from "prostgles-types";
 import React from "react";
 import sanitizeHtml from "sanitize-html";
-import { getAge } from "@common/utils";
-import { MediaViewer } from "@components/MediaViewer/MediaViewer";
-import { QRCodeImage } from "@components/QRCodeImage";
+import { DoclingDocumentViewerPopupBtn } from "src/dashboard/AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
+import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
+import { dateAsYMD_Time } from "../../../Charts";
+import { PrglContext } from "@pages/ProjectConnection/PrglContextProvider";
+import { getAuditExecutionName } from "../../../AuditTrail/getAuditExecutionName";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import { StyledInterval } from "../../../W_SQL/customRenderers";
-import type { RenderedColumn } from "../../tableUtils/onRenderColumn";
-import type { ColumnConfig } from "../ColumnMenu";
-import type { TableWindowInsertModel } from "@common/DashboardTypes";
-import { FlexRowWrap } from "@components/Flex";
-import type { columnDisplayFormatSchema } from "@common/columnDisplayFormat.schema";
+import type {
+  RenderColumnProps,
+  RenderedColumn,
+} from "../../RenderColumn/RenderColumn";
+import {
+  getColumnButtonColors,
+  getColumnValueStyle,
+} from "../../RenderColumn/StyledTableColumn";
 
-// const CurrencySchema = {
-//   type: {
-//     title: "Format",
-//     enum: ["Currency"],
-//     description: "With currency symbol",
-//   },
-//   params: {
-//     oneOfType: [
-//       {
-//         mode: { enum: ["Fixed"], title: "Type" },
-//         metricPrefix: {
-//           type: "boolean",
-//           title: "Use Metric Prefix",
-//           optional: true,
-//         },
-//         currencyCode: {
-//           type: "string",
-//           title: "Currency code",
-//           description: "EUR, GBP, USD, etc...",
-//         },
-//       },
-//       {
-//         mode: { enum: ["From column"], title: "Type" },
-//         metricPrefix: {
-//           type: "boolean",
-//           title: "Use Metric Prefix",
-//           optional: true,
-//         },
-//         currencyCodeField: {
-//           type: "string",
-//           title: "Currency Field",
-//           description:
-//             "Column containint the currency code (EUR, GBP, USD, etc...)",
-//         },
-//       },
-//     ],
-//   },
-// } as const satisfies JSONB.ObjectType["type"];
+import { FileAnnotationViewer } from "../../ManagedColumn/FileAnnotationViewer";
+import { AlertFieldSummary } from "../../ManagedColumn/Alerts/AlertFieldSummary";
+import { ActionColumns } from "./ActionColumns";
+import { JSONDiffPopup } from "./JSONDiffPopup";
+import { JSONSummary } from "./JSONSummary";
+import {
+  getColumnFormat,
+  getJSONDiffDataKey,
+  getMappedValueColumn,
+} from "./getFormatColumnSelect";
+import { Avatar } from "./Avatar";
+import {
+  HTML_COLUMN_ALLOWED_TAGS,
+  type UserColumnFormat,
+} from "@common/columnDisplayFormat.schema";
+import { formatFileSize } from "src/utils/formatFileSize";
+import { isNumericValue } from "src/utils/isNumericValue";
+import { MarkdownColumn } from "./MarkdownColumn";
+import { StopwatchColumn } from "./StopwatchColumn";
 
-// const MediaSchema = {
-//   type: {
-//     enum: ["Media"],
-//     title: "Format",
-//     description: "Display media (video/image/audio) from URL",
-//   },
-//   params: {
-//     optional: true,
-//     oneOfType: [
-//       {
-//         type: {
-//           title: "Content type",
-//           enum: ["Auto"],
-//           description: "Auto detect from URL and headers (default)",
-//         },
-//       },
-//       {
-//         type: {
-//           title: "Content type",
-//           enum: ["Fixed"],
-//           description: "Fixed",
-//         },
-//         fixedContentType: {
-//           type: "string",
-//           title: "Fixed content type",
-//           allowedValues: ContentTypes,
-//         },
-//       },
-//       {
-//         type: {
-//           title: "Content type",
-//           enum: ["From column"],
-//           description: "From column",
-//         },
-//         contentTypeColumnName: {
-//           title: "MIME column",
-//           type: "string",
-//           description:
-//             "Column that contains valid extesion values (img, mp4, mp3, ...)",
-//         },
-//       },
-//       {
-//         type: {
-//           title: "Content type",
-//           enum: ["From URL Extension"],
-//           description: "From URL Extension (e.g. .png, .mp4)",
-//         },
-//       },
-//     ],
-//   },
-// } as const satisfies JSONB.JSONBSchema["type"];
-
-const tryParseNumber = (v) => {
-  if (typeof v === "string" && v.length && Number.isFinite(+v)) {
-    return +v;
-  }
-  return v;
-};
-
-// export const columnDisplayFormatSchema = {
-//   title: "Display format",
-//   description: "Control how data is displayed",
-//   oneOfType: [
-//     {
-//       type: {
-//         enum: ["NONE"],
-//         title: "Format",
-//         description: "Display data as is. Default",
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["URL"],
-//         title: "Format",
-//         description: "Clickable URL",
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["Email"],
-//         title: "Format",
-//         description: "Email link",
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["Tel"],
-//         title: "Format",
-//         description: "Telephone number link",
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["QR Code"],
-//         title: "Format",
-//         description: "Display a URL as an image",
-//       },
-//     },
-//     CurrencySchema,
-//     {
-//       type: {
-//         enum: ["Metric Prefix"],
-//         title: "Format",
-//         description: "Display large numbers with metric prefixes (e.g. 1.2K)",
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["UNIX Timestamp"],
-//         title: "Format",
-//         description: "Display unix timestamp as datetime",
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["Age"],
-//         title: "Format",
-//         description: "Display time difference between now and the value",
-//       },
-//       params: {
-//         optional: true,
-//         type: {
-//           variant: {
-//             title: "Variant",
-//             description: "Short shows top two biggest units",
-//             enum: ["short", "full"],
-//           },
-//         },
-//       },
-//     },
-//     {
-//       type: {
-//         enum: ["HTML"],
-//         title: "Format",
-//         description: "Display string as sanitised HTML",
-//       },
-//       params: {
-//         type: {
-//           noSanitize: {
-//             type: "boolean",
-//             title: "Do not sanitize HTML",
-//             description: "Leave unchecked if you understand the risks",
-//             optional: true,
-//           },
-//           allowedHTMLTags: {
-//             title: "Allowed HTML Tags",
-//             type: "string[]",
-//             allowedValues: [
-//               { key: "img", label: "Image" },
-//               { key: "video", label: "Video" },
-//               { key: "audio", label: "Audio" },
-//               { key: "svg", label: "SVG" },
-//               { key: "path", label: "Path (SVG)" },
-//             ].map((v) => v.key),
-//             description: "List of allowed HTML tags. E.g.: div, p, html",
-//             optional: true,
-//           },
-//         },
-//       },
-//     },
-//     MediaSchema,
-//   ],
-// } as const satisfies JSONB.JSONBSchema;
-
-export type ColumnFormat = JSONB.GetSchemaType<
-  typeof columnDisplayFormatSchema
->;
+export type ColumnFormat = UserColumnFormat | InternalColumnFormat;
 
 const _ensureAITypesAreInSync = {} as Exclude<
-  ColumnFormat,
+  UserColumnFormat,
   { type: "NONE" | "UNIX Timestamp" }
 > satisfies NonNullable<TableWindowInsertModel["columns"]>[number]["format"];
 _ensureAITypesAreInSync;
 
+type RenderDataContext = {
+  column: RenderedColumn;
+  table: DBSchemaTableWithOptions;
+  barchartVals: RenderColumnProps["barchartVals"];
+};
+
 type ColumnRenderer = {
   type: ColumnFormat["type"];
+  isNumericFormat?: true;
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
-  match?: (table: DBSchemaTable, column: ColumnConfig) => boolean | undefined;
+  match?: (table: DBSchemaTable, columnName: string) => boolean | undefined;
   render: (
     value: any,
     row: AnyObject,
-    c: RenderedColumn,
+    ctx: RenderDataContext,
     format: ColumnFormat,
     maxCellChars: number,
   ) => React.ReactNode;
@@ -246,14 +88,14 @@ type ColumnRenderer = {
 
 type FormattedColRender<F extends ColumnFormat> = Pick<
   ColumnRenderer,
-  "match"
+  "match" | "isNumericFormat"
 > & {
   type: F["type"];
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
   render: (
     value: any,
     row: AnyObject,
-    c: RenderedColumn,
+    ctx: RenderDataContext,
     format: F,
     maxCellChars: number,
   ) => any;
@@ -268,26 +110,229 @@ const removeQuotes = (value: string | number | null) => {
     : v;
 };
 
-const HREFRender: FormattedColRender<any>["render"] = (v, r, c) => (
-  <a
-    href={
-      (c.format?.type === "Email" ? "mailto:"
-      : c.format?.type === "Tel" ? "tel:"
-      : "") + removeQuotes(v)
-    }
-    target="_blank"
-    rel="noreferrer"
-  >
-    {removeQuotes(v)}
-  </a>
-);
+const HREFRender = (
+  value: string | number | null,
+  row: AnyObject,
+  _ctx: RenderDataContext,
+  format: Extract<ColumnFormat, { type: "URL" | "Email" | "Tel" }> | undefined,
+) => {
+  const urlColumn =
+    format?.type === "URL" ? format.params?.urlColumn : undefined;
+  const linkText = format?.type === "URL" ? format.params?.linkText : undefined;
+  const url = removeQuotes(urlColumn ? row[urlColumn] : value);
+  const text = removeQuotes(value);
+  if ((urlColumn || linkText) && !url.trim()) return text;
+  return (
+    <a
+      href={
+        (format?.type === "Email" ? "mailto:"
+        : format?.type === "Tel" ? "tel:"
+        : "") + url
+      }
+      target="_blank"
+      rel="noreferrer"
+    >
+      {linkText || text}
+    </a>
+  );
+};
 
 const metricPrefixOptions = {
   notation: "compact",
   compactDisplay: "short",
 } as const;
 
+const percentageFormatter = new Intl.NumberFormat(undefined, {
+  style: "unit",
+  unit: "percent",
+});
+
+const renderDiff: FormattedColRender<
+  Extract<ColumnFormat, { type: "JSON Diff" | "Text Diff" }>
+>["render"] = (value, row, { column }, { type, params }, maxCellChars) => {
+  if (
+    row[params.oldColumn] === undefined ||
+    row[params.newColumn] === undefined
+  ) {
+    return (
+      <RenderValue
+        column={column.computedConfig ?? column.info}
+        value={value}
+        maxLength={maxCellChars}
+      />
+    );
+  }
+  return (
+    <JSONDiffPopup
+      language={type === "Text Diff" ? "plaintext" : "json"}
+      oldValue={row[params.oldColumn]}
+      newValue={row[params.newColumn]}
+      changes={row[getJSONDiffDataKey(column.name)]}
+    />
+  );
+};
+
+const renderActions = (
+  _value: unknown,
+  row: AnyObject,
+  { table, column }: RenderDataContext,
+) => <ActionColumns column={column} row={row} table={table} />;
+
+const AuditExecutionName = ({ row }: { row: AnyObject }) => {
+  const prgl = React.useContext(PrglContext);
+  return getAuditExecutionName(row, prgl?.methods);
+};
+
+/* Card titles and linked-record labels can contain text, but no nested controls. */
+export const renderColumnLabel = (
+  column: Omit<RenderedColumn, "label">,
+  row: AnyObject,
+) => {
+  const format = getColumnFormat(column);
+  const value =
+    row[
+      format?.type === "Mapped" ?
+        getMappedValueColumn(column, format)
+      : column.name
+    ];
+  if (format?.type === "Mapped" && value != null && typeof value !== "object") {
+    const key = String(value);
+    const { values, defaultIcon } = format.params;
+    const display = Object.hasOwn(values, key) ? values[key] : undefined;
+    const icon = display?.icon ?? defaultIcon;
+    return (
+      <span className="flex-row ai-center gap-p5">
+        {icon && (
+          <SvgIcon
+            icon={icon}
+            size={16}
+            className={
+              display?.color ? `btn-color-${display.color}` : undefined
+            }
+            style={{ color: "var(--color, currentColor)" }}
+          />
+        )}
+        {display?.title ?? key}
+      </span>
+    );
+  }
+  if (
+    format?.type === "Internal" &&
+    format.params.component === "AuditExecutionName"
+  ) {
+    return <AuditExecutionName row={row} />;
+  }
+  return <RenderValue column={column.info ?? column} value={value} />;
+};
+
 export const DISPLAY_FORMATS = [
+  {
+    type: "Mapped",
+    tsDataType: undefined,
+    render: (_value, row, { column }) => renderColumnLabel(column, row),
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Mapped" }>>,
+  {
+    type: "Avatar",
+    tsDataType: ["string"],
+    render: (value, row, { column, table }, { params }) => (
+      <Avatar
+        value={value}
+        row={row}
+        column={column}
+        table={table}
+        params={params}
+      />
+    ),
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Avatar" }>>,
+  {
+    type: "ActionColumns",
+    tsDataType: undefined,
+    render: renderActions,
+  } satisfies FormattedColRender<
+    Extract<ColumnFormat, { type: "ActionColumns" }>
+  >,
+  {
+    type: "Action",
+    tsDataType: undefined,
+    render: renderActions,
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Action" }>>,
+  {
+    type: "Internal",
+    tsDataType: undefined,
+    render: (value, row, context, { params }, maxCellChars) => {
+      const { column, table } = context;
+      if (params.component === "Alert") {
+        return (
+          <AlertFieldSummary
+            field={params.field}
+            value={value}
+            maxLength={maxCellChars}
+          />
+        );
+      }
+      if (params.component === "ActionColumns") {
+        return renderActions(value, row, context);
+      }
+      if (params.component === "FileAnnotation") {
+        return (
+          <FileAnnotationViewer
+            value={row[params.dataKey]}
+            fallbackValue={value}
+            tableName={params.tableName}
+            maxCellChars={maxCellChars}
+          />
+        );
+      }
+
+      if (params.component !== "File") return renderColumnLabel(column, row);
+      const fileValue = row[params.dataKey];
+      const joinedValue = Array.isArray(fileValue) ? fileValue[0] : fileValue;
+      const joinedFile =
+        isObject(joinedValue) ?
+          (joinedValue as Pick<
+            Partial<FilesTableRow>,
+            keyof typeof FILE_TABLE_SELECT
+          >)
+        : undefined;
+      const fileId = joinedFile?.id ?? value;
+      if (typeof fileId !== "string" || !fileId) return null;
+      return (
+        <MediaViewer
+          fileId={fileId}
+          name={joinedFile?.original_name}
+          content_type={joinedFile?.content_type}
+          style={{ maxHeight: "100%" }}
+          context={{ table, columnName: column.name, row }}
+        />
+      );
+    },
+  } satisfies FormattedColRender<InternalColumnFormat>,
+  {
+    type: "JSON Summary",
+    tsDataType: ["any"],
+    render: (value, row, { column, table, barchartVals }, { params }) => (
+      <JSONSummary
+        value={value}
+        path={params.path}
+        title={column.label ?? column.info?.label ?? column.name}
+        buttonStyle={getColumnButtonColors(
+          getColumnValueStyle({ column, table, row, barchartVals }),
+        )}
+      />
+    ),
+  } satisfies FormattedColRender<
+    Extract<ColumnFormat, { type: "JSON Summary" }>
+  >,
+  {
+    type: "JSON Diff",
+    tsDataType: ["any"],
+    render: renderDiff,
+  },
+  {
+    type: "Text Diff",
+    tsDataType: ["string"],
+    render: renderDiff,
+  },
   {
     type: "NONE",
     tsDataType: undefined,
@@ -307,29 +352,60 @@ export const DISPLAY_FORMATS = [
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Tel" }>>,
   {
     type: "Metric Prefix",
+    isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue: any) => {
-      const v = tryParseNumber(rawValue);
-      if (!Number.isFinite(v)) return rawValue;
+      if (!isNumericValue(rawValue)) return rawValue;
       const formatter = new Intl.NumberFormat(undefined, metricPrefixOptions);
-      return formatter.format(v); // 1.2K, 1.2M, 1.2B, etc
+      return formatter.format(rawValue);
     },
   },
   {
+    type: "Percentage",
+    isNumericFormat: true,
+    tsDataType: ["number", "string"],
+    render: (value) =>
+      isNumericValue(value) ? percentageFormatter.format(value) : value,
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Percentage" }>>,
+  {
+    type: "File size",
+    isNumericFormat: true,
+    tsDataType: ["number", "string"],
+    render: (rawValue, _row, _ctx, { params }) => {
+      if (!isNumericValue(rawValue) || Number(rawValue) < 0) return rawValue;
+      return formatFileSize(Number(rawValue), params?.sourceUnit);
+    },
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "File size" }>>,
+  {
     type: "Media",
     tsDataType: ["string", "string[]"],
-    render: (valueOrValues, row, c, f) => {
+    render: (valueOrValues, row, ctx, f) => {
       const mediaFormat = f;
-      const params = mediaFormat.params;
+      const { contentType, titleColumn } = mediaFormat.params;
+      const name = titleColumn ? row[titleColumn] : undefined;
+      const isTableColumn = !ctx.column.computedConfig && !ctx.column.nested;
       const onRender = (v: string) => (
         <MediaViewer
           key={v}
           url={v}
           style={{ maxHeight: "100%" }}
+          name={name}
           content_type={
-            params?.type === "Fixed" ? params.fixedContentType
-            : params?.type === "From column" && params.contentTypeColumnName ?
-              row[params.contentTypeColumnName]
+            contentType?.mode === "Fixed" ? contentType.fixedContentType
+            : (
+              contentType?.mode === "From column" &&
+              contentType.contentTypeColumnName
+            ) ?
+              row[contentType.contentTypeColumnName]
+            : undefined
+          }
+          context={
+            isTableColumn ?
+              {
+                table: ctx.table,
+                columnName: ctx.column.name,
+                row,
+              }
             : undefined
           }
           // onPrevOrNext={!allowMediaSkip ? undefined : (increment) => {
@@ -352,37 +428,60 @@ export const DISPLAY_FORMATS = [
   {
     type: "URL",
     tsDataType: ["string"],
-    match: (t, c) =>
-      t.isFileTable && ["cloud_url", "signed_url"].includes(c.name),
+    match: (t, columnName) =>
+      t.isFileTable && ["cloud_url", "signed_url"].includes(columnName),
     render: HREFRender,
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "URL" }>>,
   {
     type: "QR Code",
     tsDataType: ["string"],
-    render: (v, r, c, p, maxCellChars) => {
+    render: (v, r, { column }, p, maxCellChars) => {
       // Using "90px" because default max row height is 100px
       return v?.toString().trim().length ?
           <QRCodeImage url={v} size={90} variant="table-cell" />
-        : <RenderValue column={c} value={v} maxLength={maxCellChars} />;
+        : <RenderValue
+            column={column.computedConfig ?? column.info}
+            value={v}
+            maxLength={maxCellChars}
+          />;
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "QR Code" }>>,
   {
+    type: "Markdown",
+    tsDataType: ["string"],
+    render: (v) => {
+      return <MarkdownColumn key={v} content={v ?? ""} />;
+    },
+  } satisfies FormattedColRender<
+    Extract<ColumnFormat, { type: "Markdown" | "MarkdownPopup" }>
+  >,
+  {
+    type: "MarkdownPopup",
+    tsDataType: ["string"],
+    render: (v) => {
+      return <MarkdownWithPluginsPopupBtn content={v} />;
+    },
+  } satisfies FormattedColRender<
+    Extract<ColumnFormat, { type: "Markdown" | "MarkdownPopup" }>
+  >,
+  {
     type: "HTML",
     tsDataType: ["string"],
-    render: (v, c, rc, p) => {
+    render: (value) => {
       return (
         <div
-          className="relative min-w-0 min-h-0"
+          className="HTMLColumn relative min-w-0 min-h-0"
+          style={{
+            contain: "layout paint style",
+            overflow: "hidden",
+            maxWidth: "100%",
+          }}
           dangerouslySetInnerHTML={{
-            __html:
-              c.noSanitize ?
-                (v ?? "")
-              : sanitizeHtml(v, {
-                  allowedTags: sanitizeHtml.defaults.allowedTags.concat(
-                    p.params.allowedHTMLTags ?? [],
-                  ),
-                  parser: { lowerCaseAttributeNames: false },
-                }),
+            __html: sanitizeHtml(typeof value === "string" ? value : "", {
+              allowedTags: HTML_COLUMN_ALLOWED_TAGS,
+              allowedAttributes: { "*": ["style"] },
+              allowedStyles: { "*": HTML_COLUMN_ALLOWED_STYLES },
+            }),
           }}
         />
       );
@@ -413,44 +512,90 @@ export const DISPLAY_FORMATS = [
   {
     type: "Age",
     tsDataType: ["string", "number"],
-    render: (v, c, rc, p) => {
-      if (v) {
-        const age = getAge(+new Date(v), Date.now(), true);
-        return (
-          <StyledInterval value={age} mode={p.params?.variant ?? "short"} />
-        );
-      }
-
-      return v;
+    render: (value, row, context, { params }) => {
+      if (value === null || value === undefined || value === "") return value;
+      const date = new Date(value);
+      if (!Number.isFinite(date.getTime())) return value;
+      const age = (
+        <StyledInterval
+          value={omitKeys(getAge(+date, Date.now(), true), ["milliseconds"])}
+          mode={params?.variant ?? "short"}
+          showAgo={params?.showAgo ?? false}
+        />
+      );
+      return params?.showTimestamp ?
+          <span className="flex-col">
+            <time dateTime={date.toISOString()} title={date.toISOString()}>
+              {dateAsYMD_Time(date)}
+            </time>
+            {age}
+          </span>
+        : age;
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Age" }>>,
   {
+    type: "Stopwatch",
+    tsDataType: undefined,
+    render: (_value, row, _context, { params }) => (
+      <StopwatchColumn
+        startValue={row[params.startColumn]}
+        endValue={row[params.endColumn]}
+        showTenths={params.showTenths}
+      />
+    ),
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Stopwatch" }>>,
+  {
     type: "Currency",
+    isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue: any, row, c, { params }) => {
-      const v = tryParseNumber(rawValue);
-
       try {
         const currencyCode =
           params.mode === "Fixed" ?
             params.currencyCode
           : row[params.currencyCodeField];
-        if (!Number.isFinite(v) || !currencyCode) {
-          return v;
+        if (!isNumericValue(rawValue) || !currencyCode) {
+          return rawValue;
         }
         const formatter = new Intl.NumberFormat(undefined, {
           style: "currency",
           currency: currencyCode,
           ...(params.metricPrefix ? metricPrefixOptions : undefined),
         });
-        return formatter.format(v); // $2,500.00
+        return formatter.format(rawValue);
       } catch (error) {
         console.warn("Failed to render as currency:", { params, error });
       }
 
-      return v;
+      return rawValue;
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Currency" }>>,
+  {
+    type: "DoclingDocument",
+    tsDataType: ["string"],
+    render: (document) => <DoclingDocumentViewerPopupBtn document={document} />,
+  } satisfies FormattedColRender<
+    Extract<ColumnFormat, { type: "DoclingDocument" }>
+  >,
+  {
+    type: "Logs",
+    tsDataType: ["string", "string[]"],
+    render: (rawValue, _row, { column }) => {
+      const strValue = Array.isArray(rawValue) ? rawValue.join("\n") : rawValue;
+      if (!strValue) {
+        return null;
+      }
+      if (typeof strValue !== "string") {
+        return <div>Invalid value log data type: {typeof strValue}</div>;
+      }
+      return (
+        <MonacoLogsWithFullscreen
+          logs={strValue}
+          label={column.label ?? column.info?.label ?? column.name}
+        />
+      );
+    },
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Logs" }>>,
 ] as ColumnRenderer[];
 
 export function getFormatOptions(
@@ -459,6 +604,11 @@ export function getFormatOptions(
   if (!colInfo) return [];
 
   return DISPLAY_FORMATS.filter(
-    (r) => !r.tsDataType || includes(r.tsDataType, colInfo.tsDataType),
+    (renderer) =>
+      renderer.type !== "Internal" &&
+      renderer.type !== "Action" &&
+      renderer.type !== "ActionColumns" &&
+      (!renderer.tsDataType ||
+        includes(renderer.tsDataType, colInfo.tsDataType)),
   );
 }

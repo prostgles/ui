@@ -20,6 +20,7 @@ export const LoginTotpFormFields = ({
         <p>Open your authentication app and enter the code for Prostgles UI</p>
         <FormField
           id="totp_token"
+          size="default"
           //@ts-ignore
           value={formHandlers.totpToken}
           inputProps={{
@@ -51,6 +52,7 @@ export const LoginTotpFormFields = ({
         <p>Open your authentication app and enter the code for Prostgles UI</p>
         <FormField
           id="totp_recovery_code"
+          size="default"
           inputProps={{
             id: "totp_recovery_code",
           }}

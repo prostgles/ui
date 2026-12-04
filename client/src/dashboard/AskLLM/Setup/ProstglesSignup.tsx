@@ -1,5 +1,5 @@
 import { isObject } from "@common/publishUtils";
-import { getProperty } from "@common/utils";
+import { getProperty, PROSTGLES_ASK_LLM_PATH } from "@common/utils";
 import { SuccessMessage } from "@components/Animations";
 import Btn from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
@@ -61,6 +61,7 @@ export const ProstglesSignup = ({
         variant="filled"
         color="action"
         className="mt-1"
+        size="default"
         data-command="ProstglesSignup.continue"
         onClickPromise={async () => {
           setError(undefined);
@@ -78,7 +79,7 @@ export const ProstglesSignup = ({
                 id: "Prostgles",
               },
               {
-                api_url: `${host}/rest-api/methods/askLLM`,
+                api_url: `${host}${PROSTGLES_ASK_LLM_PATH}`,
               },
             );
             await dbs.llm_credentials.insert({

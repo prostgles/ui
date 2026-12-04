@@ -2,6 +2,7 @@ import React from "react";
 import "./ProgressBar.css";
 import type { DivProps } from "./Flex";
 import { classOverride, FlexRow } from "./Flex";
+import { MINI_BARCHART_COLOR } from "@common/ColumnConfig/COLOR_PALETTE";
 
 type P = {
   messageTop?: React.ReactNode;
@@ -12,8 +13,6 @@ type P = {
   endContent?: React.ReactNode;
   color?: "active" | "gray";
 } & Omit<DivProps, "children">;
-
-export const MINI_BARCHART_COLOR = "var(--active)";
 
 export const ProgressBar = ({
   messageTop,
@@ -71,7 +70,12 @@ export const ProgressBar = ({
         />
       </div>
       <FlexRow>
-        <div className={"text-1 "}>{message}</div>
+        <div
+          className="text-1 text-ellipsis ws-nowrap"
+          title={typeof message === "string" ? message : undefined}
+        >
+          {message}
+        </div>
         {endContent}
       </FlexRow>
     </div>
@@ -100,26 +104,17 @@ export const CellBarchart = ({
   const delta = +max - +min;
   const clampedValue = Math.min(Math.max(+value, +min), +max);
   const valDelta = +clampedValue - +min;
-  const perc = Math.round((100 * valDelta) / delta);
-  const height = 8;
+  const perc = delta === 0 ? 0 : Math.round((100 * valDelta) / delta);
+
   return (
     <div
       {...divProps}
       className={classOverride("ProgressBar flex-col gap-p25", className)}
       style={style}
     >
-      <div
-        className={"shadow"}
-        style={{
-          borderRadius: `${height / 2}px`,
-          height: `${height}px`,
-          background: barColor,
-          flex: 1,
-          minHeight: `${height}px`,
-          width: `${perc}%`,
-          minWidth: "2px",
-        }}
-      ></div>
+      <div className="CellBarchartTrack" style={{ color: barColor }}>
+        <div className="CellBarchartFill" style={{ width: `${perc}%` }} />
+      </div>
       <div
         className={"text-1 ta-left"}
         style={textColor ? { color: textColor } : undefined}

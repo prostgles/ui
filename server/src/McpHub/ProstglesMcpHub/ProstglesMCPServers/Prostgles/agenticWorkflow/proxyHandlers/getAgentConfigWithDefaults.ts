@@ -1,8 +1,9 @@
 import type { DBS } from "@src/index";
-import { isEmpty } from "prostgles-types";
+import { getJSONBSchemaValidationError, isEmpty } from "prostgles-types";
+import { agentOutputSchemaType } from "@common/mcp/startAgenticWorkflowSchema";
 import type { AgentDefinition } from "../runtimeSdk/defineAgenticWorkflow";
 import type { DBSSchema } from "@common/publishUtils";
-import { DEFAULT_AGENT_MODEL } from "@src/serverFunctions/askLLM/refreshModels";
+import { DEFAULT_AGENT_MODEL } from "@src/serverFunctions/askLLM/fetchModels";
 
 export const getAgentConfigWithDefaults = async (
   {
@@ -22,7 +23,7 @@ export const getAgentConfigWithDefaults = async (
     maxCostUSD = 10,
     maxIterations = 5,
     maxTokens = 6_000,
-    temperature = 0.0,
+    temperature,
     tools,
     mcpServerConfigs,
   } = { ...agentConfig, ...definition_override?.agentDefinitions?.[agentName] };
@@ -32,31 +33,15 @@ export const getAgentConfigWithDefaults = async (
   if (isEmpty(outputSchema)) {
     throw new Error(`Agent ${agentName} outputSchema is empty`);
   }
+  validateOutputSchema(outputSchema);
   assertNumberIsNonNegativeFinite(maxCostUSD, agentName, "maxCostUSD");
   assertNumberIsNonNegativeFinite(maxIterations, agentName, "maxIterations");
   assertNumberIsNonNegativeFinite(maxTokens, agentName, "maxTokens");
-  assertNumberIsNonNegativeFinite(temperature, agentName, "temperature");
+  if (temperature !== undefined) {
+    assertNumberIsNonNegativeFinite(temperature, agentName, "temperature");
+  }
 
-  const model = await dbs.llm_models.findOne({
-    $and: [
-      {
-        $or: [
-          {
-            name: modelName,
-          },
-          {
-            /** Match OpenRouter models which get prefixed then with provider name */
-            name: { $ilike: `%${modelName}%` },
-          },
-        ],
-      },
-      {
-        $existsJoined: {
-          ["llm_providers.llm_credentials" as "llm_credentials"]: {},
-        },
-      },
-    ],
-  });
+  const model = await findAgentModel(dbs, modelName);
   if (!model) {
     throw new Error(
       `${!agentConfig.modelName ? "Default " : ""}Model ${modelName} not found or has no credentials`,
@@ -81,6 +66,36 @@ export const getAgentConfigWithDefaults = async (
     temperature,
     mcpServerConfigs,
   };
+};
+
+export const findAgentModel = async (dbs: DBS, modelName: string) => {
+  const withCredentials = {
+    $existsJoined: {
+      ["llm_providers.llm_credentials" as "llm_credentials"]: {},
+    },
+  };
+  return (
+    (await dbs.llm_models.findOne({ name: modelName, ...withCredentials })) ??
+    (await dbs.llm_models.findOne({
+      name: { $ilike: `%${modelName}%` },
+      ...withCredentials,
+    }))
+  );
+};
+
+const validateOutputSchema = (
+  outputSchema: AgentDefinition["outputSchema"],
+) => {
+  const { error } = getJSONBSchemaValidationError(
+    agentOutputSchemaType,
+    outputSchema,
+  );
+  if (error) throw new Error(`Invalid agent output schema: ${error}`);
+  for (const property of Object.values(outputSchema)) {
+    if ("arrayOfType" in property) validateOutputSchema(property.arrayOfType);
+    else if (typeof property.type !== "string")
+      validateOutputSchema(property.type);
+  }
 };
 
 const assertNumberIsNonNegativeFinite = (

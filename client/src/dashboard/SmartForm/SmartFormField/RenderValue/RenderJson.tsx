@@ -1,14 +1,4 @@
-import { isObject } from "@common/publishUtils";
 import React from "react";
-import { renderNull } from "../RenderValue";
-
-const styles = {
-  key: { color: "var(--color-json)" },
-  string: { color: "var(--color-text)" },
-  number: { color: "var(--color-number)" },
-  boolean: { color: "var(--color-boolean)" },
-  punctuation: { color: "var(--text-2)" },
-};
 
 export const RenderJson = ({
   value,
@@ -17,56 +7,98 @@ export const RenderJson = ({
   value: unknown;
   maxLength: number | undefined;
 }) => {
-  let remainingLength = maxLength;
-  const cut = (s: string) => {
-    if (maxLength <= 0) return null;
-    const out = s.slice(0, maxLength);
-    remainingLength -= out.length;
-    return out;
+  const parts: { text: string; style: React.CSSProperties }[] = [];
+  let remaining = Math.max(
+    0,
+    Math.min(Number.isFinite(maxLength) ? maxLength : 1000, 10_000),
+  );
+  let visited = 0;
+  const budget = { truncated: false };
+  const text = (
+    value: string,
+    style: React.CSSProperties = styles.punctuation,
+  ) => {
+    const clipped = value.slice(0, remaining);
+    if (clipped) parts.push({ text: clipped, style });
+    remaining -= clipped.length;
+    if (clipped.length < value.length) budget.truncated = true;
   };
-
-  const text = (s: string, style: React.CSSProperties) => {
-    const out = cut(s);
-    return out ? <span style={style}>{out}</span> : null;
+  const quoted = (value: string, style: React.CSSProperties) => {
+    text('"', style);
+    text(value, style);
+    text('"', style);
   };
+  const render = (current: unknown, depth: number) => {
+    if (!remaining || visited >= 500 || depth >= 32) {
+      budget.truncated = true;
+      return;
+    }
+    visited++;
+    if (current === null) return text("null", styles.punctuation);
+    if (typeof current === "string") return quoted(current, styles.string);
+    if (typeof current === "number")
+      return text(String(current), styles.number);
+    if (typeof current === "boolean")
+      return text(String(current), styles.boolean);
+    if (typeof current !== "object")
+      return text(typeof current === "bigint" ? current.toString() : "null");
 
-  if (value === null) return renderNull(value, undefined, false);
-  if (typeof value === "string") return text(`"${value}"`, styles.string);
-  if (typeof value === "number") return text(String(value), styles.number);
-  if (typeof value === "boolean") return text(String(value), styles.boolean);
-
-  if (Array.isArray(value)) {
-    return (
-      <>
-        {text("[", styles.punctuation)}
-        {value.map((v, i) => (
-          <span key={i}>
-            <RenderJson value={v} maxLength={remainingLength} />
-            {i < value.length - 1 && text(", ", styles.punctuation)}
-          </span>
-        ))}
-        {text("]", styles.punctuation)}
-      </>
-    );
+    const isArray = Array.isArray(current);
+    text(isArray ? "[" : "{");
+    let first = true;
+    const renderEntry = (entry: unknown, key: string | undefined) => {
+      if (!first) text(", ");
+      first = false;
+      if (key !== undefined) {
+        quoted(key, styles.key);
+        text(": ");
+      }
+      render(entry, depth + 1);
+    };
+    if (isArray) {
+      for (const entry of current) {
+        if (!remaining || budget.truncated) {
+          budget.truncated = true;
+          break;
+        }
+        renderEntry(entry, undefined);
+      }
+    } else {
+      for (const key in current) {
+        if (!Object.prototype.hasOwnProperty.call(current, key)) continue;
+        if (!remaining || budget.truncated) {
+          budget.truncated = true;
+          break;
+        }
+        renderEntry((current as Record<string, unknown>)[key], key);
+      }
+    }
+    if (!budget.truncated) text(isArray ? "]" : "}");
+  };
+  render(value, 0);
+  if (budget.truncated) {
+    const last = parts.at(-1);
+    if (remaining) text("…");
+    else if (last) last.text = last.text.slice(0, -1) + "…";
   }
+  return (
+    <span
+      data-json-truncated={budget.truncated || undefined}
+      title={parts.map((part) => part.text).join("")}
+    >
+      {parts.map((part, index) => (
+        <span key={index} style={part.style}>
+          {part.text}
+        </span>
+      ))}
+    </span>
+  );
+};
 
-  if (isObject(value)) {
-    const entries = Object.entries(value);
-    return (
-      <>
-        {text("{", styles.punctuation)}
-        {entries.map(([k, v], i) => (
-          <span key={k}>
-            {text(`"${k}"`, styles.key)}
-            {text(": ", styles.punctuation)}
-            <RenderJson value={v} maxLength={remainingLength} />
-            {i < entries.length - 1 && text(", ", styles.punctuation)}
-          </span>
-        ))}
-        {text("}", styles.punctuation)}
-      </>
-    );
-  }
-
-  return text(JSON.stringify(value), styles.string);
+const styles = {
+  key: { color: "var(--color-json)" },
+  string: { color: "var(--color-text)" },
+  number: { color: "var(--color-number)" },
+  boolean: { color: "var(--color-boolean)" },
+  punctuation: { color: "var(--text-2)" },
 };

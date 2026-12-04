@@ -17,11 +17,12 @@ import { SmartAddFilter } from "../SmartFilter/SmartAddFilter";
 import type {
   ColumnConfig,
   ColumnSort,
-} from "../W_Table/ColumnMenu/ColumnMenu";
+} from "@common/ColumnConfig/ColumnConfig";
 import { SmartFilterBarFilters } from "./SmartFilterBarFilters";
 import { SmartFilterBarRightActions } from "./SmartFilterBarRightActions";
 import { SmartFilterBarSearch } from "./SmartFilterBarSearch";
 import { useSmartFilterBarState } from "./useSmartFilterBarState";
+import { getColumnsWithInfo } from "../W_Table/tableUtils/getColumnsWithInfo";
 
 export type SmartFilterBarProps = PrglCore & {
   className?: string;
@@ -37,8 +38,10 @@ export type SmartFilterBarProps = PrglCore & {
     showupdate?: boolean;
     showdelete?: boolean;
   };
-  rowCount: number;
+  rowCount: number | undefined;
   hideSort?: boolean;
+  mode?: "filters-only" | "header";
+  focusSearchOnOpen?: React.MutableRefObject<boolean>;
   extraFilters?: AnyObject[];
   fixedData?: AnyObject;
 } & (
@@ -85,6 +88,70 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
     setColFilterLayout,
   } = state;
 
+  const filters = (
+    <SmartFilterBarFilters
+      state={state}
+      db={db}
+      tables={tables}
+      extraFilters={props.extraFilters}
+      filtersOnly={props.mode === "filters-only"}
+    />
+  );
+  if (props.mode === "filters-only") {
+    if (!state.hasFilters && !state.hasHavingFilters) return null;
+    return (
+      <FlexCol className={className} style={style}>
+        {filters}
+      </FlexCol>
+    );
+  }
+
+  const inHeader = props.mode === "header";
+  const addFilter = (
+    <SmartAddFilter
+      selectedColumns={selectedColumns ?? []}
+      tableName={table.name}
+      filterFields={filterFields}
+      db={db}
+      tables={tables}
+      detailedFilter={filter}
+      onChange={onFilterChange}
+      style={inHeader ? { boxShadow: "none" } : undefined}
+    />
+  );
+  const search = (
+    <SmartFilterBarSearch
+      focusSearchOnOpen={props.focusSearchOnOpen}
+      db={db}
+      tableName={table.name}
+      columns={getColumnsWithInfo(table.name, tables, selectedColumns)}
+      tables={tables}
+      onFilterChange={onFilterChange}
+      filter={filter}
+      extraFilters={props.extraFilters}
+      variant={inHeader ? "search-no-shadow" : undefined}
+      style={
+        inHeader ?
+          {
+            width: "240px",
+            minWidth: 0,
+            maxWidth: "40vw",
+            margin: "unset",
+            marginRight: ".25em",
+          }
+        : undefined
+      }
+    />
+  );
+  if (inHeader) {
+    return (
+      <>
+        {addFilter}
+        {search}
+      </>
+    );
+  }
+
   return (
     <FlexCol
       className={classOverride(
@@ -98,19 +165,11 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
 
       <FlexRowWrap
         className={classOverride(
-          "min-h-0 f-0 relative ai-center gap-p5",
+          "TopRow min-h-0 f-0 relative ai-center gap-p5",
           innerClassname,
         )}
       >
-        <SmartAddFilter
-          selectedColumns={selectedColumns ?? []}
-          tableName={table.name}
-          filterFields={filterFields}
-          db={db}
-          tables={tables}
-          detailedFilter={filter}
-          onChange={onFilterChange}
-        />
+        {addFilter}
         {Boolean(filter.length) && (
           <>
             <Btn
@@ -142,23 +201,11 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
           </>
         )}
         <FlexRow className={"gap-0 f-1 mx-p5 jc-center mr-p5 ai-center"}>
-          <SmartFilterBarSearch
-            db={db}
-            tableName={table.name}
-            tables={tables}
-            onFilterChange={onFilterChange}
-            filter={filter}
-            extraFilters={props.extraFilters}
-          />
+          {search}
           <SmartFilterBarRightActions {...props} />
         </FlexRow>
       </FlexRowWrap>
-      <SmartFilterBarFilters
-        state={state}
-        db={db}
-        tables={tables}
-        extraFilters={props.extraFilters}
-      />
+      {filters}
     </FlexCol>
   );
 };
@@ -167,7 +214,7 @@ const toggleAllFilters = (filters: DetailedFilter[], minimised?: boolean) => {
   const someFiltersExpanded = minimised ?? filters.some((f) => !f.minimised);
 
   return filters.map((f) => {
-    if (isJoinedFilter(f)) {
+    if (isJoinedFilter(f) && "fieldName" in f.filter) {
       f.filter.minimised = someFiltersExpanded;
     }
     return {

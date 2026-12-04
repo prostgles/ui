@@ -1,7 +1,8 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import ErrorComponent, { ErrorTrap } from "@components/ErrorComponent";
 import { FlexCol } from "@components/Flex";
 import { isDefined, isEqual } from "prostgles-types";
-import React from "react";
+import React, { useLayoutEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { isPlaywrightTest } from "src/i18n/i18nUtils";
 import { DashboardHotkeys } from "../DashboardMenu/DashboardHotkeys";
@@ -31,24 +32,28 @@ import type {
   DashboardProps,
   DashboardState,
 } from "./Dashboard";
-import type {
-  ChartType,
-  Link,
-  WindowData,
-  WindowSyncItem,
-} from "./dashboardUtils";
+import type { Link, WindowSyncItem, WorkspaceSyncItem } from "./dashboardUtils";
+import type { WindowData } from "@common/ColumnConfig/WindowData";
 import { getViewRendererUtils } from "./getViewRendererUtils";
 import { onLinkTable } from "./onLinkTable";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
+import type { ChartType } from "@common/ColumnConfig/WindowData";
+import {
+  createPerformanceMonitor,
+  type PerformanceMonitor,
+} from "./PerformanceMonitor/createPerformanceMonitor";
+import { PerformanceView } from "./PerformanceMonitor/PerformanceView";
 
 export type ViewRendererProps = Pick<DashboardProps, "prgl"> &
-  Pick<DashboardData, "workspace" | "links" | "windows"> &
-  Pick<DashboardState, "tables" | "suggestions" | "isReadonly"> & {
+  Pick<DashboardData, "links" | "windows"> &
+  Pick<DashboardState, "suggestions" | "isReadonly"> & {
+    workspace: WorkspaceSyncItem;
     onCloseUnsavedSQL: (
       q: WindowSyncItem<ChartType>,
       e: React.MouseEvent<HTMLButtonElement, MouseEvent>,
     ) => any;
     localSettings: LocalSettings;
+    performanceMonitor: PerformanceMonitor;
     searchParams: URLSearchParams;
     setSearchParams: ReturnType<typeof useSearchParams>[1];
   };
@@ -109,16 +114,17 @@ export class ViewRenderer extends RTComp<
   render() {
     const {
       workspace,
-      tables,
+
       suggestions,
       isReadonly,
       searchParams,
       setSearchParams,
       prgl,
+      performanceMonitor,
     } = this.props;
     const { links, windows } = this.getOpenedLinksAndWindows();
     const { linkMenuWindow } = this.state;
-    if (!workspace || !tables) return;
+    const { tables } = prgl;
     const { layout_mode } = workspace;
 
     const { onClickRow } = getViewRendererUtils.bind(this)({
@@ -201,7 +207,6 @@ export class ViewRenderer extends RTComp<
         workspace,
         childWindows,
         prgl: this.props.prgl,
-        tables,
         onClose,
         onForceUpdate,
         searchParams,
@@ -301,6 +306,9 @@ export class ViewRenderer extends RTComp<
             links,
             windows,
           );
+          const canClickRow = links.some((link) =>
+            [link.w1_id, link.w2_id].includes(w.id),
+          );
           result = (
             <W_Table
               setLinkMenu={setLinkMenu}
@@ -310,8 +318,11 @@ export class ViewRenderer extends RTComp<
               }
               joinFilter={crossF.activeRowFilter}
               externalFilters={crossF.all}
-              onClickRow={(row) =>
-                onClickRow(row, w.table_name!, w.id, { type: "table-row" })
+              onClickRow={
+                canClickRow ?
+                  (row) =>
+                    onClickRow(row, w.table_name!, w.id, { type: "table-row" })
+                : undefined
               }
               childWindow={childWindow}
               {...commonProps}
@@ -332,7 +343,11 @@ export class ViewRenderer extends RTComp<
         linkIcon,
         onClose: isReadonly ? undefined : onClose,
         q: w,
-        elem: result,
+        elem: (
+          <PerformanceView {...commonProps} monitor={performanceMonitor}>
+            {result}
+          </PerformanceView>
+        ),
       };
 
       return res;
@@ -433,7 +448,7 @@ export class ViewRenderer extends RTComp<
           }}
           layoutMode={
             layout_mode === "fixed" ?
-              prgl.user?.type === "admin" ?
+              prgl.user?.type === USER_TYPES.ADMIN ?
                 "semi-fixed"
               : "fixed"
             : "editable"
@@ -474,20 +489,32 @@ export class ViewRenderer extends RTComp<
   }
 }
 
-export const ViewRendererWrapped = (
-  props: Omit<
-    ViewRendererProps,
-    "localSettings" | "searchParams" | "setSearchParams" | "prgl"
-  >,
-) => {
+type ViewRendererWrappedProps = Omit<
+  ViewRendererProps,
+  | "localSettings"
+  | "searchParams"
+  | "setSearchParams"
+  | "prgl"
+  | "performanceMonitor"
+>;
+
+export const ViewRendererWrapped = (props: ViewRendererWrappedProps) => {
   const localSettings = useLocalSettings();
   const [searchParams, setSearchParams] = useSearchParams();
   const prgl = usePrgl();
+  const [performanceMonitor] = useState(() =>
+    createPerformanceMonitor(
+      props.workspace.id,
+      props.windows.map((view) => view.id),
+    ),
+  );
+  useLayoutEffect(performanceMonitor.start, [performanceMonitor]);
 
   return (
     <ErrorTrap>
       <ViewRenderer
         {...props}
+        performanceMonitor={performanceMonitor}
         prgl={prgl}
         localSettings={localSettings}
         searchParams={searchParams}

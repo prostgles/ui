@@ -241,8 +241,7 @@ export type SampleSchemaDir = {
   onMountTs: string;
   onInitSQL: string;
   workspaceConfig:
-    | { workspaces: DBSSchemaForInsert["workspaces"][] }
-    | undefined;
+    { workspaces: DBSSchemaForInsert["workspaces"][] } | undefined;
   connection:
     | Pick<
         DBSSchema["connections"],
@@ -336,6 +335,7 @@ export const fromEntries = <K extends string | number | symbol, V>(
   return Object.fromEntries(entries) as Record<K, V>;
 };
 export const CONNECTION_CONFIG_SECTIONS = [
+  "members",
   "authentication",
   "access_control",
   "backups",
@@ -347,6 +347,7 @@ export const CONNECTION_CONFIG_SECTIONS = [
   "API",
   "webApp",
   "security",
+  "config",
 ] as const;
 
 export const SERVER_SETTINGS_SECTIONS = [
@@ -412,13 +413,14 @@ export const API_ENDPOINTS = {
   REST: "/rest-api",
   WS_DB: "/ws-api",
   WS_DBS: "/ws-api-dbs",
-  MAGIC_LINK: "/magic-link",
+  MAGIC_LINK: "/auth/magic-link",
   DBS: "/dbs",
 } as const;
 
 export const ROUTES = {
-  LOGIN: "/login",
-  LOGOUT: "/logout",
+  LOGIN: "/auth/login",
+  REGISTER: "/auth/register",
+  LOGOUT: "/auth/logout",
   ACCOUNT: "/account",
   CONNECTIONS: "/connections",
   CONFIG: "/connection-config",
@@ -431,6 +433,7 @@ export const ROUTES = {
   BACKUPS: "/prostgles_backups",
   STORAGE: "/prostgles_storage",
   PLAYWRIGHT_REPORT: "/playwright-report",
+  MCP_OAUTH_CALLBACK: "/mcp-oauth-callback",
 } as const;
 
 const testForDuplicateValues = <T extends AnyObject>(obj: T, name: string) => {
@@ -443,7 +446,17 @@ const testForDuplicateValues = <T extends AnyObject>(obj: T, name: string) => {
 testForDuplicateValues(API_ENDPOINTS, "API_ENDPOINTS");
 testForDuplicateValues(ROUTES, "ROUTES");
 
+export const getFileServePath = ({
+  connectionId,
+  fileId,
+}: {
+  connectionId: string;
+  fileId: string | undefined;
+}) => [ROUTES.STORAGE, connectionId, fileId].filter(Boolean).join("/");
+
 export const PROSTGLES_CLOUD_URL = "https://cloud1.prostgles.com";
+export const PROSTGLES_LLM_METHOD = "askLLM";
+export const PROSTGLES_ASK_LLM_PATH = `${API_ENDPOINTS.REST}/methods/${PROSTGLES_LLM_METHOD}`;
 
 export const FORKED_PROC_ENV_NAME = "IS_FORKED_PROC" as const;
 
@@ -500,6 +513,8 @@ type RequiredKeys<T> = Exclude<keyof T, OptionalKeys<T>>;
 
 type Simplify<T> = { [K in keyof T]: T[K] };
 
+export type DataRow = Record<string, unknown>;
+
 export type RequiredKeepUndefined<T> = Simplify<
   { [K in RequiredKeys<T>]: T[K] } & {
     [K in OptionalKeys<T>]: T[K] | undefined;
@@ -514,7 +529,7 @@ export const getRandomElement = <Arr>(
 };
 
 /**
- * TODO: find a compile time solution
+ * TODO: migrate dbs access control to static rules to enable compile time checks
  */
 export const tableMightBeUndefinedDueToAccessControl = <T>(
   tableHandler: T,

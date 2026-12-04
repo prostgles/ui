@@ -24,6 +24,22 @@ void describe("defineAgenticWorkflow", async () => {
               outputSchema: {
                 summary: { type: "string" },
                 references: { type: "string[]" },
+                groups: {
+                  arrayOfType: {
+                    name: { type: "string" },
+                    items: {
+                      arrayOfType: {
+                        index: { type: "number" },
+                        metadata: {
+                          type: {
+                            label: { type: "string" },
+                            description: { type: "string" },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
               },
             },
           },
@@ -41,8 +57,7 @@ void describe("defineAgenticWorkflow", async () => {
             },
             enum_input: {
               title: "Enum Input",
-              type: "enum",
-              values: ["option1", "option2", "option3"] as const,
+              enum: ["option1", "option2", "option3"],
             },
             text_input: {
               title: "Text Input",
@@ -51,13 +66,20 @@ void describe("defineAgenticWorkflow", async () => {
             },
             date_input: {
               title: "Date Input",
-              type: "custom",
-              dataType: "Date",
+              type: "Date",
             },
             number_input: {
               title: "Number Input",
-              type: "custom",
-              dataType: "number",
+              type: "number",
+            },
+            optional_input: { type: "number", optional: true },
+            boolean_input: { type: "boolean", defaultValue: false },
+            column_input: { type: "ColumnLookup", filter: { table: "users" } },
+            values_input: {
+              type: "ValueLookup[]",
+              table: "users",
+              column: "id",
+              nullable: true,
             },
           },
         },
@@ -76,6 +98,10 @@ void describe("defineAgenticWorkflow", async () => {
             text_input,
             date_input,
             number_input,
+            optional_input,
+            boolean_input,
+            column_input,
+            values_input,
           },
         }) => {
           void tableHandlers.tbl1?.insert({ col1: "value1", col2: 123 });
@@ -83,6 +109,14 @@ void describe("defineAgenticWorkflow", async () => {
           void runSQL("SELECT * FROM tbl1");
           const result = await researcher("Prostgles");
           result.summary satisfies string;
+          /* Nested arrays and objects preserve their inferred field types. */
+          result.groups satisfies {
+            name: string;
+            items: {
+              index: number;
+              metadata: { label: string; description: string };
+            }[];
+          }[];
 
           void orchestratorToolHandlers.web.search({ q: "Prostgles" });
           void orchestratorToolHandlers.web.get_snapshot({
@@ -101,8 +135,14 @@ void describe("defineAgenticWorkflow", async () => {
 
           text_input.trim();
 
-          date_input.getDate();
+          date_input satisfies string;
           number_input.toFixed(2);
+          /* JSONB fields preserve literals, optionality and lookup value shapes. */
+          enum_input satisfies "option1" | "option2" | "option3";
+          optional_input satisfies number | undefined;
+          boolean_input satisfies boolean;
+          column_input satisfies { table: string; column: string };
+          values_input satisfies unknown[] | null;
         },
       );
     };

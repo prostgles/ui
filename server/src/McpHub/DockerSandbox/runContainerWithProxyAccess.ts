@@ -17,9 +17,13 @@ export const runContainerWithProxyAccess = async (
     user_id,
     requestHandlers,
     mcpToolsScope,
+    jobRunId,
   }: {
     user_id: string;
-  } & Pick<ContainerProxyContext, "requestHandlers" | "mcpToolsScope">,
+  } & Pick<
+    ContainerProxyContext,
+    "requestHandlers" | "mcpToolsScope" | "jobRunId"
+  >,
   args: Parameters<typeof createContainer>[1],
   onLogs?: (logs: ProcessLog[]) => void,
 ) => {
@@ -66,6 +70,7 @@ export const runContainerWithProxyAccess = async (
         secret,
         user,
         timestamp: new Date(),
+        jobRunId,
       },
       (containerName) => {
         const argsWithEnv: typeof args = {

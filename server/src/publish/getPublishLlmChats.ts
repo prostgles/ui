@@ -1,9 +1,19 @@
+import type { DBSSchema } from "@common/publishUtils";
+import {
+  canManageBusinessAccess,
+  USER_TYPES,
+} from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import { getBestLLMChatModel } from "@src/serverFunctions/askLLM/askLLM";
-import type { Filter } from "prostgles-server/dist/DboBuilder/DboBuilder";
+import { getAgenticWorkflowAccessFilter } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
+import { getChatCredentialAccess } from "@src/serverFunctions/askLLM/getChatCredentialAccess";
 import type { Publish } from "prostgles-server/dist/PublishParser/publishTypesAndUtils";
 
-export const getPublishLlmChats = (user_id: string, isAdmin: boolean) => {
+export const getPublishLlmChats = (
+  user_id: string,
+  userType: DBSSchema["users"]["type"],
+) => {
+  const isAdmin = userType === USER_TYPES.ADMIN;
   const forcedData = { user_id };
   const forcedFilter = { user_id };
 
@@ -15,16 +25,20 @@ export const getPublishLlmChats = (user_id: string, isAdmin: boolean) => {
       },
       delete: isAdmin && "*",
       insert: {
-        fields: "*",
+        fields: isAdmin ? "*" : { agent_info: 0 },
         forcedData,
         preValidate: async ({ row, dbx }) => {
           if (row.model) return row;
 
-          const preferredChatModel = await getBestLLMChatModel(dbx, {
-            $existsJoined: {
-              "llm_providers.llm_credentials": {},
-            },
-          } as Filter);
+          const { credentialFilter } = await getChatCredentialAccess(
+            dbx,
+            userType,
+            row,
+          );
+          const preferredChatModel = await getBestLLMChatModel(
+            dbx,
+            credentialFilter,
+          );
           return {
             ...row,
             model: preferredChatModel.id,
@@ -32,7 +46,12 @@ export const getPublishLlmChats = (user_id: string, isAdmin: boolean) => {
         },
       },
       update: {
-        fields: { created: 0, user_id: 0, connection_id: 0 },
+        fields: {
+          created: 0,
+          user_id: 0,
+          connection_id: 0,
+          ...(!isAdmin && { agent_info: 0 as const }),
+        },
         forcedData,
         forcedFilter,
       },
@@ -40,18 +59,21 @@ export const getPublishLlmChats = (user_id: string, isAdmin: boolean) => {
     agentic_workflows: {
       select: {
         fields: "*",
-        forcedFilter,
+        forcedFilter: getAgenticWorkflowAccessFilter(user_id, isAdmin),
       },
-      insert: {
-        fields: "*",
+      insert: canManageBusinessAccess(userType) && {
+        fields: { source_key: 0 },
         forcedData,
       },
       update: {
-        fields: "*",
+        fields: { source_key: 0 },
         forcedData,
-        forcedFilter,
+        forcedFilter: { ...forcedFilter, source_key: null },
       },
-      delete: { forcedFilter, filterFields: "*" },
+      delete: {
+        forcedFilter: { ...forcedFilter, source_key: null },
+        filterFields: "*",
+      },
     },
     agentic_workflow_runs: {
       select: {

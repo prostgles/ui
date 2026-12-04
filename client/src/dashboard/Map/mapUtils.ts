@@ -1,33 +1,25 @@
-import type { Extent } from "./DeckGLMap";
 import type { DeckGlLibs } from "./DeckGLWrapped";
+import type { MVTLoaderOptions } from "@loaders.gl/mvt";
 import type { TileLayer, TileLayerProps } from "deck.gl";
 import {
   getLineColor,
   getFillColor,
-  getPointRadius,
+  getLineWidth,
   getText,
   getTextColor,
   getTextSize,
-} from "./MVTLayerProps";
-
-export const DEFAULT_TILE_URLS = [
-  // 'http://{s}.tile.stamen.com/watercolor/{z}/{x}/{y}.jpg'
-  // http://stamen-tiles-c.a.ssl.fastly.net/watercolor/{z}/{x}/{y}.jpg
-
-  "https://a.tile.openstreetmap.org/{z}/{x}/{y}.png",
-  "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png",
-  "https://c.tile.openstreetmap.org/{z}/{x}/{y}.png",
-
-  // "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-
-  // https://vector.openstreetmap.org/shortbread_v1/{z}/{x}/{y}.mvt
-];
+} from "./MVTRendering/MVTLayerProps";
+import { OSM_TILE_URLS, type Extent } from "@common/ColumnConfig/mapConstants";
+import {
+  getMVTLayerNames,
+  renderMVTSubLayers,
+} from "./MVTRendering/renderMVTSubLayers";
 
 export function makeTileLayer(
   {
     opacity = 1,
     desaturate = 22,
-    tileURLs = DEFAULT_TILE_URLS,
+    tileURLs = OSM_TILE_URLS.raster,
     onTilesLoad = undefined,
     showBorder = false,
     tileSize = 256, // 256 / devicePixelRatio; // or 512
@@ -39,45 +31,44 @@ export function makeTileLayer(
     !Array.isArray(tileURLs) ||
     !tileURLs.find((url) => typeof url === "string")
   ) {
-    tileURLs = DEFAULT_TILE_URLS;
+    tileURLs = OSM_TILE_URLS.raster;
   }
+  tileURLs = tileURLs.map((url) => url.trim());
 
-  if (tileURLs.some((url) => url.endsWith(".pbf") || url.endsWith(".mvt"))) {
-    return new deckGlLibs.lib.MVTLayer({
-      id: "basemap",
+  if (tileURLs.some(isVectorTileURL)) {
+    return new deckGlLibs.lib.MVTBasemapLayer({
+      id: "basemap-vector",
       data: tileURLs,
-      loaders: [deckGlLibs.MVTLoader],
-      loadOptions: {
-        mvt: {
-          // cp node_modules/@loaders.gl/mvt/dist/mvt-worker.js static/mvt-worker.js
-          // Added file to express static
-          workerUrl: "/mvt-worker.js",
-        },
+      loaders: deckGlLibs.mvtLoaders,
+      binary: false,
+      fetch: (url, { loadOptions, signal }) => {
+        const { mvt, core } = loadOptions as MVTLoaderOptions;
+        return deckGlLibs.lib.load(url, deckGlLibs.mvtLoaders, {
+          core: { ...core, fetch: { signal } },
+          mvt: {
+            ...mvt,
+            workerUrl: "/mvt-worker.js",
+            layers: getMVTLayerNames(mvt?.tileIndex?.z ?? 0),
+          },
+        });
       },
       minZoom: 0,
       maxZoom: 14,
       opacity,
-      pointType: "circle+text",
+      /* Draw coplanar basemap features in layer order to prevent z-fighting when tilted. */
+      parameters: { depthCompare: "always", depthWriteEnabled: false },
+      pointType: "text",
       getLineColor,
       getFillColor,
-      getLineWidth: (f) => {
-        switch (f.properties.class) {
-          case "street":
-            return 6;
-          case "motorway":
-            return 10;
-          default:
-            return 1;
-        }
-      },
-      /** Here it breaks the rendering completely */
-      // extensions: [new deckGlLibs.extensions.CollisionFilterExtension()],
-      getPointRadius,
+      getLineWidth,
+      lineWidthUnits: "meters",
+      lineWidthMinPixels: 0.6,
+      lineWidthMaxPixels: 12,
+      lineJointRounded: true,
+      renderSubLayers: (props) => renderMVTSubLayers(props, deckGlLibs),
       getText,
       getTextColor,
       getTextSize,
-      // getPointRadius: 2,
-      pointRadiusUnits: "pixels",
       stroked: false,
       // picking: true
     });
@@ -181,3 +172,8 @@ export function makeImageLayer({
     coordinateSystem: "cartesian",
   });
 }
+
+export const isVectorTileURL = (url: string) => {
+  const trimmedURL = url.trim();
+  return trimmedURL.endsWith(".pbf") || trimmedURL.endsWith(".mvt");
+};

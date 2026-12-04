@@ -1,3 +1,4 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import React from "react";
 
 import type { DBSSchema } from "@common/publishUtils";
@@ -24,10 +25,6 @@ export type AccessRule = Required<DBSSchema["access_control"]> & {
   }[];
   isApplied: boolean | undefined;
   published_methods: Required<DBSSchema["published_methods"]>[];
-  access_control_allowed_llm: Omit<
-    Required<DBSSchema["access_control_allowed_llm"]>,
-    "access_control_id"
-  >[];
   access_control_methods: Omit<
     Required<DBSSchema["access_control_methods"]>,
     "access_control_id"
@@ -69,11 +66,17 @@ export const AccessControl = (props: P) => {
       </InfoRow>
     );
   }
-  if (!connection || !dbsConnection || !database_config || !rules)
-    return <Loading />;
+  if (!connection || !database_config || !rules) return <Loading />;
 
   return (
     <div className={"flex-col f-1 " + className}>
+      {database_config.config_sync?.type === "cli" && (
+        <InfoRow color="warning" className="mb-1">
+          This is a CLI app. Changes made here are not saved to the source code
+          and may be overwritten when the app restarts or syncs. Update the
+          source configuration to keep them.
+        </InfoRow>
+      )}
       <div className="f-1 flex-row min-h-0 ">
         {action ?
           <AccessControlRuleEditor
@@ -99,7 +102,9 @@ export const AccessControl = (props: P) => {
               >
                 Create new rule
               </Btn>
-              <UserSyncConfig {...props.prgl} />
+              {prgl.user?.type === USER_TYPES.ADMIN && (
+                <UserSyncConfig {...props.prgl} />
+              )}
 
               <Btn
                 iconPath={mdiAccountCog}
@@ -158,7 +163,6 @@ export const ACCESS_CONTROL_SELECT = {
     "*": 1,
     access_control_user_types: { ids: { $array_agg: ["user_type"] } },
     published_methods: "*",
-    access_control_allowed_llm: "*",
     access_control_methods: "*",
   },
 } as const;

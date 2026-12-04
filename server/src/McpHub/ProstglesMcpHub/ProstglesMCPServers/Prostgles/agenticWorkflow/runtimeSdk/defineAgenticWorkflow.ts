@@ -1,4 +1,4 @@
-import { TableHandler } from "prostgles-types";
+import { TableHandler, type JSONB } from "prostgles-types";
 
 type PrimitiveType = "string" | "number" | "boolean" | "unknown";
 
@@ -17,13 +17,13 @@ export type PropertyType =
   | PrimitiveTypeWithArraysAndOptional
   /** Object */
   | {
-      type: Record<string, PrimitiveTypeWithArraysAndOptional>;
+      type: Record<string, PropertyType>;
       optional?: boolean;
       nullable?: boolean;
     }
   /** Array of objects */
   | {
-      arrayOfType: Record<string, PrimitiveTypeWithArraysAndOptional>;
+      arrayOfType: Record<string, PropertyType>;
       optional?: boolean;
       nullable?: boolean;
     };
@@ -96,39 +96,27 @@ type ParsePropertyType<P extends PropertyType> =
   P extends PrimitiveTypeWithArraysAndOptional ? ParsePrimitiveField<P>
   : P extends (
     {
-      type: infer Obj extends Record<
-        string,
-        PrimitiveTypeWithArraysAndOptional
-      >;
+      type: infer Obj extends Record<string, PropertyType>;
     }
   ) ?
-    ParseObjectFields<Obj>
+    ParseSchema<Obj>
   : P extends (
     {
-      arrayOfType: infer Obj extends Record<
-        string,
-        PrimitiveTypeWithArraysAndOptional
-      >;
+      arrayOfType: infer Obj extends Record<string, PropertyType>;
     }
   ) ?
-    ParseObjectFields<Obj>[]
+    ParseSchema<Obj>[]
   : never;
 
 type ParsePrimitiveField<T extends PrimitiveTypeWithArraysAndOptional> =
   T["type"] extends `${infer Inner}[]` ? ParseUnion<Inner & string>[]
   : ParseUnion<T["type"] & string>;
 
-type ParseObjectFields<
-  T extends Record<string, PrimitiveTypeWithArraysAndOptional>,
-> = {
-  [K in keyof T]: ParsePrimitiveField<T[K]>;
-};
-
 type ParseSchema<S extends Record<string, PropertyType>> = {
   [K in keyof S]: ParsePropertyType<S[K]>;
 };
 
-type DetailedTableFilter = {
+export type DetailedTableFilter = {
   fieldName: string;
   /**
    * Defaults to $eq
@@ -153,9 +141,8 @@ type DetailedTableFilter = {
     | "@@.websearch_to_tsquery";
   value: unknown;
 };
-type DetailedTableFilterGroup =
-  | { $and: DetailedTableFilter[] }
-  | { $or: DetailedTableFilter[] };
+export type DetailedTableFilterGroup =
+  { $and: DetailedTableFilter[] } | { $or: DetailedTableFilter[] };
 
 /**
  * Defines a list of columns with either 1 (include) or 0 (exclude).
@@ -236,8 +223,8 @@ export type DatabaseAccessDefinition =
 
 type DbTableHandler = {
   [TableName in keyof DBGeneratedSchema]: TableHandler<
-    DBGeneratedSchema[TableName]["columns"],
-    DBGeneratedSchema
+    DBGeneratedSchema,
+    TableName
   >;
 };
 
@@ -306,6 +293,30 @@ type SqlHandler<
     ) => Promise<Record<string, unknown>[]>
   : never;
 
+/** JSONB fields shared with database forms. Dates are ISO date strings. */
+export type JSONBUserInput = (
+  | { type: "string" | "number" | "boolean" | "Date" }
+  | { enum: string[]; type?: undefined }
+  | Pick<
+      JSONB.ValueLookup,
+      "type" | "table" | "column" | "filter" | "searchColumns"
+    >
+  | JSONB.TableLookup
+  | JSONB.ColumnLookup
+) & JSONB.BaseOptions & { defaultValue?: unknown };
+
+/**
+ * Prefer JSONB fields for new workflows. Use table-filter for filters and
+ * file/folder paths with accessMode for filesystem mounts.
+ * Legacy field definitions remain supported for existing workflows.
+ */
+export type UserInputItem = JSONBUserInput | LegacyUserInputItem;
+
+export type UserInputOutputMapping<Input extends UserInputItem> =
+  Input extends LegacyUserInputItem ? LegacyUserInputOutputMapping<Input>
+  : Input extends JSONB.FieldTypeObj ? JSONB.GetType<Input>
+  : never;
+
 type UserInputBase<T> = T & {
   title: string;
   optional?: boolean;
@@ -313,12 +324,13 @@ type UserInputBase<T> = T & {
 
 /**
  * Prefer to use this over "custom" or "enum" to restrict the input and make it easier for the user to choose the correct value.
+ * If using folder/file type inputs then only use fs to read/write the files, do not use any other mcp tools for filesystem.
  */
-export type UserInputItem =
+type LegacyUserInputItem =
   | UserInputBase<{
       /**
        * A path to a file/folder from the local system that will be mounted to the container.
-       * The agent can read and write depending on the accessMode value.
+       * The agent can read and write (using fs) depending on the accessMode value.
        */
       type: "folder-path" | "file-path" | "file-or-folder-path";
       accessMode: "read" | "read-write";
@@ -371,16 +383,16 @@ export type UserInputItem =
       defaultValue?: unknown;
     }>;
 
-type UserInputOutputMappingCustom = {
+type LegacyUserInputOutputMappingCustom = {
   string: string;
   number: number;
   boolean: boolean;
-  Date: Date;
+  Date: string;
 };
-export type UserInputOutputMapping<Input extends UserInputItem> =
+type LegacyUserInputOutputMapping<Input extends LegacyUserInputItem> =
   Input extends { type: "enum" } ? Input["values"][number]
   : Input extends { type: "custom" } ?
-    UserInputOutputMappingCustom[Input["dataType"]]
+    LegacyUserInputOutputMappingCustom[Input["dataType"]]
   : {
       "table-filter": Record<string, any>;
       "table-and-column": { tableName: string; columnName: string };
@@ -416,7 +428,7 @@ export type ValueOfUserInput<U extends Record<string, UserInputItem>> = {
 export type DefineAgenticWorkflow = <
   OrchestrationTools extends McpServerToolsAllowed,
   AgentDefinitions extends Record<string, AgentDefinition>,
-  UserInput extends Record<string, UserInputItem>,
+  const UserInput extends Record<string, UserInputItem>,
   DatabaseAccess extends DatabaseAccessDefinition | undefined = undefined,
 >(
   {
@@ -493,7 +505,7 @@ export type DefineAgenticWorkflow = <
 /**
  * Example usage:
  * 
-import { defineAgenticWorkflow } from "./defineAgenticWorkflow";
+import { defineAgenticWorkflow } from "#prostgles/workflow";
 void defineAgenticWorkflow(
   {
     name: "Test Workflow",
@@ -534,7 +546,7 @@ void defineAgenticWorkflow(
       }
     }
   },
-  async ({ agentHandlers: { researcher }, tableHandlers, orchestrationTools: { web } }) => {
+  async ({ agentHandlers: { researcher }, tableHandlers, orchestratorToolHandlers: { web } }) => {
 
     const doResearch = async () => {
       const result = await researcher(`research_topic: "Prostgles"`);

@@ -1,13 +1,53 @@
 import { fixIndent } from "../utils";
+import type { JSONB } from "prostgles-types";
+
+const fieldOptions = {
+  title: { type: "string", optional: true },
+  description: { type: "string", optional: true },
+  optional: { type: "boolean", optional: true },
+  nullable: { type: "boolean", optional: true },
+  defaultValue: { type: "unknown", optional: true },
+} as const;
 
 export const userInputSchema = {
   optional: true,
   description: fixIndent(`
-    Prefer to use the most ergonomic types ("table-column-value", "table-column-values", "enum", ...etc) over "custom" to restrict the input and make it easier for the user to choose the correct value.
+    Use JSONB fields: { type: "string" }, { type: "number" }, { type: "boolean" }, { type: "Date" }, { enum: ["a", "b"] }, or database lookups.
+    Prefer ValueLookup with table and column, TableLookup, and ColumnLookup over unrestricted text. ColumnLookup returns { table, column }. Add [] to lookup types for multiple selections.
+    Use table-filter for database filters and file/folder path inputs with accessMode for container mounts. Older input definitions remain supported for saved workflows.
   `),
   record: {
     values: {
       oneOfType: [
+        {
+          ...fieldOptions,
+          type: { enum: ["string", "number", "boolean", "Date"] },
+        },
+        { ...fieldOptions, enum: "string[]" },
+        {
+          ...fieldOptions,
+          type: { enum: ["ValueLookup", "ValueLookup[]"] },
+          table: "string",
+          column: "string",
+          filter: { record: { values: "unknown" }, optional: true },
+          searchColumns: { type: "string[]", optional: true },
+        },
+        {
+          ...fieldOptions,
+          type: { enum: ["TableLookup", "TableLookup[]"] },
+        },
+        {
+          ...fieldOptions,
+          type: { enum: ["ColumnLookup", "ColumnLookup[]"] },
+          filter: {
+            optional: true,
+            type: {
+              table: { type: "string", optional: true },
+              tsDataType: { type: "string", optional: true },
+              udt_name: { type: "string", optional: true },
+            },
+          },
+        },
         {
           title: "string",
           optional: { type: "boolean", optional: true },
@@ -85,3 +125,6 @@ export const userInputSchema = {
     },
   },
 } as const;
+
+export type UserInputDefinition = JSONB.GetType<typeof userInputSchema>;
+export type UserInputItem = UserInputDefinition[string];

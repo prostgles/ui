@@ -1,4 +1,4 @@
-import { isDefined, omitKeys } from "prostgles-types";
+import { isDefined, isObject, omitKeys, safeStringify } from "prostgles-types";
 import React, { useState } from "react";
 import { SuccessMessage } from "@components/Animations";
 import type { BtnProps } from "@components/Btn";
@@ -20,7 +20,7 @@ type P = {
   dbs: DBS;
   connectionId: string;
   database_id: number;
-  error: any;
+  error: unknown;
   editedRule: ValidEditedAccessRuleState | undefined;
 };
 export const AccessRuleEditorFooter = (props: P) => {
@@ -34,7 +34,7 @@ export const AccessRuleEditorFooter = (props: P) => {
     editedRule,
   } = props;
 
-  const [localError, setLocalError] = useState<any>();
+  const [localError, setLocalError] = useState<string>();
   const [success, setSuccess] = useState("");
 
   const { selectedRuleId } = action;
@@ -94,7 +94,11 @@ export const AccessRuleEditorFooter = (props: P) => {
                       onChange({ ...newRule, access_control_user_types: [] });
                       onCancel();
                     } catch (error) {
-                      setLocalError(error);
+                      setLocalError(
+                        isObject(error) ?
+                          safeStringify(error as Error)
+                        : String(error),
+                      );
                     }
                   },
                 } satisfies BtnProps<void>)
@@ -125,8 +129,10 @@ export const AccessRuleEditorFooter = (props: P) => {
                       !selectedRuleId ? `Rule created!` : `Rule updated!`,
                     );
                     setTimeout(onCancel, 1000);
-                  } catch (e: any) {
-                    setLocalError(e);
+                  } catch (e) {
+                    setLocalError(
+                      isObject(e) ? safeStringify(e as Error) : String(e),
+                    );
                   }
                 },
               } satisfies BtnProps<void>,
@@ -147,7 +153,6 @@ const upsertRule = async (
   const {
     access_control_user_types = [],
     published_methods = [],
-    access_control_allowed_llm = [],
     access_control_methods = [],
   } = newRule;
 
@@ -158,10 +163,20 @@ const upsertRule = async (
     const userGroupNames = access_control_user_types.flatMap((ids) => ids.ids);
 
     const insertRelatedData = async (access_control_id: number) => {
-      await dbs.access_control_user_types.delete({ access_control_id });
-      if (userGroupNames.length) {
+      const existingUserTypes = await dbs.access_control_user_types.find({
+        access_control_id,
+      });
+      await dbs.access_control_user_types.delete({
+        access_control_id,
+        user_type: { $nin: userGroupNames },
+      });
+      const addedUserTypes = userGroupNames.filter(
+        (userType) =>
+          !existingUserTypes.some(({ user_type }) => user_type === userType),
+      );
+      if (addedUserTypes.length) {
         await dbs.access_control_user_types.insertMany(
-          userGroupNames.map((user_type) => ({ access_control_id, user_type })),
+          addedUserTypes.map((user_type) => ({ access_control_id, user_type })),
         );
       }
 
@@ -172,13 +187,6 @@ const upsertRule = async (
             access_control_id,
             published_method_id: m.id,
           })),
-        );
-      }
-
-      await dbs.access_control_allowed_llm.delete({ access_control_id });
-      if (access_control_allowed_llm.length) {
-        await dbs.access_control_allowed_llm.insertMany(
-          access_control_allowed_llm.map((m) => ({ ...m, access_control_id })),
         );
       }
 
@@ -196,7 +204,6 @@ const upsertRule = async (
       "published_methods",
       "id",
       "created",
-      "access_control_allowed_llm",
       "access_control_methods",
     ]);
 
@@ -221,7 +228,7 @@ const upsertRule = async (
       if (overLappingUserGroups.length) {
         throw `Cannot have rules with overlapping user group names: ${overLappingUserGroups.flat().join(", ")}.\nRemove these group names from this rule or from the other rules`;
       } else {
-        const acontrol = await dbs.access_control.insert(
+        const accessControlEntry = await dbs.access_control.insert(
           {
             ...newRuleWithoutSomeExtraKeys,
             database_id,
@@ -234,7 +241,7 @@ const upsertRule = async (
           { returning: "*" },
         );
 
-        await insertRelatedData(acontrol.id);
+        await insertRelatedData(accessControlEntry.id);
       }
     }
   }
