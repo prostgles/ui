@@ -443,6 +443,8 @@ export type TableColumn = {
         type: "Barchart";
         barColor?: string;
         textColor?: string;
+        /** Show the numeric value and the range maximum, e.g. 3/30GB. */
+        showTotal?: boolean;
         /** Numeric bounds, each a number or a column from this row. Omit for automatic scaling.
          * @example { min: 0, max: { column: "capacity" } }
          */

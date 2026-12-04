@@ -1,6 +1,7 @@
 import type { AnyObject, TableHandler } from "prostgles-types";
 import type { MinMax } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
+import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
 
 export type ChartValues = Map<string, ColumnChartRanges>;
 
@@ -9,7 +10,7 @@ export type ColumnChartRanges =
 
 type ColumnChartRange = {
   type: "number" | "date";
-  range: MinMax<number>;
+  range: MinMax<NumericValue>;
 };
 
 type Args = {
@@ -71,13 +72,14 @@ export const fetchChartRangeValues = async (
           max: { $max: [column.name] },
         },
       });
-  const toNumber = (value: string | number | null | undefined) =>
+  const getBound = (value: string | number | null | undefined) =>
     value == null ? NaN
     : isDate ? +new Date(value)
-    : +value;
+    : isNumericValue(value) ? value
+    : NaN;
   return {
     type,
-    range: { min: toNumber(minMax?.min), max: toNumber(minMax?.max) },
+    range: { min: getBound(minMax?.min), max: getBound(minMax?.max) },
   };
 };
 

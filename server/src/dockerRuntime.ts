@@ -52,27 +52,18 @@ export const getServiceDockerResources = (
   };
 };
 
-export const getServiceDockerConnectivity = ({
-  containerName,
+export const getServiceDockerRunArgs = ({
   containerPort,
   hostPort,
   networkName,
 }: {
-  containerName: string;
   containerPort: number;
-  hostPort: number;
+  hostPort: number | undefined;
   networkName?: string;
-}) => {
-  const baseHost =
-    networkName ? `${containerName}:${containerPort}` : `127.0.0.1:${hostPort}`;
-  return {
-    baseUrl: `http://${baseHost}`,
-    runArgs:
-      networkName ?
-        ["--network", networkName]
-      : ["-p", `${baseHost}:${containerPort}`],
-  };
-};
+}) =>
+  networkName ?
+    ["--network", networkName]
+  : ["-p", `127.0.0.1:${hostPort || ""}:${containerPort}`];
 
 export const getServiceDockerPrefix = (instanceId: string | undefined) =>
   `${instanceId ?? DEFAULT_INSTANCE_ID}-service-`;

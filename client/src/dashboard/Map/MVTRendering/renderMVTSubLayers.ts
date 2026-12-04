@@ -48,7 +48,6 @@ export const renderMVTSubLayers = (
         textOutlineWidth: 3,
         getTextAngle: (feature: Feature) =>
           Number(feature.properties?.labelAngle ?? 0),
-        parameters: { depthCompare: "always", depthWriteEnabled: false },
       }),
       _subLayerProps: {
         ...(id === "labels" && {

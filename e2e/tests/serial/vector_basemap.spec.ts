@@ -10,6 +10,13 @@ import { expect, test } from "../utils/fixtures";
 
 test.use({ viewport: { width: 800, height: 800 } });
 
+if (process.platform === "linux" && process.env.GITHUB_ACTIONS === "true") {
+  /* Use Ubuntu's Mesa EGL renderer for the timed WebGL draw. */
+  test.use({
+    launchOptions: { args: ["--use-angle=gl-egl", "--ignore-gpu-blocklist"] },
+  });
+}
+
 test("OpenStreetMap vector tiles render central Prague after zooming in", async ({
   page,
   browserName,

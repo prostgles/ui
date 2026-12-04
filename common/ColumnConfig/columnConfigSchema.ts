@@ -1,6 +1,10 @@
 import { parsedJoinPathSchema, type JSONB } from "prostgles-types";
 import { columnDisplayFormatSchema } from "../columnDisplayFormat.schema";
-import { COLUMN_BUTTON_VARIANTS, type BarchartRange } from "../DashboardTypes";
+import {
+  COLUMN_BUTTON_VARIANTS,
+  type BarchartRange,
+  type TableColumn,
+} from "../DashboardTypes";
 import { COLUMN_COLOR_DESCRIPTION } from "./chipColors";
 import { MAX_NESTED_JOIN_DEPTH } from "./ColumnConfig";
 
@@ -76,6 +80,7 @@ const barchartStyleSchema = {
     ...FontStyle,
     barColor: "string",
     textColor: "string",
+    showTotal: { type: "boolean", optional: true },
     range: {
       optional: true,
       description:
@@ -83,7 +88,12 @@ const barchartStyleSchema = {
       type: { min: rangeBound, max: rangeBound },
     },
   },
-} as const;
+} as const satisfies {
+  type: Record<
+    keyof Extract<TableColumn["styling"], { type: "Barchart" }>,
+    unknown
+  >;
+};
 
 export type BarchartStyle = JSONB.GetSchemaType<typeof barchartStyleSchema>;
 

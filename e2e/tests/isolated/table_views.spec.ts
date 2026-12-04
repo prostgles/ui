@@ -1510,7 +1510,7 @@ test("Table tests", async ({ page }) => {
         );
       });
     });
-    await test.step("Vector basemap keeps river lines below water and ferry routes below bridge decks and station roofs", async () => {
+    await test.step("Tilted vector basemap keeps river lines below water and ferry routes below bridge decks and station roofs", async () => {
       const { db } = await deployment.connectStateAs("admin");
       const mapWindow = await db.windows!.findOne({ type: "map" });
       if (!mapWindow) throw new Error("Expected a map window");
@@ -1570,7 +1570,9 @@ test("Table tests", async ({ page }) => {
               String(!!(isZooming || inTransition)),
             );
           },
-          initialViewState: { [view.id]: { longitude, latitude, zoom: 14 } },
+          initialViewState: {
+            [view.id]: { longitude, latitude, zoom: 14, pitch: 45 },
+          },
           layers: deck.props.layers.map((layer) =>
             layer && "clone" in layer ? layer.clone({ pickable: true }) : layer,
           ),

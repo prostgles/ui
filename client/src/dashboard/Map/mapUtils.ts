@@ -55,6 +55,8 @@ export function makeTileLayer(
       minZoom: 0,
       maxZoom: 14,
       opacity,
+      /* Draw coplanar basemap features in layer order to prevent z-fighting when tilted. */
+      parameters: { depthCompare: "always", depthWriteEnabled: false },
       pointType: "text",
       getLineColor,
       getFillColor,

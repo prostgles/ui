@@ -54,15 +54,9 @@ import {
   type UserColumnFormat,
 } from "@common/columnDisplayFormat.schema";
 import { formatFileSize } from "src/utils/formatFileSize";
+import { isNumericValue } from "src/utils/isNumericValue";
 import { MarkdownColumn } from "./MarkdownColumn";
 import { StopwatchColumn } from "./StopwatchColumn";
-
-const tryParseNumber = (v) => {
-  if (typeof v === "string" && v.trim() && Number.isFinite(+v)) {
-    return +v;
-  }
-  return v;
-};
 
 export type ColumnFormat = UserColumnFormat | InternalColumnFormat;
 
@@ -80,6 +74,7 @@ type RenderDataContext = {
 
 type ColumnRenderer = {
   type: ColumnFormat["type"];
+  isNumericFormat?: true;
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
   match?: (table: DBSchemaTable, columnName: string) => boolean | undefined;
   render: (
@@ -93,7 +88,7 @@ type ColumnRenderer = {
 
 type FormattedColRender<F extends ColumnFormat> = Pick<
   ColumnRenderer,
-  "match"
+  "match" | "isNumericFormat"
 > & {
   type: F["type"];
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
@@ -357,31 +352,28 @@ export const DISPLAY_FORMATS = [
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Tel" }>>,
   {
     type: "Metric Prefix",
+    isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue: any) => {
-      const v = tryParseNumber(rawValue);
-      if (!Number.isFinite(v)) return rawValue;
+      if (!isNumericValue(rawValue)) return rawValue;
       const formatter = new Intl.NumberFormat(undefined, metricPrefixOptions);
-      return formatter.format(v); // 1.2K, 1.2M, 1.2B, etc
+      return formatter.format(rawValue);
     },
   },
   {
     type: "Percentage",
+    isNumericFormat: true,
     tsDataType: ["number", "string"],
-    render: (rawValue) => {
-      const value = tryParseNumber(rawValue);
-      return Number.isFinite(value) ?
-          percentageFormatter.format(value)
-        : rawValue;
-    },
+    render: (value) =>
+      isNumericValue(value) ? percentageFormatter.format(value) : value,
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Percentage" }>>,
   {
     type: "File size",
+    isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue, _row, _ctx, { params }) => {
-      const size = tryParseNumber(rawValue);
-      if (!Number.isFinite(size) || size < 0) return rawValue;
-      return formatFileSize(size, params?.sourceUnit);
+      if (!isNumericValue(rawValue) || Number(rawValue) < 0) return rawValue;
+      return formatFileSize(Number(rawValue), params?.sourceUnit);
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "File size" }>>,
   {
@@ -554,29 +546,28 @@ export const DISPLAY_FORMATS = [
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Stopwatch" }>>,
   {
     type: "Currency",
+    isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue: any, row, c, { params }) => {
-      const v = tryParseNumber(rawValue);
-
       try {
         const currencyCode =
           params.mode === "Fixed" ?
             params.currencyCode
           : row[params.currencyCodeField];
-        if (!Number.isFinite(v) || !currencyCode) {
-          return v;
+        if (!isNumericValue(rawValue) || !currencyCode) {
+          return rawValue;
         }
         const formatter = new Intl.NumberFormat(undefined, {
           style: "currency",
           currency: currencyCode,
           ...(params.metricPrefix ? metricPrefixOptions : undefined),
         });
-        return formatter.format(v); // $2,500.00
+        return formatter.format(rawValue);
       } catch (error) {
         console.warn("Failed to render as currency:", { params, error });
       }
 
-      return v;
+      return rawValue;
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Currency" }>>,
   {

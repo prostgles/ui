@@ -61,7 +61,7 @@ jobs:
           sudo apt-get -y install wget ca-certificates && \
           wget --quiet -O - https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo apt-key add - && \
           sudo apt-get update && \
-          sudo apt-get -y install postgresql-client-17
+          sudo apt-get -y install postgresql-client-17 libegl-mesa0 libgl1-mesa-dri
           # Install uv tool for MCP tools
           curl -LsSf https://astral.sh/uv/install.sh | sh
           npm cache clean --force

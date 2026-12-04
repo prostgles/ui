@@ -2,7 +2,10 @@ import type { DBSchemaTable } from "prostgles-types";
 import React, { useMemo } from "react";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import type { DBSchemaTablesWJoins } from "../../Dashboard/dashboardUtils";
-import { RenderValue } from "../../SmartForm/SmartFormField/RenderValue";
+import {
+  NumericCellValue,
+  RenderValue,
+} from "../../SmartForm/SmartFormField/RenderValue";
 import type { NestedTimeChartMeta } from "../ColumnMenu/ColumnDisplayFormat/NestedColumnRender";
 import { NestedColumnRender } from "../ColumnMenu/ColumnDisplayFormat/NestedColumnRender";
 import { DISPLAY_FORMATS } from "../ColumnMenu/ColumnDisplayFormat/columnFormatUtils";
@@ -10,6 +13,9 @@ import { getColumnFormat } from "../ColumnMenu/ColumnDisplayFormat/getFormatColu
 import { getColumnDrillDownDisabledInfo } from "../ColumnMenu/ColumnDisplayFormat/getColumnDrillDownDisabledInfo";
 import type { MinMaxVals } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
+import { FlexRow } from "@components/Flex";
+import { formatFileSizeRatio } from "src/utils/formatFileSize";
+import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
 import {
   RenderColumnButton,
   type RelatedRecordsContext,
@@ -77,10 +83,11 @@ export const RenderColumn = (
     ) ?
       "bold"
     : undefined);
-  const formattedValue = (
+  const renderValue = (barchartTotal?: NumericValue) => (
     <RenderColumnValue
       column={column}
       row={row}
+      barchartTotal={barchartTotal}
       showTitle={true}
       maxCellChars={maxCellChars}
       getValues={getValues}
@@ -101,14 +108,12 @@ export const RenderColumn = (
       styleOnButton ||
       formatType === "Avatar"
     ) ?
-      formattedValue
+      renderValue()
     : <StyledTableColumn
-        renderedVal={formattedValue}
-        formattedValue={formattedValue}
+        renderValue={renderValue}
         value={value}
         row={row}
         table={table}
-        tables={tables}
         column={column}
         barchartVals={barchartVals}
         isNested={args.isNested}
@@ -122,6 +127,7 @@ type RenderColumnValueProps = {
   barchartVals?: MinMaxVals;
   column: RenderedColumn;
   row: Record<string, unknown>;
+  barchartTotal?: NumericValue;
   maxCellChars: number | undefined;
   getValues: () => unknown[];
   showTitle?: boolean;
@@ -133,6 +139,7 @@ export const RenderColumnValue = ({
   barchartVals,
   column,
   row,
+  barchartTotal,
   maxCellChars = 500,
   getValues,
   showTitle = true,
@@ -153,25 +160,34 @@ export const RenderColumnValue = ({
   );
 
   const value = row[name];
-
-  if (formatRender) {
-    const formattedValue = formatRender.render(
-      value,
+  if (
+    barchartTotal !== undefined &&
+    format?.type === "File size" &&
+    Number(value) >= 0 &&
+    Number(barchartTotal) >= 0
+  ) {
+    return (
+      <span style={{ fontWeight }}>
+        {formatFileSizeRatio(
+          Number(value),
+          Number(barchartTotal),
+          format.params?.sourceUnit,
+        )}
+      </span>
+    );
+  }
+  const renderFormatted = (cellValue: unknown) =>
+    formatRender?.render(
+      cellValue,
       row,
       { column, table, barchartVals },
       format!,
       maxCellChars,
     );
-    return fontWeight ?
-        <div className="min-w-0" style={{ fontWeight }}>
-          {formattedValue}
-        </div>
-      : formattedValue;
-  }
-
-  return (
-    <div className="text-ellipsis fs-1" style={{ fontWeight }}>
-      <RenderValue
+  const renderedValue =
+    formatRender ?
+      renderFormatted(value)
+    : <RenderValue
         column={column.info ?? column.computedConfig ?? column}
         value={value}
         showTitle={showTitle}
@@ -187,7 +203,36 @@ export const RenderColumnValue = ({
         maxLength={maxCellChars}
         maximumFractionDigits={format?.type === "Currency" ? 2 : undefined}
         getValues={getValues}
-      />
+      />;
+  const label =
+    barchartTotal === undefined ? renderedValue
+    : !formatRender && isNumericValue(value) ?
+      <NumericCellValue
+        title={showTitle ? String(value) : undefined}
+        maxLength={maxCellChars}
+      >
+        {`${barchartNumberFormat.format(value)} / ${barchartNumberFormat.format(barchartTotal)}`}
+      </NumericCellValue>
+    : <FlexRow className="gap-p25">
+        {renderedValue}
+        {" / "}
+        {formatRender?.isNumericFormat ?
+          renderFormatted(barchartTotal)
+        : barchartNumberFormat.format(barchartTotal)}
+      </FlexRow>;
+  if (formatRender && !fontWeight) return label;
+  return (
+    <div
+      className={formatRender ? "min-w-0" : "text-ellipsis fs-1"}
+      style={{ fontWeight }}
+    >
+      {label}
     </div>
   );
 };
+
+const barchartNumberFormat = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 20,
+  maximumSignificantDigits: 21,
+  roundingPriority: "morePrecision",
+});

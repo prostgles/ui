@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   DEFAULT_DOCKER_NETWORK_NAME,
   getDockerRuntime,
-  getServiceDockerConnectivity,
+  getServiceDockerRunArgs,
   getServiceDockerResources,
 } from "./dockerRuntime";
 
@@ -16,36 +16,36 @@ void test("preserves existing service Docker names without deployment variables"
   });
 });
 
-void test("uses container DNS without publishing managed service ports", () => {
+void test("uses the runtime network without publishing managed service ports", () => {
   assert.deepEqual(
-    getServiceDockerConnectivity({
-      containerName: "my-app-service-my-service",
+    getServiceDockerRunArgs({
       containerPort: 8080,
       hostPort: 8080,
       networkName: "my-app-runtime",
     }),
-    {
-      baseUrl: "http://my-app-service-my-service:8080",
-      runArgs: ["--network", "my-app-runtime"],
-    },
+    ["--network", "my-app-runtime"],
   );
 });
 
 void test("preserves loopback publishing outside a Docker runtime", () => {
-  const { containerName, networkName } = getServiceDockerResources("myService", {
+  const { networkName } = getServiceDockerResources("myService", {
     PROSTGLES_INSTANCE_ID: "local-test",
   });
   assert.deepEqual(
-    getServiceDockerConnectivity({
-      containerName,
+    getServiceDockerRunArgs({
       networkName,
       containerPort: 8080,
       hostPort: 49123,
     }),
-    {
-      baseUrl: "http://127.0.0.1:49123",
-      runArgs: ["-p", "127.0.0.1:49123:8080"],
-    },
+    ["-p", "127.0.0.1:49123:8080"],
+  );
+  assert.deepEqual(
+    getServiceDockerRunArgs({
+      networkName,
+      containerPort: 8080,
+      hostPort: undefined,
+    }),
+    ["-p", "127.0.0.1::8080"],
   );
 });
 

@@ -8,6 +8,7 @@ import {
 } from "./ServiceManagerTypes";
 import * as dockerCommands from "@src/McpHub/DockerSandbox/executeDockerCommand";
 import { getServiceDockerResources } from "@src/dockerRuntime";
+import { getFreePort } from "@src/utils/isPortFree";
 
 export const IS_GITHUB_WORKER = process.env.CI === "true";
 
@@ -123,14 +124,16 @@ void describe("Service manager tests", async () => {
     }
   });
 
-  await test("Restarts cached services and reports shutdown failures", async (testContext) => {
+  await test("Starts services sharing a preferred port, restarts cached services and reports shutdown failures", async (testContext) => {
     const serviceName = `restart-test-${process.pid}`;
+    const siblingName = `port-conflict-test-${process.pid}`;
     const service = {
       icon: "",
       label: "Restart test",
       description: "HTTP server for service lifecycle tests",
       buildContext: "httpServer",
       port: 8000,
+      hostPort: await getFreePort(),
       healthCheck: { endpoint: "/health" },
       endpoints: {
         "/health": {
@@ -143,24 +146,50 @@ void describe("Service manager tests", async () => {
     } satisfies ProstglesService;
     const serviceManager = await ServiceManager.create(
       {
-        services: { [serviceName]: service },
+        services: { [serviceName]: service, [siblingName]: service },
         serviceRoot: "src/ServiceManager/fixtures",
       },
       undefined,
     );
     testContext.after(async () => {
-      await serviceManager.stopService(serviceName);
-      const { imageName } = getServiceDockerResources(serviceName);
-      await dockerCommands.executeDockerCommand(["image", "rm", imageName], {
-        timeout: 10_000,
-      });
+      for (const name of [serviceName, siblingName]) {
+        await serviceManager.stopService(name);
+        const { imageName } = getServiceDockerResources(name);
+        await dockerCommands.executeDockerCommand(["image", "rm", imageName], {
+          timeout: 10_000,
+        });
+      }
     });
 
-    const initialService = await serviceManager.enableService(
-      serviceName,
-      () => {},
+    const executeDocker = dockerCommands.executeDockerCommand;
+    const warningBeforeConflict = testContext.mock.method(
+      dockerCommands,
+      "executeDockerCommand",
+      async (...args: Parameters<typeof executeDocker>) => {
+        const result = await executeDocker(...args);
+        if (args[0]?.[0] === "run" && result.exitCode === 125) {
+          result.log.unshift({
+            type: "stderr",
+            text: "WARNING: Docker configuration warning\n",
+          });
+        }
+        return result;
+      },
     );
+    const [initialService, siblingService] = await Promise.all([
+      serviceManager.enableService(serviceName, () => {}),
+      serviceManager.enableService(siblingName, () => {}),
+    ]);
+    warningBeforeConflict.mock.restore();
     strict.equal(await initialService.endpoints["/health"](undefined), "ready");
+    strict.equal(await siblingService.endpoints["/health"](undefined), "ready");
+    const preferredPortResponse = await fetch(
+      `http://127.0.0.1:${service.hostPort}/health`,
+    );
+    strict.equal(await preferredPortResponse.json(), "ready");
+    await serviceManager.stopService(siblingName);
+    strict.equal(await initialService.endpoints["/health"](undefined), "ready");
+    await strict.rejects(siblingService.endpoints["/health"](undefined));
     /* Restart immediately while the previous container is being removed. */
     serviceManager.destroy();
     const restartedService = await serviceManager.enableService(
@@ -177,8 +206,39 @@ void describe("Service manager tests", async () => {
     /* Stopping an already removed container is harmless. */
     await serviceManager.stopService(serviceName);
 
-    /* A failed stop only succeeds when a successful listing confirms exact-name absence. */
     const { containerName } = getServiceDockerResources(serviceName);
+    /* A running container with an undiscoverable port must be stopped, and Docker's error retained. */
+    testContext.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    let portLookups = 0;
+    const missingPort = testContext.mock.method(
+      dockerCommands,
+      "executeDockerCommand",
+      (...[args, options, onLogs]: Parameters<typeof executeDocker>) => {
+        if (args?.[0] !== "port") return executeDocker(args, options, onLogs);
+        portLookups++;
+        testContext.mock.timers.tick(5_000);
+        return executeDocker(["port", containerName, "65535/tcp"], options);
+      },
+    );
+    await strict.rejects(
+      serviceManager.enableService(serviceName, () => {}),
+      /65535/,
+    );
+    missingPort.mock.restore();
+    testContext.mock.timers.reset();
+    strict.ok(portLookups > 1);
+    strict.equal(serviceManager.getService(serviceName)?.status, "error");
+    const containers = await executeDocker(
+      ["ps", "-aq", "--filter", `name=${containerName}`],
+      { timeout: 5_000 },
+    );
+    strict.equal(containers.state, "close");
+    strict.deepEqual(
+      containers.log.filter(({ type }) => type === "stdout"),
+      [],
+    );
+
+    /* A failed stop only succeeds when a successful listing confirms exact-name absence. */
     for (const stopState of ["error", "timed-out"] as const) {
       for (const [listingState, listedNames, shouldReject] of [
         ["close", `${containerName}\r\n`, true],

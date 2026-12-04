@@ -15,12 +15,12 @@ import type {
 import { type MinMax } from "../W_Table";
 import { blend } from "../colorBlend";
 import type { ProstglesTableColumn } from "../tableUtils/getTableCols";
-import { kFormatter } from "../tableUtils/kFormatter";
 import type { RenderColumnProps } from "./RenderColumn";
+import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
 
-type P = Pick<OnColRenderRowInfo, "value" | "renderedVal" | "row"> &
-  Pick<RenderColumnProps, "barchartVals" | "tables" | "table" | "isNested"> & {
-    formattedValue?: React.ReactNode;
+type P = Pick<OnColRenderRowInfo, "value" | "row"> &
+  Pick<RenderColumnProps, "barchartVals" | "table" | "isNested"> & {
+    renderValue: (total?: NumericValue) => React.ReactNode;
     column: Pick<ColumnConfig, "name" | "style" | "nested"> &
       Pick<ProstglesTableColumn, "tsDataType" | "udt_name">;
   };
@@ -28,22 +28,19 @@ type P = Pick<OnColRenderRowInfo, "value" | "renderedVal" | "row"> &
 export const StyledTableColumn = ({
   column,
   row,
-  formattedValue,
-  value: valueOrNestedValue,
+  renderValue,
+  value,
   barchartVals,
   isNested,
-  renderedVal: renderedValRaw,
   table,
 }: P) => {
-  if (column.nested) return renderedValRaw;
-  const value = valueOrNestedValue;
-  const renderedVal = formattedValue ?? renderedValRaw;
+  if (column.nested) return renderValue();
   if (column.style?.type === "Icons") {
     const valueKey = String(value?.toString() ?? "");
     const iconName = valueKey && column.style.valueToIconMap[valueKey];
     const sizeNum = column.style.size ?? 24;
     const iconNode = iconName && <SvgIcon icon={iconName} size={sizeNum} />;
-    return <FlexRow>{iconNode || renderedVal}</FlexRow>;
+    return <FlexRow>{iconNode || renderValue()}</FlexRow>;
   }
   if (column.style?.type === "Barchart") {
     const chartValues = barchartVals?.get(column.name);
@@ -56,14 +53,16 @@ export const StyledTableColumn = ({
         }
       : chartValues?.type !== "nested" ? chartValues?.range
       : undefined;
+    const min = Number(range?.min);
+    const max = Number(range?.max);
     if (
       value == null ||
       !range ||
-      !Number.isFinite(range.min) ||
-      !Number.isFinite(range.max) ||
-      (customRange && range.max <= range.min)
+      !Number.isFinite(min) ||
+      !Number.isFinite(max) ||
+      (customRange && max <= min)
     )
-      return renderedVal;
+      return renderValue();
     const numVal =
       (
         chartValues?.type === "date" &&
@@ -71,18 +70,19 @@ export const StyledTableColumn = ({
       ) ?
         +new Date(value)
       : Number(value);
-    if (!Number.isFinite(numVal)) return renderedVal;
+    if (!Number.isFinite(numVal)) return renderValue();
     return (
       <CellBarchart
-        min={range.min}
-        max={range.max}
+        min={min}
+        max={max}
         barColor={column.style.barColor}
         textColor={column.style.textColor}
         value={numVal}
-        message={
-          formattedValue ??
-          (chartValues?.type === "date" ? renderedVal : kFormatter(numVal))
-        }
+        message={renderValue(
+          column.style.showTotal && chartValues?.type !== "date" ?
+            range.max
+          : undefined,
+        )}
       />
     );
   } else if (column.style?.type !== "None") {
@@ -134,13 +134,13 @@ export const StyledTableColumn = ({
             { textColor: style?.textColor }
           : style
         }
-        renderedVal={renderedVal}
+        renderedVal={renderValue()}
         className={includes(_PG_numbers, column.udt_name) ? "as-end" : ""}
       />
     );
   }
 
-  return renderedVal;
+  return renderValue();
 };
 
 export const StyledCell = ({
@@ -194,7 +194,7 @@ export const StyledCell = ({
 export const getCellStyle = (
   { style, udt_name }: Pick<ProstglesTableColumn, "udt_name" | "style">,
   val: any,
-  dataRange: MinMax | undefined,
+  dataRange: MinMax<NumericValue> | undefined,
 ): ChipStyle | undefined => {
   let res: ChipStyle = {};
   if (!style || style.type === "None") {
@@ -275,7 +275,8 @@ export const getCellStyle = (
       maxColor = "var(--blue)",
     } = style;
     const dateOrNumber = includes(_PG_date, udt_name) ? +new Date(val) : +val;
-    const { max, min } = dataRange ?? {};
+    const min = Number(dataRange?.min);
+    const max = Number(dataRange?.max);
 
     if (
       val != null &&
@@ -356,9 +357,5 @@ const getRangeBound = (
 ) => {
   if (typeof bound === "number") return bound;
   const value = row[bound.column];
-  return (
-    typeof value === "number" ? value
-    : typeof value === "string" && value.trim() ? Number(value)
-    : NaN
-  );
+  return isNumericValue(value) ? value : NaN;
 };

@@ -22,6 +22,7 @@ import { expect, test } from "../utils/fixtures";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { getMonacoValue } from "../utils/utils";
 
+const capacityBytes = 9_007_199_254_740_993_123_456n;
 const config = {
   id: "linked-columns-e2e",
   connection: {
@@ -179,6 +180,7 @@ const config = {
         name: "text NOT NULL",
         email: "text NOT NULL UNIQUE",
         manager_id: "integer REFERENCES users(id)",
+        capacity_bytes: "numeric",
         action: createActionColumn("startUserAction", {
           text: "Start",
           icon: "Play",
@@ -234,6 +236,7 @@ const configuredColumns = [
   { name: "name", show: true },
   { name: "email", show: false },
   { name: "manager_id", show: false },
+  { name: "capacity_bytes", show: false },
   { name: "action", show: false },
   { name: "review_action", show: false },
   {
@@ -514,7 +517,7 @@ test.beforeAll(async () => {
         INSERT INTO users (name, email) VALUES
           ('Bob', 'bob@example.com'),
           ('Alice', 'alice@example.com');
-        UPDATE users SET manager_id = 1 WHERE name = 'Alice';
+        UPDATE users SET manager_id = 1, capacity_bytes = ${capacityBytes} WHERE name = 'Alice';
         INSERT INTO tasks (user_id, title, status) VALUES
           (2, 'Open one', 'open'),
           (2, 'Open two', 'open'),
@@ -4687,13 +4690,31 @@ test("linked columns render independent barcharts and scales", async ({
       })),
     },
   };
+  const totalStyle = {
+    type: "Barchart",
+    barColor: "#123456",
+    textColor: "#000000",
+    showTotal: true,
+  } satisfies ColumnConfig["style"];
   const rootColumns = configuredColumns.filter((column) => !column.nested);
   const state = await deployment.connectStateAs("admin");
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
   const project = await deployment.connectProjectAs("admin");
   try {
     await state.db.windows!.update(usersWindowFilter, {
-      columns: [...rootColumns, bars, scales, parentStyleOnly],
+      columns: [
+        { name: "name", show: true },
+        {
+          name: "id",
+          show: true,
+          format: { type: "File size", params: { sourceUnit: "GB" } },
+          style: {
+            ...totalStyle,
+            range: { min: 0, max: { column: "manager_id" } },
+          },
+        },
+        { name: "capacity_bytes", show: true, style: totalStyle },
+      ] satisfies ColumnConfig[],
     });
     await page
       .context()
@@ -4711,7 +4732,38 @@ test("linked columns render independent barcharts and scales", async ({
     const bob = rows.filter({ hasText: "Bob" });
     const aliceBars = alice.locator(".CellBarchartFill");
     const bobBars = bob.locator(".CellBarchartFill");
-    await expect(alice).toBeVisible();
+    /* A hidden maximum column supplies the total per row. Bob's maximum is NULL. */
+    const capacity = capacityBytes.toLocaleString("en-US");
+    await expect(alice.locator(".ProgressBar")).toHaveText([
+      "2/1GB",
+      `${capacity} / ${capacity}`,
+    ]);
+    await expect(bob.getByText("1 GB", { exact: true })).toBeVisible();
+    await expect(bobBars).toHaveCount(0);
+    await state.db.windows!.update(usersWindowFilter, {
+      options: { ...originalWindow!.options, maxCellChars: 8 },
+    });
+    await expect(
+      alice.locator(".ProgressBar").getByTitle(String(capacityBytes)),
+    ).toHaveText(`${capacity.slice(0, 8)}...`);
+    await state.db.windows!.update(usersWindowFilter, {
+      options: originalWindow!.options,
+      columns: [
+        { name: "name", show: true },
+        {
+          name: "id",
+          show: true,
+          style: {
+            ...totalStyle,
+            range: { min: 0, max: { column: "capacity_bytes" } },
+          },
+        },
+      ],
+    });
+    await expect(alice.locator(".ProgressBar")).toHaveText([`2 / ${capacity}`]);
+    await state.db.windows!.update(usersWindowFilter, {
+      columns: [...rootColumns, bars, scales, parentStyleOnly],
+    });
     await expect(aliceBars).toHaveCount(0);
 
     // Both style menus must edit the children, leaving the parent unstyled.
@@ -4738,6 +4790,12 @@ test("linked columns render independent barcharts and scales", async ({
       .getByRole("spinbutton", { name: "Maximum value" })
       .fill("8");
     await expect(aliceBars).toHaveAttribute("style", /width: 25%;/);
+    const showTotal = openStyle.getByRole("checkbox", { name: "Show total" });
+    await showTotal.check();
+    await expect(alice.locator(".ProgressBar")).toHaveText("2% / 8%");
+    await expect(bob.locator(".ProgressBar")).toHaveText("0% / 8%");
+    await showTotal.uncheck();
+    await expect(alice.locator(".ProgressBar")).toHaveText("2%");
     await openStyle
       .getByRole("spinbutton", { name: "Minimum value" })
       .fill("8");
@@ -4770,6 +4828,22 @@ test("linked columns render independent barcharts and scales", async ({
     await expect(bobBars).toHaveCount(2);
     await expect(alice.locator(".ProgressBar")).toHaveText(["2%", "1 MB"]);
     await expect(bob.locator(".ProgressBar")).toHaveText(["0%", "2 MB"]);
+    const closedStyle = page.locator('[data-key="Closed"]');
+    const closedBar = alice.locator(".ProgressBar").nth(1);
+    await closedStyle.getByRole("checkbox", { name: "Show total" }).check();
+    await expect(closedBar).toHaveText("1/2MB");
+    await closedStyle
+      .getByRole("button", { name: "Auto", exact: true })
+      .click();
+    await page.getByRole("option", { name: "Custom", exact: true }).click();
+    await closedStyle
+      .getByRole("spinbutton", { name: "Maximum value" })
+      .fill("30000");
+    await expect(closedBar).toHaveText("1MB/30GB");
+    await closedStyle
+      .getByRole("button", { name: "Custom", exact: true })
+      .click();
+    await page.getByRole("option", { name: "Auto", exact: true }).click();
     await expect(alice.locator(".CellBarchartTrack").nth(1)).toBeVisible();
     await expect(aliceBars.nth(1)).toHaveCSS("width", "0px");
     const savedWindow = await state.db.windows!.findOne(usersWindowFilter);

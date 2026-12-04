@@ -2,6 +2,7 @@ import { DEFAULT_CHIP_STYLE } from "@common/ColumnConfig/chipColors";
 import { COLUMN_BUTTON_VARIANTS } from "@common/DashboardTypes";
 import { FlexCol, FlexRowWrap } from "@components/Flex";
 import { Select } from "@components/Select/Select";
+import { SwitchToggle } from "@components/SwitchToggle";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { _PG_date, includes } from "prostgles-types";
 import type { ValidatedColumnInfo } from "prostgles-types/lib";
@@ -224,14 +225,22 @@ export const ColumnStyleControls = (props: StyleColumnProps) => {
       : style.type === "Barchart" ?
         <FlexRowWrap>
           {isNumeric && (
-            <BarchartRangeControls
-              range={style.range}
-              columns={
-                props.tables.find((table) => table.name === tableName)
-                  ?.columns ?? []
-              }
-              onChange={(range) => setStyle({ ...style, range })}
-            />
+            <FlexCol className="gap-p5">
+              <BarchartRangeControls
+                range={style.range}
+                columns={
+                  props.tables.find((table) => table.name === tableName)
+                    ?.columns ?? []
+                }
+                onChange={(range) => setStyle({ ...style, range })}
+              />
+              <SwitchToggle
+                label="Show total"
+                title="Show the range maximum alongside the value"
+                checked={!!style.showTotal}
+                onChange={(showTotal) => setStyle({ ...style, showTotal })}
+              />
+            </FlexCol>
           )}
           <ColorPicker
             label="Bar"
