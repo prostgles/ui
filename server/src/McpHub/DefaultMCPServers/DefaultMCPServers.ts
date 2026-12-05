@@ -3,7 +3,7 @@ import { mcpGithub } from "./mcpGithub";
 import { PLAYWRIGHT_SERVER_NAME, playwrightMcpConfig } from "./playwrightMcp";
 import { ProstglesMCPServers } from "../ProstglesMcpHub/ProstglesMCPServers";
 import { fromEntries, getEntries } from "@common/utils";
-import { getSchemasAsJsonSchema } from "../reloadMcpServerTools";
+import { getBuiltInMcpTools } from "../getBuiltInMcpTools";
 import type { LocalConfigSchema } from "../ProstglesMcpHub/ProstglesMCPServerTypes";
 
 export const getDefaultMCPServers = (): Record<
@@ -125,23 +125,7 @@ export const getDefaultMCPServers = (): Record<
               ),
             ),
           icon_path,
-          mcp_server_tools: getEntries(tools).map(
-            ([
-              name,
-              {
-                schema,
-                outputSchema,
-                description,
-                //@ts-ignore
-                ...otherOpts
-              },
-            ]) => ({
-              name,
-              ...otherOpts,
-              description,
-              ...getSchemasAsJsonSchema({ schema, outputSchema }),
-            }),
-          ),
+          mcp_server_tools: getBuiltInMcpTools(tools),
         } satisfies MCPServerInfo,
       ],
     ),

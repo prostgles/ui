@@ -44,6 +44,7 @@ export const getCompactedMessages = ({
       message.content.some((item) => item.type === "text"),
   );
 
+  const compactedToolUseIds = new Set<string>();
   const messagesAfterCompaction: LLMMessageWithRole[] = nonEmptyMessages
     .map((message, index) => {
       if (message.role === "system") {
@@ -100,6 +101,7 @@ export const getCompactedMessages = ({
             : `This message has been compacted to reduce context length. Summary: ${summary}`;
           summaryIncluded = true;
           if (c.type === "tool_result") {
+            compactedToolUseIds.add(c.tool_use_id);
             return [{ ...c, content: text ?? "Compacted." }];
           }
           return text ? [{ type: "text", text }] : [];
@@ -110,7 +112,7 @@ export const getCompactedMessages = ({
     })
     .filter(isDefined);
 
-  return { messagesAfterCompaction };
+  return { messagesAfterCompaction, compactedToolUseIds };
 };
 
 const compactionToolName = getProstglesMCPFullToolName(

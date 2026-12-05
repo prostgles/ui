@@ -1,7 +1,7 @@
 import { getFilePagesTableName } from "@common/managedTableSchema";
 import { LLM_PROMPT_VARIABLES, wrapCode } from "@common/llmUtils";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
-import { recordReferenceTools } from "@common/recordLinks";
+import { recordHrefKey, recordReferenceTools } from "@common/recordLinks";
 import { prostglesApiTypes } from "@common/prostglesApiTypes";
 import { getElectronConfig } from "@src/electronConfig";
 import { connectionManager } from "@src/index";
@@ -93,8 +93,8 @@ export const getFullPrompt = async ({
   // );
   return [
     promptWithContext,
-    `When your answer mentions database records or a count, link the relevant words to the successful ${recordReferenceTools.join(" or ")} call that supplied them. Copy the exact call ID from the tool result metadata (tool_call_id, tool_use_id or call_id) and prefix it with # in an inline Markdown link.`,
-    "If a lookup with call ID call_abc123 returns Acme (row ID 42), write [Acme](#call_abc123). The link opens the whole saved result. Link multiple rows as a group, or filter the lookup to one row for a single-record preview. If a count with call ID call_def456 returns 3, write [3 matching customers](#call_def456).",
-    "Reuse the href when citing that result later in this chat. To link a finding from SQL or another agent's chat, first obtain the supporting rows or count in this chat. If you lack a successful call and its exact ID, use plain text.",
+    `When your answer mentions database records or a count, copy the exact ${recordHrefKey} supplied with the successful ${recordReferenceTools.join(" or ")} result into an inline Markdown link. It already includes the leading #.`,
+    `For example, if a lookup returns Acme with ${recordHrefKey} #call_abc123, write [Acme](#call_abc123). The link opens the whole saved result. Link multiple rows as a group, or filter the lookup to one row for a single-record preview.`,
+    `Reuse the href when citing that result later in this chat. To link a finding from SQL or another agent's chat, first obtain the supporting rows or count in this chat. If the result has no ${recordHrefKey}, use plain text.`,
   ].join("\n\n");
 };

@@ -1116,11 +1116,19 @@ test("non-admin agents use their granted credential and retain scoped database a
         expect.objectContaining({
           role: "tool",
           tool_call_id: calls[0]!.tool_use_id,
-          content: '[{"id":1}]',
+          content: `recordHref: #${calls[0]!.tool_use_id}\n[{"id":1}]`,
         }),
       ]),
     });
     expect(calls[1]!.output).toMatchObject({ isError: true });
+    expect(await providerRequests[2]!.body).toMatchObject({
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          tool_call_id: calls[1]!.tool_use_id,
+          content: expect.not.stringContaining(`#${calls[1]!.tool_use_id}`),
+        }),
+      ]),
+    });
     await expect(project.methods!.runAgent!()).rejects.toMatchObject({
       message: expect.stringContaining("LLM budget reached"),
     });

@@ -61,7 +61,15 @@ export const DatabaseToolCall = ({
 
   if (!resultContent && !insertData) {
     return isShownInToolUseRequest ?
-        <DatabaseToolCallValue value={input} />
+        <MonacoCodeInMarkdown
+          title={tableName ? `Input · ${tableName}` : "Input"}
+          codeString={JSON.stringify(input, null, 2)}
+          language="json"
+          style={{ height: "min(300px, 45vh)", minWidth: 0, flex: "none" }}
+          codeHeader={undefined}
+          sqlHandler={undefined}
+          loadedSuggestions={undefined}
+        />
       : <Loading />;
   }
   if (resultContent?.is_error) {

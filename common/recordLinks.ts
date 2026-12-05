@@ -6,6 +6,8 @@ import { getProstglesMCPFullToolName } from "./mcpUtils";
 export const recordReferenceTools = dbReadTools.map((name) =>
   getProstglesMCPFullToolName("db", name),
 );
+export const recordHrefKey = "recordHref";
+
 export const getRecordReferenceCallFilter = (chatId: number) =>
   ({
     chat_id: chatId,

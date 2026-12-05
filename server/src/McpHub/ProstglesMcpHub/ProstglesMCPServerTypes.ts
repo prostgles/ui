@@ -15,9 +15,10 @@ export type ProstglesMcpServerDefinition = {
     string,
     {
       description: string;
-      schema: JSONB.FieldTypeObj | undefined;
+      schema: JSONB.FieldTypeObj;
       outputSchema: JSONB.FieldType | undefined;
       icon?: string;
+      annotations?: NonNullable<DBSSchema["mcp_server_tools"]["annotations"]>;
       mode?: DBSSchema["mcp_server_tools"]["mode"];
     }
   >;

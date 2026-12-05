@@ -1,4 +1,7 @@
 import { createServer } from "node:http";
+import type { JSONB } from "prostgles-types";
+import type { dbMcpSchema } from "../../../common/mcp/db.mcp.schema";
+import { recordHrefKey } from "../../../common/recordLinks";
 import {
   createTestDeployment,
   type TestDeployment,
@@ -49,7 +52,10 @@ test("Question tool batches preserve answers through context compaction", async 
     const configId = "question-batches-e2e";
     deployment = await createTestDeployment({
       configId,
-      configPath: createConfigTestProject({ id: configId, tableConfig: {} }),
+      configPath: createConfigTestProject({
+        id: configId,
+        tableConfig: { notices: { columns: { id: "integer PRIMARY KEY" } } },
+      }),
       logPath: test.info().outputPath("question-batches-server.log"),
       seed: async ({ stateDatabase }) => {
         await stateDatabase.query(
@@ -65,6 +71,7 @@ test("Question tool batches preserve answers through context compaction", async 
       },
     });
     const { db, sql, methods } = await deployment.connectStateAs("admin");
+    await methods!.reloadMcpServerTools!({ serverName: "db" });
     const user = await db.users!.findOne({ username: "admin" });
     const connection = await db.connections!.findOne({ name: configId });
     const model = await db.llm_models!.findOne({
@@ -115,18 +122,18 @@ test("Question tool batches preserve answers through context compaction", async 
           summary:
             scenario === "failed-compaction" ? 123 : "Earlier context summary",
         });
-        const metadata = makeToolUse("prostgles-ui", "get_tables_metadata", {
-          tableNames: [],
-        });
+        const readNotices = {
+          tableName: "notices",
+        } satisfies JSONB.GetType<typeof dbMcpSchema.count.schema>;
+        const countNotices = makeToolUse("db", "count", readNotices);
         const batch =
           scenario === "approval-after-answers" ?
-            [compaction, ...questions, metadata]
-          : [...questions, compaction, metadata];
-        const previousCalls = Array.from({ length: 2 }, () =>
-          makeToolUse("prostgles-ui", "get_tables_metadata", {
-            tableNames: [],
-          }),
-        );
+            [compaction, ...questions, countNotices]
+          : [...questions, compaction, countNotices];
+        const previousCalls = [
+          makeToolUse("db", "find", readNotices),
+          makeToolUse("db", "count", readNotices),
+        ];
         responses = [
           ...(scenario === "previous-message" ? [{ tool: previousCalls }] : []),
           { tool: batch, content: "Please answer these questions" },
@@ -138,6 +145,11 @@ test("Question tool batches preserve answers through context compaction", async 
             connection_id: connection!.id,
             model: model!.id,
             llm_prompt_id: prompt!.id,
+            db_data_permissions: {
+              mode: "custom",
+              tablePermissions: { notices: { select: true } },
+              auto_approve: !needsToolApproval,
+            },
           },
           { returning: "*" },
         );
@@ -164,11 +176,11 @@ test("Question tool batches preserve answers through context compaction", async 
         await sql!(
           `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_id, auto_approve)
            SELECT $1, server_name, id, CASE name
-             WHEN 'compact_context' THEN $2 WHEN 'get_tables_metadata' THEN $3 ELSE true END
+             WHEN 'compact_context' THEN $2 ELSE true END
            FROM mcp_server_tools WHERE server_name = 'prostgles-ui'
-             AND name IN ('ask_user_questions', 'compact_context', 'get_tables_metadata')
+             AND name IN ('ask_user_questions', 'compact_context')
            ON CONFLICT (chat_id, tool_id) DO UPDATE SET auto_approve = EXCLUDED.auto_approve`,
-          [chat.id, scenario !== "denied-compaction", !needsToolApproval],
+          [chat.id, scenario !== "denied-compaction"],
         );
         await page.goto(deployment!.dashboardUrl);
         await page.getByTestId("AskLLM").click();
@@ -200,11 +212,16 @@ test("Question tool batches preserve answers through context compaction", async 
           await respondToApproval("approve");
         if (scenario === "denied-compaction") await respondToApproval("deny");
         if (scenario === "approval-after-answers") {
-          await page
+          const approvalDialog = page
             .getByRole("dialog")
-            .filter({ has: page.getByTestId("AskLLMToolApprover.AllowOnce") })
-            .getByTestId("Popup.close")
-            .click();
+            .filter({ has: page.getByTestId("AskLLMToolApprover.AllowOnce") });
+          await expect(
+            approvalDialog.getByText("Server-reported hints"),
+          ).toBeVisible();
+          await expect(
+            approvalDialog.getByText("Read-only", { exact: true }),
+          ).toBeVisible();
+          await approvalDialog.getByTestId("Popup.close").click();
         }
         expect(requests).toHaveLength(requestCountBeforeAnswers);
 
@@ -331,6 +348,14 @@ test("Question tool batches preserve answers through context compaction", async 
             scenario === "previous-user-message" ? 1 : 2,
           );
           if (scenario === "previous-message") {
+            /* Both reads have independent links before their results are summarized together. */
+            for (const { id } of previousCalls) {
+              expect(
+                requests[1]!.messages.find(
+                  (message) => message.tool_call_id === id,
+                )?.content,
+              ).toContain(`${recordHrefKey}: #${id}`);
+            }
             expect(
               lastRequest.messages.find(
                 (message) => message.tool_call_id === previousCalls[0]!.id,
@@ -379,7 +404,7 @@ test("Question tool batches preserve answers through context compaction", async 
         expect(
           await db.mcp_server_tool_calls!.count({
             chat_id: chat.id,
-            mcp_tool_name: "get_tables_metadata",
+            mcp_server_name: "db",
           }),
         ).toBe(
           scenario === "interrupted-compaction" ? 0

@@ -2,14 +2,14 @@ import React, { useMemo, useState } from "react";
 
 import { isDefined } from "@common/filterUtils";
 import { getMCPFullToolName } from "@common/mcpUtils";
+import type { DBSSchema } from "@common/publishUtils";
 import { getConnectionPaths, getEntries } from "@common/utils";
-import type { BtnProps } from "@components/Btn";
+import Btn, { type BtnProps } from "@components/Btn";
 import { Marked } from "@components/Chat/Marked";
 import Chip from "@components/Chip";
 import ErrorComponent from "@components/ErrorComponent";
-import { FlexCol, FlexRow, FlexRowWrap } from "@components/Flex";
+import { FlexCol, FlexRowWrap } from "@components/Flex";
 import Popup from "@components/Popup/Popup";
-import { mdiCheckCircleOutline, mdiCloseCircleOutline } from "@mdi/js";
 import { NavLink } from "react-router";
 import { CodeEditorWithSaveButton } from "src/dashboard/CodeEditor/CodeEditorWithSaveButton";
 import type { LoadedSuggestions } from "src/dashboard/Dashboard/dashboardUtils";
@@ -86,6 +86,7 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
     source,
   } = requestItem;
   const { annotations } = mcp_server_tools[0] ?? {};
+  const { title: toolTitle, ...hints } = annotations ?? {};
   const { connections } = requestItem;
   const description =
     requestItem.mcp_server_tools[0]?.description ??
@@ -124,14 +125,9 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
   return (
     <Popup
       title={
-        <FlexRow>
-          <div>Allow tool from {server_name} to run?</div>
-          {differentConnection && (
-            <NavLink to={getConnectionPaths(differentConnection).dashboard}>
-              {differentConnection.name}
-            </NavLink>
-          )}
-        </FlexRow>
+        <span className="ws-wrap" style={{ overflowWrap: "anywhere" }}>
+          Allow {server_name}.{tool_name}?
+        </span>
       }
       showFullscreenToggle={{}}
       onClose={() => {
@@ -141,11 +137,12 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
         }
       }}
       clickCatchStyle={{ opacity: 1 }}
+      rootStyle={{ width: "min(42rem, calc(100vw - 1rem))" }}
       contentStyle={{
         maxWidth: "min(800px, 100vw)",
         width: "100%",
       }}
-      contentClassName="p-1 f-1 as-center"
+      contentClassName="p-1 f-1 as-center ta-start"
       footerButtons={[
         {
           label: "Deny",
@@ -161,17 +158,6 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
             });
           },
         },
-        differentConnection || requestItem.source.type === "proxy" ?
-          {
-            label: "Show chat",
-            color: "action",
-            variant: "faded",
-            "data-command": "AskLLMToolApprover.ShowChat",
-            onClick: () => {
-              onOpenChat(chat_id);
-            },
-          }
-        : undefined,
         {
           label: "Allow once",
           variant: "filled",
@@ -187,7 +173,7 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
         },
         {
           label: "Allow always",
-          variant: "filled",
+          variant: "faded",
           ...btnDestructiveToolHint,
           "data-command": "AskLLMToolApprover.AllowAlways",
           onClickPromise: async () => {
@@ -201,41 +187,51 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
       ]}
     >
       <FlexCol className="f-1">
-        <FlexRow>
-          Run <strong>{tool_name}</strong>
-          <FlexRow>
-            from <strong>{server_name}</strong>
-          </FlexRow>
-          {source.type === "proxy" && (
-            <Chip color="blue">Requested from container</Chip>
-          )}
-        </FlexRow>
-        {annotations?.title && (
-          <FlexRow title="Title">{annotations.title}</FlexRow>
+        {(differentConnection || source.type === "proxy") && (
+          <FlexRowWrap className="gap-p5">
+            {differentConnection && (
+              <NavLink to={getConnectionPaths(differentConnection).dashboard}>
+                {differentConnection.name}
+              </NavLink>
+            )}
+            {source.type === "proxy" && (
+              <Chip color="blue">Requested from container</Chip>
+            )}
+            <Btn
+              size="small"
+              color="action"
+              data-command="AskLLMToolApprover.ShowChat"
+              onClick={() => onOpenChat(chat_id)}
+            >
+              Show chat
+            </Btn>
+          </FlexRowWrap>
         )}
-        {annotations && !isEmpty(annotations) && (
-          <FlexRowWrap title="Annotations" className="gap-p5">
-            {getEntries(annotations)
-              .filter(([key]) => key !== "title")
-              .map(([key, yes]) => (
+        {toolTitle && <strong>{toolTitle}</strong>}
+        {!isEmpty(hints) && (
+          <FlexRowWrap className="gap-p5">
+            <span>Server-reported hints</span>
+            {getEntries(annotationLabels).map(([key, labels]) => {
+              const hint = hints[key];
+              if (hint === undefined) return null;
+              return (
                 <Chip
                   key={key}
-                  leftIcon={{
-                    path: yes ? mdiCheckCircleOutline : mdiCloseCircleOutline,
-                  }}
+                  title={`Tool hint: ${key}`}
                   color={
-                    key === "destructiveHint" && yes ? "red"
+                    key === "destructiveHint" && hint ? "red"
                     : (
-                      (key === "openWorldHint" && yes) ||
-                      (key === "readOnlyHint" && !yes)
+                      (key === "openWorldHint" && hint) ||
+                      (key === "readOnlyHint" && !hint)
                     ) ?
                       "orange"
                     : "blue"
                   }
                 >
-                  {key}
+                  {hint ? labels.yes : labels.no}
                 </Chip>
-              ))}
+              );
+            })}
           </FlexRowWrap>
         )}
         <Marked
@@ -274,3 +270,22 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
     </Popup>
   );
 };
+
+const annotationLabels = {
+  readOnlyHint: { yes: "Read-only", no: "May modify data" },
+  destructiveHint: {
+    yes: "May make destructive changes",
+    no: "Additive changes only",
+  },
+  openWorldHint: { yes: "External access", no: "Closed environment" },
+  idempotentHint: {
+    yes: "Idempotent",
+    no: "Repeated calls may have additional effects",
+  },
+} satisfies Record<
+  Exclude<
+    keyof NonNullable<DBSSchema["mcp_server_tools"]["annotations"]>,
+    "title"
+  >,
+  { yes: string; no: string }
+>;

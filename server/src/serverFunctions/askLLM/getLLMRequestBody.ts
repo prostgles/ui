@@ -1,5 +1,7 @@
 import { filterArr } from "@common/llmUtils";
+import { recordHrefKey, recordReferenceTools } from "@common/recordLinks";
 import {
+  includes,
   isDefined,
   omitKeys,
   tryCatchV2,
@@ -7,6 +9,7 @@ import {
 } from "prostgles-types";
 import type { LLMMessage } from "./askLLM";
 import type { FetchLLMResponseArgs } from "./fetchLLMResponse";
+import type { ToolResultMessage } from "./runApprovedTools/runApprovedTools";
 import { getToolResultText } from "./getToolResultText";
 import { getCompactedMessages } from "./getCompactedMessages";
 import { supportsChatCompletions } from "./setupLLMProviders";
@@ -105,9 +108,11 @@ export const getLLMRequestBody = ({
     toolNames.add(tool.name);
   });
 
-  const { messagesAfterCompaction } = getCompactedMessages({
-    nonEmptyMessages,
-  });
+  const { messagesAfterCompaction, compactedToolUseIds } = getCompactedMessages(
+    {
+      nonEmptyMessages,
+    },
+  );
   const systemMessage = messagesAfterCompaction.filter(
     (m) => m.role === "system",
   );
@@ -116,10 +121,18 @@ export const getLLMRequestBody = ({
   const { api_key } = llm_credential;
   const model = llm_model.name;
   const provider = llm_provider.id;
-  const messages =
-    supportsChatCompletions(provider) ?
-      messagesAfterCompaction
-    : messagesAfterCompaction.filter((m) => m.role !== "system");
+  const messages = messagesAfterCompaction
+    .filter((m) => m.role !== "system" || supportsChatCompletions(provider))
+    .map((m) =>
+      provider === "Google" ? m : (
+        {
+          ...m,
+          content: m.content.map((part) =>
+            withRecordHref(part, compactedToolUseIds),
+          ),
+        }
+      ),
+    );
   const headers: RequestInit["headers"] =
     provider === "Anthropic" ?
       {
@@ -226,6 +239,10 @@ export const getLLMRequestBody = ({
                       response: {
                         name: funcName,
                         tool_call_id: toolResult.tool_use_id,
+                        [recordHrefKey]: getRecordHref(
+                          toolResult,
+                          compactedToolUseIds,
+                        ),
                         content: resultObject.data ?? {
                           parsingError: "Could not parse tool result as JSON",
                           toolResult: resultText,
@@ -406,6 +423,37 @@ const removeBase64Prefix = (data: string) => {
     return data.substring(data.indexOf("base64,") + 7);
   }
   return data;
+};
+
+const getRecordHref = (
+  { tool_use_id, tool_name, is_error }: ToolResultMessage,
+  compactedToolUseIds: ReadonlySet<string>,
+) => {
+  if (
+    is_error ||
+    !tool_use_id ||
+    compactedToolUseIds.has(tool_use_id) ||
+    !includes(recordReferenceTools, tool_name)
+  )
+    return;
+  return `#${tool_use_id}`;
+};
+
+const withRecordHref = (
+  part: LLMMessage[number],
+  compactedToolUseIds: ReadonlySet<string>,
+): LLMMessage[number] => {
+  if (part.type !== "tool_result") return part;
+  const href = getRecordHref(part, compactedToolUseIds);
+  if (!href) return part;
+  const reference = `${recordHrefKey}: ${href}`;
+  return {
+    ...part,
+    content:
+      typeof part.content === "string" ?
+        `${reference}\n${part.content}`
+      : [{ type: "text", text: reference }, ...part.content],
+  };
 };
 
 const getToolResults = (content: LLMMessage) => {
