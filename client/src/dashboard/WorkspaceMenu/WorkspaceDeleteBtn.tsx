@@ -6,15 +6,16 @@ import ErrorComponent from "@components/ErrorComponent";
 import { pageReload } from "@components/Loader/Loading";
 import PopupMenu from "@components/PopupMenu";
 import type { Workspace } from "../Dashboard/dashboardUtils";
-import { ROUTES } from "@common/utils";
+import { getConnectionPaths } from "@common/utils";
 
-type WorkspaceDeleteBtnProps = Pick<Prgl, "dbs"> &
+type WorkspaceDeleteBtnProps = Pick<Prgl, "dbs" | "connection"> &
   Pick<BtnProps, "disabledInfo"> & {
     workspace: Workspace;
     activeWorkspaceId: string;
   };
 export const WorkspaceDeleteBtn = ({
   dbs,
+  connection,
   workspace,
   activeWorkspaceId,
   disabledInfo,
@@ -74,10 +75,7 @@ export const WorkspaceDeleteBtn = ({
                 { deleted: true },
               );
               if (workspace.id === activeWorkspaceId) {
-                const path = [ROUTES.CONNECTIONS, workspace.connection_id]
-                  .filter((v) => v)
-                  .join("/");
-                window.location.href = path;
+                window.location.href = getConnectionPaths(connection).dashboard;
               } else {
                 void pageReload("Workspace deleted");
               }

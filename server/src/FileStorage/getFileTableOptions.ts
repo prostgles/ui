@@ -53,7 +53,7 @@ const fileTableOptions: TableOptions = {
     original_last_modified: { label: "Last modified" },
     content_length: {
       label: "Size",
-      renderAs: { type: "File size" },
+      renderAs: { type: "Unit", params: { sourceUnit: "B" } },
     },
     url: {
       renderAs: {

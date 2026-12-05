@@ -1,6 +1,7 @@
 import { getFilePagesTableName } from "@common/managedTableSchema";
 import { LLM_PROMPT_VARIABLES, wrapCode } from "@common/llmUtils";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
+import { recordReferenceTools } from "@common/recordLinks";
 import { prostglesApiTypes } from "@common/prostglesApiTypes";
 import { getElectronConfig } from "@src/electronConfig";
 import { connectionManager } from "@src/index";
@@ -55,18 +56,6 @@ export const getFullPrompt = async ({
         `\n`,
         `When interacting with the tables through non raw SQL tools, it is important that you include double quotes for table names that need escaping. `,
         `For example: db.find(${JSON.stringify("my users")}); db.insert("tools");`,
-        `\n`,
-        `When you need to reference records from the database use an anchor to ensure the user can quickly preview them.`,
-        `The tag must be of this format for a single record: `,
-        wrapCode(
-          "html",
-          `<a href="#record" data-table-name="{the name of the table}" data-column-name="{the name of the column to filter by (should ideally have a pkey constraint)}" data-column-value="{the value of the column/pkey}">{pkey and/or name and/or other data}</a>`,
-        ),
-        `And this format for multiple records: `,
-        wrapCode(
-          "html",
-          `<a href="#records" data-table-name="{the name of the table}" data-filter="{valid DetailedTableFilter[] filter expressed as json. E.g.: [{ "fieldName": "temperature", "type": "$gt", "value": 22 }]">{some relevant text}</a>`,
-        ),
       ].join("\n");
   const promptWithContext = prompt
     .replaceAll(
@@ -102,5 +91,8 @@ export const getFullPrompt = async ({
   //   LLM_PROMPT_VARIABLES.DASHBOARD_TYPES,
   //   wrapCode("typescript", dashboardTypesContent),
   // );
-  return promptWithContext;
+  return [
+    promptWithContext,
+    `Cite successful ${recordReferenceTools.join(" or ")} results with [descriptive text](#tool_call_id), replacing tool_call_id with the exact ID of the tool call. You can reuse the link later in the same chat.`,
+  ].join("\n\n");
 };

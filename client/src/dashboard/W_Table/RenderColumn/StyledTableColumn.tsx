@@ -22,7 +22,7 @@ type P = Pick<OnColRenderRowInfo, "value" | "row"> &
   Pick<RenderColumnProps, "barchartVals" | "table" | "isNested"> & {
     renderValue: (total?: NumericValue) => React.ReactNode;
     column: Pick<ColumnConfig, "name" | "style" | "nested"> &
-      Pick<ProstglesTableColumn, "tsDataType" | "udt_name">;
+      Pick<ProstglesTableColumn, "tsDataType" | "udt_name" | "info">;
   };
 
 export const StyledTableColumn = ({
@@ -107,6 +107,7 @@ export const StyledTableColumn = ({
                 <RenderValue
                   value={v}
                   column={{
+                    ...column,
                     udt_name: column.udt_name.slice(
                       1,
                     ) as typeof column.udt_name,

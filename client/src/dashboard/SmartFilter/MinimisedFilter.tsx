@@ -1,4 +1,4 @@
-import { mdiCheckBold, mdiSetCenter, mdiSetNone } from "@mdi/js";
+import { mdiSetCenter, mdiSetNone } from "@mdi/js";
 import { includes } from "prostgles-types";
 import React, { type ReactNode } from "react";
 import {
@@ -11,12 +11,12 @@ import { Icon } from "@components/Icon/Icon";
 import type { FilterWrapperProps } from "../DetailedFilterControl/FilterWrapper";
 import "./MinimisedFilter.css";
 
-type P = FilterWrapperProps &
-  Pick<FilterWrapperProps, "rootFilter"> & {
-    toggle: VoidFunction;
-    toggleTitle: string;
-    filterTypeLabel: string | undefined;
-  };
+type P = FilterWrapperProps & {
+  disabledToggle: ReactNode;
+  toggle: VoidFunction;
+  toggleTitle: string;
+  filterTypeLabel: string | undefined;
+};
 
 export const MinimisedFilter = ({
   filter,
@@ -25,7 +25,7 @@ export const MinimisedFilter = ({
   style,
   toggle,
   toggleTitle,
-  hideToggle,
+  disabledToggle,
   className,
   filterTypeLabel,
   rootFilter,
@@ -123,44 +123,42 @@ export const MinimisedFilter = ({
   const filterValueText = getValueForDisplay(filter.value, true);
 
   return (
-    <button
-      type="button"
+    <div
       className={
-        "FilterWrapper_MinimisedRoot flex-row ai-center noselect pointer relative gap-p25 b w-fit max-w-full min-w-0 " +
+        "FilterWrapper_MinimisedRoot flex-row ai-center noselect relative b w-fit max-w-full min-w-0 " +
         className
       }
       data-filter-disabled={disabled || value === undefined || undefined}
-      style={{
-        fontSize: "inherit",
-        ...style,
-        borderRadius: "1em",
-        padding: window.isMobileDevice ? "2px 6px" : "4px 8px",
-      }}
-      title={toggleTitle}
-      onClick={toggle}
+      style={{ ...style, borderRadius: "1em" }}
     >
-      {!hideToggle && (
-        <Icon
-          path={mdiCheckBold}
-          sizeName="small"
-          className={disabled ? "text-2" : "text-action"}
-        />
-      )}
-      {rootFilter && (
-        <Icon
-          title={
-            rootFilter.value.type === "$existsJoined" ? "exists" : "not exists"
-          }
-          path={
-            rootFilter.value.type === "$existsJoined" ?
-              mdiSetCenter
-            : mdiSetNone
-          }
-          sizeName="small"
-          className="FilterWrapper_MinimisedContent text-1"
-        />
-      )}
-      <span className="FilterWrapper_MinimisedContent flex-row ai-center min-w-0 o-hidden">
+      {disabledToggle}
+      <button
+        type="button"
+        className="FilterWrapper_MinimisedContent flex-row ai-center min-w-0 b-0"
+        style={{
+          fontSize: "inherit",
+          padding: window.isMobileDevice ? "2px 6px" : "4px 8px",
+          paddingInlineStart: disabledToggle ? 0 : undefined,
+        }}
+        title={toggleTitle}
+        onClick={toggle}
+      >
+        {rootFilter && (
+          <Icon
+            title={
+              rootFilter.value.type === "$existsJoined" ?
+                "exists"
+              : "not exists"
+            }
+            path={
+              rootFilter.value.type === "$existsJoined" ?
+                mdiSetCenter
+              : mdiSetNone
+            }
+            sizeName="small"
+            className="text-1 mr-p25 f-0"
+          />
+        )}
         <span
           data-command="FilterWrapper_FieldName"
           className="FilterWrapper_FieldName font-16 font-medium mr-p25"
@@ -188,7 +186,7 @@ export const MinimisedFilter = ({
             {filterValue}
           </span>
         )}
-      </span>
-    </button>
+      </button>
+    </div>
   );
 };

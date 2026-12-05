@@ -1,6 +1,7 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import {
   filterArr,
+  getFinishedAgentMessage,
   getLLMMessageText,
   isAssistantMessageRequestingToolUse,
   reachedMaximumNumberOfConsecutiveToolRequests,
@@ -40,6 +41,13 @@ import { getPendingToolUseMessages } from "./getPendingToolUseMessages";
 import { saveToolUseResults } from "./saveToolUseResults";
 import { fetchModelsForCredentials } from "./fetchModels";
 import type { OpenAIResponse } from "./openAIResponses";
+import {
+  getAgentErrorMessage,
+  getChatStopMessage,
+  getActiveChatFilter,
+  setAgentFailureIfRunning,
+} from "./agentFailure";
+import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
 
 export const getBestLLMChatModel = async (
   dbs: DBS,
@@ -115,6 +123,11 @@ export const askLLM = async (args: AskLLMArgs) => {
 
   const { chat, prompt, getChat, llm_credential, budgets } =
     await getValidatedAskLLMChatOptions(args);
+  const finishedMessage = getFinishedAgentMessage(chat);
+  if (finishedMessage) {
+    if (type === "new-message") throw new Error(finishedMessage);
+    return;
+  }
 
   let pastMessages = await getPastMessages(dbs, chatId);
 
@@ -276,12 +289,14 @@ export const askLLM = async (args: AskLLMArgs) => {
     return;
   }
 
-  await dbs.llm_chats.update(
-    { id: chatId },
+  const runningChats = await dbs.llm_chats.update(
+    getActiveChatFilter(chat),
     {
       status: { state: "loading", since: new Date().toISOString() },
     },
+    { returning: { id: 1 } },
   );
+  if (!runningChats?.length) return;
   const aiResponseMessagePlaceholder = await dbs.llm_messages.insert(
     {
       user_id: null,
@@ -292,10 +307,7 @@ export const askLLM = async (args: AskLLMArgs) => {
     },
     { returning: "*" },
   );
-  const updateLlmResponseMessageTextWithError = async (
-    messageText: string,
-    error?: unknown,
-  ) => {
+  const updateLlmResponseMessageTextWithError = async (messageText: string) => {
     await dbs.llm_messages.update(
       { id: aiResponseMessagePlaceholder.id },
       {
@@ -307,7 +319,6 @@ export const askLLM = async (args: AskLLMArgs) => {
         ],
       },
     );
-    if (error !== undefined && chat.agent_info?.type === "agent") throw error;
   };
   let toolsWithInfo:
     Awaited<ReturnType<typeof getLLMToolsAllowedInThisChat>> | undefined;
@@ -443,58 +454,36 @@ export const askLLM = async (args: AskLLMArgs) => {
     );
 
     const { maximum_consecutive_tool_fails, agent_info } = chat;
-    if (
-      maximum_consecutive_tool_fails &&
-      isAssistantMessageRequestingToolUse({ message: aiResponseMessage }) &&
-      reachedMaximumNumberOfConsecutiveToolRequests(
-        pastMessages,
-        maximum_consecutive_tool_fails,
-        true,
-      )
-    ) {
-      await dbs.llm_chats.update(
-        { id: chat.id },
-        {
+    if (isAssistantMessageRequestingToolUse({ message: aiResponseMessage })) {
+      const maxIterations =
+        agent_info?.type === "agent" ? agent_info.maxIterations : undefined;
+      const failedToolLimitReached =
+        maximum_consecutive_tool_fails &&
+        reachedMaximumNumberOfConsecutiveToolRequests(
+          pastMessages,
+          maximum_consecutive_tool_fails,
+          true,
+        );
+      /* Include the current response requesting tools. */
+      const iterationLimitReached =
+        maxIterations !== undefined &&
+        pastMessages.filter((message) => !message.user_id).length + 1 >
+          maxIterations;
+      const stopReason =
+        failedToolLimitReached ? "maximum_consecutive_tool_fails"
+        : iterationLimitReached ? "max_iterations_reached"
+        : undefined;
+      if (stopReason) {
+        await updateLlmResponseMessageTextWithError(
+          getChatStopMessage(chat, stopReason),
+        );
+        await dbs.llm_chats.update(getActiveChatFilter(chat), {
           status: {
             state: "stopped",
-            reason: "maximum_consecutive_tool_fails",
+            reason: stopReason,
             timestamp: new Date().toISOString(),
           },
-        },
-      );
-
-      await updateLlmResponseMessageTextWithError(
-        `Maximum number (${maximum_consecutive_tool_fails}) of failed consecutive tool requests reached`,
-      );
-      return;
-    }
-
-    const { maxIterations } =
-      agent_info?.type !== "orchestrator" ? (agent_info ?? {}) : {};
-    if (
-      maxIterations !== undefined &&
-      isAssistantMessageRequestingToolUse({ message: aiResponseMessage })
-    ) {
-      const iterations =
-        pastMessages.filter((m) => {
-          return !m.user_id;
-        }).length +
-        1; /** +1 for current response that is requesting tool use */
-      if (iterations > maxIterations) {
-        await dbs.llm_chats.update(
-          { id: chat.id },
-          {
-            status: {
-              state: "stopped",
-              reason: "max_iterations_reached",
-              timestamp: new Date().toISOString(),
-            },
-          },
-        );
-
-        await updateLlmResponseMessageTextWithError(
-          `Maximum number (${maxIterations}) of iterations reached`,
-        );
+        });
         return;
       }
     }
@@ -503,6 +492,7 @@ export const askLLM = async (args: AskLLMArgs) => {
     if (!latestChat) {
       throw "Chat not found after LLM response";
     }
+    if (getFinishedAgentMessage(latestChat)) return;
 
     const newToolUseMessages = filterArr(aiResponseMessage, {
       type: "tool_use",
@@ -518,6 +508,13 @@ export const askLLM = async (args: AskLLMArgs) => {
         clientReq,
         messageId: aiResponseMessagePlaceholder.id,
       });
+    } else if (agent_info?.type === "agent") {
+      await setAgentFailureIfRunning(
+        dbs,
+        chat,
+        `Agent ended its turn without calling ${AGENT_GOAL_TOOL_NAMES.REACHED} or ${AGENT_GOAL_TOOL_NAMES.FAILED}`,
+        getLLMMessageText({ message: aiResponseMessage }) || null,
+      );
     }
 
     /** Empty message bug */
@@ -545,15 +542,20 @@ export const askLLM = async (args: AskLLMArgs) => {
       : errorIsString ? errorText
       : ["```json", errorText, "```"].join("\n"),
     ].join(".\n");
-    await updateLlmResponseMessageTextWithError(messageText, err);
+    await updateLlmResponseMessageTextWithError(messageText);
+    if (chat.agent_info?.type === "agent") {
+      await setAgentFailureIfRunning(
+        dbs,
+        chat,
+        err instanceof LLMBudgetError || isAdmin ?
+          getAgentErrorMessage(err)
+        : "LLM request failed",
+      );
+    }
   }
 
-  if ((await getChat())?.status?.state === "loading") {
-    await dbs.llm_chats.update(
-      { id: chatId },
-      {
-        status: null,
-      },
-    );
-  }
+  await dbs.llm_chats.update(
+    { id: chatId, status: { "@>": { state: "loading" } } },
+    { status: null },
+  );
 };

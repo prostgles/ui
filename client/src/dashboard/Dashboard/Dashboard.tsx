@@ -235,7 +235,10 @@ export class _Dashboard extends RTComp<
         });
         if (!isCurrentWorkspace()) return;
         if (currentWorkspace && requestedWorkspaceId !== currentWorkspace.id) {
-          window.location.href = getWorkspacePath(currentWorkspace);
+          window.location.href = getWorkspacePath(
+            this.props.prgl.connection,
+            currentWorkspace,
+          );
         }
       } catch (e) {
         if (!isCurrentWorkspace()) return;

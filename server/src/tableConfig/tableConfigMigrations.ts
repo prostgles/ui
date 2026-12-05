@@ -1,3 +1,4 @@
+import { CONNECTION_UUID_PATTERN } from "@common/constants";
 import {
   migrateColumnConfig,
   type MigratableColumn,
@@ -8,9 +9,37 @@ import type { DBSConnectionInfo } from "../electronConfig";
 export const getTableConfigMigrations = (stateConnection: DBSConnectionInfo) =>
   ({
     silentFail: false,
-    version: 11,
+    version: 12,
     onMigrate: async ({ db, oldVersion }) => {
       console.warn("Migrating from version: ", oldVersion);
+
+      if (oldVersion !== undefined && oldVersion < 12) {
+        await db.none(`
+          DO $$
+          DECLARE
+            connection_row RECORD;
+          BEGIN
+            LOCK TABLE connections IN SHARE ROW EXCLUSIVE MODE;
+            FOR connection_row IN
+              SELECT id, name FROM (
+                SELECT id, name, row_number() OVER (PARTITION BY name ORDER BY created, id) AS ordinal
+                FROM connections
+              ) ranked WHERE ordinal > 1 ORDER BY name, ordinal
+            LOOP
+              UPDATE connections SET name = available_connection_name(connection_row.name) WHERE id = connection_row.id;
+            END LOOP;
+            FOR connection_row IN
+              SELECT id, name FROM connections
+              WHERE NULLIF(url_path, '') IS NULL
+                 OR (url_path ~ '${CONNECTION_UUID_PATTERN.source}' AND url_path <> id::text)
+              ORDER BY created, id
+            LOOP
+              UPDATE connections SET url_path = available_connection_slug(connection_row.name, connection_row.id, '${CONNECTION_UUID_PATTERN.source}')
+              WHERE id = connection_row.id;
+            END LOOP;
+          END $$;
+        `);
+      }
 
       if (oldVersion !== undefined && oldVersion < 11) {
         const workflowRunColumn = await db.oneOrNone(`

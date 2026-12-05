@@ -155,12 +155,10 @@ export const validateDatabaseAccessDefinitions = async ({
 export const detailedFilterToSimpleFilter = (
   filter: DetailedTableFilterGroup | DetailedTableFilter,
 ): Record<string, unknown> => {
-  if ("$and" in filter || "$or" in filter) {
-    const items = "$and" in filter ? filter.$and : filter.$or;
-    return {
-      ["$and"]: items.map(detailedFilterToSimpleFilter),
-    };
-  }
+  if ("$and" in filter)
+    return { $and: filter.$and.map(detailedFilterToSimpleFilter) };
+  if ("$or" in filter)
+    return { $or: filter.$or.map(detailedFilterToSimpleFilter) };
 
   return {
     [filter.fieldName]: { [filter.type ?? "$eq"]: filter.value },

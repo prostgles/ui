@@ -1,10 +1,11 @@
 import type { DBSSchema } from "@common/publishUtils";
+import { getConnectionPaths, ROUTES } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
 import { SegmentedToggle } from "@components/SegmentedToggle";
 import { mdiCheck, mdiEmailMarkAsUnread, mdiHistory } from "@mdi/js";
-import type { AnyObject } from "prostgles-types";
+import type { AnyObject, SelectTyped } from "prostgles-types";
 import React, { useMemo, useState } from "react";
 import { NavLink } from "react-router";
 import type { FieldConfig } from "../../dashboard/SmartCard/SmartCard";
@@ -12,32 +13,41 @@ import { SmartCardList } from "../../dashboard/SmartCardList/SmartCardList";
 import { StyledInterval } from "../../dashboard/W_SQL/customRenderers";
 import { usePrgl } from "../ProjectConnection/PrglContextProvider";
 
+const connectionFields = { url_path: 1 } satisfies SelectTyped<
+  DBSSchema["connections"]
+>;
+type AlertNotification = DBSSchema["alerts"] & {
+  connections: Pick<DBSSchema["connections"], keyof typeof connectionFields>[];
+  age: React.ComponentProps<typeof StyledInterval>["value"];
+};
+
 export const AlertNotifications = ({
   filters,
 }: {
   filters: { unread: AnyObject; read: AnyObject };
 }) => {
-  const { dbs, dbsSql, dbsMethodSchema, dbsTables, user } = usePrgl();
+  const { connection, dbs, dbsSql, dbsMethodSchema, dbsTables, user } =
+    usePrgl();
   const [view, setView] = useState<"unread" | "read">("unread");
   const fieldConfigs = useMemo(
     () =>
       [
-        ...[
-          "id",
-          "title",
-          "severity",
-          "connection_id",
-          "ui_path",
-          "delivery_id",
-        ].map((name) => ({ name, hide: true })),
+        ...(
+          [
+            "id",
+            "title",
+            "severity",
+            "connection_id",
+            "ui_path",
+            "delivery_id",
+          ] as const
+        ).map((name) => ({ name, hide: true })),
+        { name: "connections", select: connectionFields, hide: true },
         { name: "age", select: { $ageNow: ["created"] }, hide: true },
         {
           name: "message",
           renderMode: "full",
-          render: (message, row) => {
-            const notification = row as DBSSchema["alerts"] & {
-              age: React.ComponentProps<typeof StyledInterval>["value"];
-            };
+          render: (message, notification) => {
             const {
               severity,
               title,
@@ -47,6 +57,14 @@ export const AlertNotifications = ({
               ui_path,
               delivery_id,
             } = notification;
+            const targetConnection =
+              connection_id ? notification.connections[0] : connection;
+            const href =
+              ui_path?.page === ROUTES.SERVER_SETTINGS ?
+                `${ui_path.page}?section=${ui_path.section}`
+              : ui_path && targetConnection ?
+                getConnectionPaths(targetConnection, ui_path.section).config
+              : undefined;
             return (
               <FlexRow className="ai-start f-1">
                 <InfoRow
@@ -69,13 +87,7 @@ export const AlertNotifications = ({
                     />
                     {title && <strong>{title}</strong>}
                     <div style={{ whiteSpace: "pre-wrap" }}>{message}</div>
-                    {ui_path && (
-                      <NavLink
-                        to={`${ui_path.page}/${connection_id || ""}?section=${ui_path.section}`}
-                      >
-                        Go to issue
-                      </NavLink>
-                    )}
+                    {href && <NavLink to={href}>Go to issue</NavLink>}
                   </FlexCol>
                 </InfoRow>
                 <Btn
@@ -97,8 +109,8 @@ export const AlertNotifications = ({
             );
           },
         },
-      ] satisfies FieldConfig[],
-    [dbs, user?.id, view],
+      ] satisfies FieldConfig<AlertNotification>[],
+    [connection, dbs, user?.id, view],
   );
 
   return (

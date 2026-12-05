@@ -394,15 +394,18 @@ export const createTestDeployment = async <
       connectionString: databases.state.url,
     });
     await connectionResult.connect();
-    const connectionIdResult = await connectionResult.query<{ id: string }>(
-      "SELECT id FROM connections WHERE db_name = $1",
-      [databases.project.name],
-    );
+    const connectionRows = await connectionResult.query<
+      Pick<DBSchema["connections"], "id" | "url_path">
+    >("SELECT id, url_path FROM connections WHERE db_name = $1", [
+      databases.project.name,
+    ]);
     await connectionResult.end();
-    const connectionId = connectionIdResult.rows[0]?.id;
-    if (!connectionId) {
+    const [connection] = connectionRows.rows;
+    if (!connection) {
       throw new Error("The CLI did not create its configured connection.");
     }
+
+    const { id: connectionId } = connection;
 
     const getToken = (userKey: string) => {
       const token = tokens.get(userKey);
@@ -512,7 +515,7 @@ export const createTestDeployment = async <
     };
 
     return {
-      dashboardUrl: `${endpoint}${getConnectionPaths({ id: connectionId }).dashboard}`,
+      dashboardUrl: `${endpoint}${getConnectionPaths(connection).dashboard}`,
       storageStateAs: (userKey) => ({
         cookies: [
           {

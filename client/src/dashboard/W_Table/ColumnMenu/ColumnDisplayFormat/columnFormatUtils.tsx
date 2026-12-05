@@ -53,8 +53,8 @@ import {
   HTML_COLUMN_ALLOWED_TAGS,
   type UserColumnFormat,
 } from "@common/columnDisplayFormat.schema";
-import { formatFileSize } from "src/utils/formatFileSize";
-import { isNumericValue } from "src/utils/isNumericValue";
+import { formatUnit, formatUnitRatio, isUnitValue } from "src/utils/formatUnit";
+import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
 import { MarkdownColumn } from "./MarkdownColumn";
 import { StopwatchColumn } from "./StopwatchColumn";
 
@@ -72,33 +72,23 @@ type RenderDataContext = {
   barchartVals: RenderColumnProps["barchartVals"];
 };
 
-type ColumnRenderer = {
-  type: ColumnFormat["type"];
+type FormattedColRender<F extends ColumnFormat = ColumnFormat> = {
+  type: F["type"];
   isNumericFormat?: true;
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
   match?: (table: DBSchemaTable, columnName: string) => boolean | undefined;
-  render: (
-    value: any,
-    row: AnyObject,
-    ctx: RenderDataContext,
-    format: ColumnFormat,
-    maxCellChars: number,
-  ) => React.ReactNode;
-};
-
-type FormattedColRender<F extends ColumnFormat> = Pick<
-  ColumnRenderer,
-  "match" | "isNumericFormat"
-> & {
-  type: F["type"];
-  tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
-  render: (
+  formatRatio?(
+    value: unknown,
+    total: NumericValue,
+    format: F,
+  ): string | undefined;
+  render(
     value: any,
     row: AnyObject,
     ctx: RenderDataContext,
     format: F,
     maxCellChars: number,
-  ) => any;
+  ): React.ReactNode;
 };
 
 const removeQuotes = (value: string | number | null) => {
@@ -114,7 +104,7 @@ const HREFRender = (
   value: string | number | null,
   row: AnyObject,
   _ctx: RenderDataContext,
-  format: Extract<ColumnFormat, { type: "URL" | "Email" | "Tel" }> | undefined,
+  format: ColumnFormat | undefined,
 ) => {
   const urlColumn =
     format?.type === "URL" ? format.params?.urlColumn : undefined;
@@ -225,7 +215,7 @@ export const renderColumnLabel = (
   return <RenderValue column={column.info ?? column} value={value} />;
 };
 
-export const DISPLAY_FORMATS = [
+export const DISPLAY_FORMATS: FormattedColRender[] = [
   {
     type: "Mapped",
     tsDataType: undefined,
@@ -368,14 +358,18 @@ export const DISPLAY_FORMATS = [
       isNumericValue(value) ? percentageFormatter.format(value) : value,
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Percentage" }>>,
   {
-    type: "File size",
+    type: "Unit",
     isNumericFormat: true,
     tsDataType: ["number", "string"],
-    render: (rawValue, _row, _ctx, { params }) => {
-      if (!isNumericValue(rawValue) || Number(rawValue) < 0) return rawValue;
-      return formatFileSize(Number(rawValue), params?.sourceUnit);
+    formatRatio: (value, total, { params: { sourceUnit } }) =>
+      isUnitValue(value, sourceUnit) && isUnitValue(total, sourceUnit) ?
+        formatUnitRatio(Number(value), Number(total), sourceUnit)
+      : undefined,
+    render: (rawValue, _row, _ctx, { params: { sourceUnit } }) => {
+      if (!isUnitValue(rawValue, sourceUnit)) return rawValue;
+      return formatUnit(Number(rawValue), sourceUnit);
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "File size" }>>,
+  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Unit" }>>,
   {
     type: "Media",
     tsDataType: ["string", "string[]"],
@@ -596,11 +590,11 @@ export const DISPLAY_FORMATS = [
       );
     },
   } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Logs" }>>,
-] as ColumnRenderer[];
+];
 
 export function getFormatOptions(
   colInfo?: Partial<Pick<ValidatedColumnInfo, "udt_name" | "tsDataType">>,
-): ColumnRenderer[] {
+): FormattedColRender[] {
   if (!colInfo) return [];
 
   return DISPLAY_FORMATS.filter(

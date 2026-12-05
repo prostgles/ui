@@ -3,6 +3,7 @@ import React, { useMemo } from "react";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import type { DBSchemaTablesWJoins } from "../../Dashboard/dashboardUtils";
 import {
+  getNumericCellTitle,
   NumericCellValue,
   RenderValue,
 } from "../../SmartForm/SmartFormField/RenderValue";
@@ -14,7 +15,6 @@ import { getColumnDrillDownDisabledInfo } from "../ColumnMenu/ColumnDisplayForma
 import type { MinMaxVals } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { FlexRow } from "@components/Flex";
-import { formatFileSizeRatio } from "src/utils/formatFileSize";
 import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
 import {
   RenderColumnButton,
@@ -160,19 +160,17 @@ export const RenderColumnValue = ({
   );
 
   const value = row[name];
-  if (
-    barchartTotal !== undefined &&
-    format?.type === "File size" &&
-    Number(value) >= 0 &&
-    Number(barchartTotal) >= 0
-  ) {
+  const columnLabel = column.label || column.info?.label || name;
+  const getNumericTitle = () =>
+    showTitle ? getNumericCellTitle(columnLabel, value) : undefined;
+  const formattedRatio =
+    format && barchartTotal !== undefined ?
+      formatRender?.formatRatio?.(value, barchartTotal, format)
+    : undefined;
+  if (formattedRatio !== undefined) {
     return (
-      <span style={{ fontWeight }}>
-        {formatFileSizeRatio(
-          Number(value),
-          Number(barchartTotal),
-          format.params?.sourceUnit,
-        )}
+      <span style={{ fontWeight }} title={getNumericTitle()}>
+        {formattedRatio}
       </span>
     );
   }
@@ -189,6 +187,7 @@ export const RenderColumnValue = ({
       renderFormatted(value)
     : <RenderValue
         column={column.info ?? column.computedConfig ?? column}
+        columnLabel={columnLabel}
         value={value}
         showTitle={showTitle}
         style={
@@ -207,10 +206,7 @@ export const RenderColumnValue = ({
   const label =
     barchartTotal === undefined ? renderedValue
     : !formatRender && isNumericValue(value) ?
-      <NumericCellValue
-        title={showTitle ? String(value) : undefined}
-        maxLength={maxCellChars}
-      >
+      <NumericCellValue title={getNumericTitle()} maxLength={maxCellChars}>
         {`${barchartNumberFormat.format(value)} / ${barchartNumberFormat.format(barchartTotal)}`}
       </NumericCellValue>
     : <FlexRow className="gap-p25">
@@ -220,9 +216,14 @@ export const RenderColumnValue = ({
           renderFormatted(barchartTotal)
         : barchartNumberFormat.format(barchartTotal)}
       </FlexRow>;
-  if (formatRender && !fontWeight) return label;
+  const title =
+    formatRender?.isNumericFormat && isNumericValue(value) ?
+      getNumericTitle()
+    : undefined;
+  if (formatRender && !fontWeight && !title) return label;
   return (
     <div
+      title={title}
       className={formatRender ? "min-w-0" : "text-ellipsis fs-1"}
       style={{ fontWeight }}
     >

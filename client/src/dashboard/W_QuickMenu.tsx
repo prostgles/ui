@@ -105,7 +105,7 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
         title={t.W_QuickMenu["Show/Hide filtering"]}
         data-command="dashboard.window.toggleFilterBar"
         size="small"
-        variant="faded"
+        variant="icon"
         iconPath={mdiMagnify}
         color={hasActiveFilters ? "action" : undefined}
         onClick={() => {

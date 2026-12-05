@@ -1,4 +1,6 @@
-import { ROUTES } from "@common/utils";
+import { getConnectionPaths } from "@common/utils";
+import type { DBSSchema } from "@common/publishUtils";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import type { Workspace } from "../Dashboard/dashboardUtils";
@@ -39,23 +41,19 @@ export const useWorkspaces = (
 
 const WorkspaceIdSearchParam = "workspaceId" as const;
 export const getWorkspacePath = (
-  w: Pick<Workspace, "id" | "connection_id">,
-) => {
-  return [
-    ROUTES.CONNECTIONS,
-    `${w.connection_id}?${WorkspaceIdSearchParam}=${w.id}`,
-  ]
-    .filter((v) => v)
-    .join("/");
-};
+  connection: Pick<DBSSchema["connections"], "url_path">,
+  workspace: Pick<Workspace, "id">,
+) =>
+  `${getConnectionPaths(connection).dashboard}?${WorkspaceIdSearchParam}=${workspace.id}`;
 
 export const useSetActiveWorkspace = (
   currentWorkspaceId: string | undefined,
 ) => {
+  const { connection } = usePrgl();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const setWorkspace = useCallback(
-    (w: Pick<Workspace, "id" | "connection_id"> | undefined) => {
+    (w: Pick<Workspace, "id"> | undefined) => {
       if (!w) {
         searchParams.delete(WorkspaceIdSearchParam);
         setSearchParams(searchParams);
@@ -67,11 +65,11 @@ export const useSetActiveWorkspace = (
       ) {
         return;
       }
-      const path = getWorkspacePath(w);
+      const path = getWorkspacePath(connection, w);
 
       void navigate(path);
     },
-    [currentWorkspaceId, navigate, searchParams, setSearchParams],
+    [connection, currentWorkspaceId, navigate, searchParams, setSearchParams],
   );
 
   return { setWorkspace };

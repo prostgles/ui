@@ -64,17 +64,17 @@ export const SmartFilterBarSearch = ({
       columnConfigs={columns}
       detailedFilter={filter}
       extraFilters={extraFilters}
-      onPressEnter={(term, _items, searchColumns) => {
-        let newGroupFilter = filter.slice(0);
-        const newF: DetailedFilter = {
-          fieldName: "*",
-          type: "$term_highlight",
-          value: term,
-          minimised: true,
-          searchColumns: columns ? searchColumns : undefined,
-        };
-        newGroupFilter = [...filter, newF];
-        onFilterChange(newGroupFilter);
+      onPressEnter={(term, existingFilters, searchColumns) => {
+        onFilterChange([
+          ...existingFilters,
+          {
+            fieldName: "*",
+            type: "$term_highlight",
+            value: term,
+            minimised: true,
+            searchColumns: columns ? searchColumns : undefined,
+          },
+        ]);
       }}
       onChange={(val) => {
         const { filter: gFilter, colName, columnValue, term } = val ?? {};
@@ -111,7 +111,7 @@ export const SmartFilterBarSearch = ({
                 value: columnValue,
               }),
           };
-          newGroupFilter = [...filter, newF];
+          newGroupFilter = [...gFilter.slice(0, -1), newF];
         }
 
         onFilterChange(newGroupFilter);

@@ -155,7 +155,6 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
         jobRunId: undefined,
       });
 
-      const { content } = result;
       await dbs.llm_messages.update(
         {
           id: reRunInfo.reRunResultMessage.id,
@@ -165,10 +164,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
             if (i === reRunInfo.reRunResultMessageIndex) {
               return {
                 type: "tool_result",
-                content: content as unknown as {
-                  type: "text";
-                  text: string;
-                }[],
+                content: result.content,
                 tool_name: name,
                 tool_use_id: reRunToolUseId,
                 is_error: result.isError,

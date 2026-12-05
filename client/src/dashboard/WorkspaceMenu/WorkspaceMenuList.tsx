@@ -38,7 +38,7 @@ export const WorkspaceMenuList = ({
   showSearch,
   roundedItems,
 }: WorkspaceMenuContentProps) => {
-  const { dbs, user } = usePrgl();
+  const { dbs, user, connection } = usePrgl();
   const isAdmin = user?.type === USER_TYPES.ADMIN;
   const canCreateWorkspaces = canCreateWorkspace(dbs);
   const sortedWorkspaces = useMemo(
@@ -108,7 +108,7 @@ export const WorkspaceMenuList = ({
                   asNavLink={true}
                   size="micro"
                   variant="icon"
-                  href={`${getConnectionPaths({ id: w.connection_id }).config}?section=access_control`}
+                  href={getConnectionPaths(connection, "access_control").config}
                 />
               )}
               <PopupMenu
@@ -127,6 +127,7 @@ export const WorkspaceMenuList = ({
                     <WorkspaceDeleteBtn
                       workspace={w}
                       dbs={dbs}
+                      connection={connection}
                       activeWorkspaceId={workspace.id}
                       disabledInfo={
                         isAdmin || w.isMine ?

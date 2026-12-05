@@ -65,7 +65,9 @@ const orderBySchema = {
   ],
 } as const;
 
-const selectParamsSchema = {
+export const readTableParamsSchema = {
+  tableName: "string",
+  filter: { ...filterSchema.filter, optional: true },
   select: {
     description:
       'Fields to select. Omit or use "*" to select all allowed fields. Supports column arrays, inclusion/exclusion objects, functions and joins.',
@@ -147,13 +149,7 @@ export const dbMcpSchema = {
     icon: "DatabaseEyeOutline",
     description: "Counts rows in a table that satisfy a filter.",
     annotations: { readOnlyHint: true },
-    schema: {
-      type: {
-        tableName: "string",
-        filter: { ...filterSchema.filter, optional: true },
-        ...selectParamsSchema,
-      },
-    },
+    schema: { type: readTableParamsSchema },
     outputSchema: "number",
   },
   find: {
@@ -162,11 +158,9 @@ export const dbMcpSchema = {
     annotations: { readOnlyHint: true },
     schema: {
       type: {
-        tableName: "string",
-        filter: { optional: true, ...filterSchema.filter },
-        ...selectParamsSchema,
+        ...readTableParamsSchema,
         limit: {
-          ...selectParamsSchema.limit,
+          ...readTableParamsSchema.limit,
           description: "Defaults to 10. Use null for no limit.",
         },
       },
@@ -300,3 +294,8 @@ export const dbMcpSchema = {
     },
   },
 } as const;
+
+export const dbReadTools = [
+  "find",
+  "count",
+] as const satisfies readonly (keyof typeof dbMcpSchema)[];

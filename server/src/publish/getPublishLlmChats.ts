@@ -28,13 +28,12 @@ export const getPublishLlmChats = (
         fields: isAdmin ? "*" : { agent_info: 0 },
         forcedData,
         preValidate: async ({ row, dbx }) => {
-          if (row.model) return row;
-
           const { credentialFilter } = await getChatCredentialAccess(
             dbx,
             userType,
             row,
           );
+          if (row.model) return row;
           const preferredChatModel = await getBestLLMChatModel(
             dbx,
             credentialFilter,

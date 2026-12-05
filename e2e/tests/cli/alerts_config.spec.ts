@@ -1211,14 +1211,20 @@ module.exports.tableHooks = {
     const systemNotification = await stateAdmin.db.alerts!.insert(
       {
         title: "System warning",
-        message: "Check server settings",
+        message: "Check connection settings",
         severity: "warning",
+        ui_path: { page: "/connection-config", section: "details" },
       },
       { returning: "*" },
     );
     await expect(
       panel.getByText("System warning", { exact: true }),
     ).toBeVisible();
+    const connectionDetailsHref =
+      "/connection-config/in-app-alerts-e2e?section=details";
+    await expect(
+      panel.getByRole("link", { name: "Go to issue" }),
+    ).toHaveAttribute("href", connectionDetailsHref);
     await panel
       .getByRole("button", { name: "Mark as read", exact: true })
       .click();
@@ -1302,6 +1308,10 @@ module.exports.tableHooks = {
     ).toBeVisible();
 
     /* The recipient's bell shows their notification and hides rule management. */
+    await stateAdmin.db.alerts!.update(
+      { id: aliceNotification!.id },
+      { ui_path: { page: "/connection-config", section: "details" } },
+    );
     await page.context().clearCookies();
     await page.context().addCookies(deployment.storageStateAs("alice").cookies);
     await page.goto(deployment.dashboardUrl);
@@ -1310,6 +1320,9 @@ module.exports.tableHooks = {
     await expect(
       alicePanel.getByText("Alice <evidence>", { exact: true }),
     ).toBeVisible();
+    await expect(
+      alicePanel.getByRole("link", { name: "Go to issue" }),
+    ).toHaveAttribute("href", connectionDetailsHref);
     await page.screenshot({
       path: test.info().outputPath("in-app-notification.png"),
     });

@@ -20,10 +20,7 @@ export type AuthConfigForStateConnection = {
 };
 export type ConnectionAuthSetup = {
   connectionDatabaseConfig: DBSSchema["database_configs"];
-  connection: Pick<
-    DBSSchema["connections"],
-    "id" | "url_path" | "port" | "is_state_db"
-  >;
+  connection: Pick<DBSSchema["connections"], "id" | "port" | "is_state_db">;
 };
 
 export type AuthConfigForConnection = AuthConfigForStateConnection &

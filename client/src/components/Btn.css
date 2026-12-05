@@ -213,8 +213,10 @@ button.fade-in,
 .btn-text {
   color: var(--color);
 }
-.btn-default:hover {
-  filter: brightness(1.5);
+.btn-default:hover,
+.btn-icon:hover,
+.btn-text:hover {
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .btn-card {
@@ -224,10 +226,6 @@ button.fade-in,
 }
 .btn-card:hover {
   border-color: var(--active);
-}
-
-.btn-icon:hover {
-  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
 .btn-faded {

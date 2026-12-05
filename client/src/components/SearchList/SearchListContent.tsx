@@ -59,6 +59,7 @@ export const SearchListContent = <M extends boolean = false>(
     setMatchCase,
     onSetTerm,
     searchTerm,
+    searchAll,
     endSearch,
     searchClosed,
     searchItems = [],
@@ -126,6 +127,7 @@ export const SearchListContent = <M extends boolean = false>(
     onPressEnter,
     endSearch,
     searchTerm,
+    searchAll,
     refInput: inputRef,
   });
 
@@ -156,6 +158,14 @@ export const SearchListContent = <M extends boolean = false>(
         searchTerm={searchTerm}
         inputWrapperRef={inputWrapperRef}
         searchingItems={searchingItems}
+        onSearchAll={
+          props.canSearchAll && searchTerm && !searchAll ?
+            () => {
+              inputRef.current?.focus();
+              onStartSearch(searchTerm, matchCase, true);
+            }
+          : undefined
+        }
         endSearch={endSearch}
         showHover={showHover}
         listStyle={props.listStyle}

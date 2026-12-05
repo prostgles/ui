@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { CreateConnectionProps } from "./CreateConnection";
 import { useNavigate } from "react-router";
-import { ROUTES, type SampleSchema } from "@common/utils";
+import { getConnectionPaths, type SampleSchema } from "@common/utils";
 import type { Connection } from "../../NewConnection/NewConnectionForm";
 import { asName } from "prostgles-client/dist/prostgles";
 import { isDefined, pickKeys } from "prostgles-types";
@@ -208,7 +208,7 @@ export const useCreateConnection = (props: CreateConnectionProps) => {
           });
         }
       }
-      await navigate(`${ROUTES.CONNECTIONS}/${newConnection.id}`);
+      await navigate(getConnectionPaths(newConnection).dashboard);
     },
     [
       connId,

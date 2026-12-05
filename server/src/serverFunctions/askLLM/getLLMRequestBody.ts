@@ -225,6 +225,7 @@ export const getLLMRequestBody = ({
                       name: funcName,
                       response: {
                         name: funcName,
+                        tool_call_id: toolResult.tool_use_id,
                         content: resultObject.data ?? {
                           parsingError: "Could not parse tool result as JSON",
                           toolResult: resultText,

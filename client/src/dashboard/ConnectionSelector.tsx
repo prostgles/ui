@@ -1,14 +1,14 @@
+import { getConnectionPaths } from "@common/utils";
 import { mdiDatabase } from "@mdi/js";
 import React, { useState } from "react";
 import { Select } from "@components/Select/Select";
 import { t } from "../i18n/i18nUtils";
-import type { Connection } from "../pages/NewConnection/NewConnectionForm";
 import type { DBS } from "./Dashboard/DBS";
 import type { DBSSchema } from "@common/publishUtils";
 
 type P = {
   dbs: DBS;
-  connection: Connection;
+  connection: Pick<DBSSchema["connections"], "url_path">;
   location: "workspace" | "config";
 };
 
@@ -23,19 +23,19 @@ export const ConnectionSelector = ({ connection, dbs, location }: P) => {
       title={t.ConnectionSelector["Switch database"]}
       data-command="ConnectionSelector"
       fullOptions={(connections ?? []).map((c) => ({
-        key: c.id,
+        key: c.url_path,
         label: c.name || c.db_name || c.id,
         subLabel: !c.db_name ? undefined : getServerInfoStr(c, true),
       }))}
       noSearchLimit={3}
-      onChange={(cId) => {
+      onChange={(url_path) => {
         setIsLoading(true);
-        const subpath =
-          location === "workspace" ? "connections" : "connection-config";
-        const newLocation = `/${subpath}/${cId}${window.location.search}`;
-        window.location.href = newLocation;
+        const paths = getConnectionPaths({ url_path });
+        window.location.href =
+          (location === "workspace" ? paths.dashboard : paths.config) +
+          window.location.search;
       }}
-      value={connection.id}
+      value={connection.url_path}
       btnProps={{
         iconPath: mdiDatabase,
         iconPosition: "left",

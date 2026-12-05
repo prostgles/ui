@@ -1,5 +1,7 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
+import { getFinishedAgentMessage } from "@common/llmUtils";
 import Btn from "@components/Btn";
+import { RecordReferencesProvider } from "@components/Chat/RecordReferenceAnchor";
 import { Chat } from "@components/Chat/Chat";
 import { FlexCol } from "@components/Flex";
 import Popup from "@components/Popup/Popup";
@@ -161,28 +163,30 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
             width: "100%",
           }}
         >
-          <Chat
-            key={activeChatId}
-            style={chatStyle}
-            messages={messages}
-            maxWidth={CHAT_WIDTH}
-            onSend={sendMessage}
-            currentlyTypedMessage={activeChat.currently_typed_message}
-            onCurrentlyTypedMessageChange={onCurrentlyTypedMessageChange}
-            isLoading={chatIsLoading}
-            onStopSending={onStopSending}
-            actionBar={
-              isAdmin && (
-                <AskLLMChatActionBar
-                  activeChat={activeChat}
-                  setupState={setupState}
-                  prompt={prompt}
-                  dbSchemaForPrompt={dbSchemaForPrompt}
-                  llmMessages={llmMessages ?? []}
-                />
-              )
-            }
-          />
+          <RecordReferencesProvider key={activeChat.id} chatId={activeChat.id}>
+            <Chat
+              style={chatStyle}
+              messages={messages}
+              maxWidth={CHAT_WIDTH}
+              onSend={sendMessage}
+              disabledInfo={getFinishedAgentMessage(activeChat)}
+              currentlyTypedMessage={activeChat.currently_typed_message}
+              onCurrentlyTypedMessageChange={onCurrentlyTypedMessageChange}
+              isLoading={chatIsLoading}
+              onStopSending={onStopSending}
+              actionBar={
+                isAdmin && (
+                  <AskLLMChatActionBar
+                    activeChat={activeChat}
+                    setupState={setupState}
+                    prompt={prompt}
+                    dbSchemaForPrompt={dbSchemaForPrompt}
+                    llmMessages={llmMessages ?? []}
+                  />
+                )
+              }
+            />
+          </RecordReferencesProvider>
         </FlexCol>
       )}
 

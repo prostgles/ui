@@ -32,9 +32,11 @@ export const ActionButton = (
   const functionOptions = getFunctionOptions(method);
   const { action, row, queryRow, stored } = state ?? {};
   const values = state?.values ?? functionOptions?.action.defaultValue ?? {};
-  const text = state?.text ?? functionOptions?.title ?? values.text ?? "Run";
+  const text = state?.text ?? (functionOptions?.title || values.text || "Run");
   const headerIcon = tableAction?.cardHeaderIcon;
   const icon = headerIcon ?? values.icon;
+  const isIconOnly =
+    !!headerIcon || (!tableAction && !!icon && values.text === "");
   const matchesLookup = state?.matchesLookup ?? true;
   const record =
     action && row && queryRow && tableAction ?
@@ -57,7 +59,7 @@ export const ActionButton = (
           variant={headerIcon ? "icon" : (values.variant ?? "filled")}
           loading={values.isLoading ? "allow-clicking" : false}
           title={text}
-          aria-label={headerIcon ? text : undefined}
+          aria-label={isIconOnly ? text : undefined}
           iconNode={icon ? <SvgIcon icon={icon} size={16} /> : undefined}
           disabledInfo={state ? state.buttonDisabledInfo : values.disabledInfo}
           onClickPromiseMode="noTickIcon"
@@ -89,7 +91,7 @@ export const ActionButton = (
             }
           }}
         >
-          {headerIcon ?
+          {isIconOnly ?
             undefined
           : tableAction ?
             (state?.values.text ?? (values.icon ? undefined : text))

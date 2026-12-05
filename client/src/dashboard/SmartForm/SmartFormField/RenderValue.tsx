@@ -10,7 +10,13 @@ import { RenderJson } from "./RenderValue/RenderJson";
 
 type P = {
   column:
-    Pick<ValidatedColumnInfo, "udt_name" | "tsDataType" | "file"> | undefined;
+    | (Pick<ValidatedColumnInfo, "udt_name" | "tsDataType" | "file"> & {
+        name?: string;
+        label?: React.ReactNode;
+        info?: Pick<ValidatedColumnInfo, "label">;
+      })
+    | undefined;
+  columnLabel?: string;
   value: any;
   /**
    * Defaults to true
@@ -43,6 +49,9 @@ export const renderNull = (
 
 export const RenderValue = ({
   column: c,
+  columnLabel = (typeof c?.label === "string" && c.label) ||
+    c?.info?.label ||
+    c?.name,
   value,
   showTitle = true,
   maxLength,
@@ -124,7 +133,7 @@ export const RenderValue = ({
 
     return (
       <NumericCellValue
-        title={showTitle ? String(value) : undefined}
+        title={showTitle ? getNumericCellTitle(columnLabel, value) : undefined}
         maxLength={maxLength}
         style={{ color: getColumnDataColor(c), ...style }}
       >
@@ -218,6 +227,11 @@ export const RenderValue = ({
 
   return <>{getSliced(value)}</>;
 };
+
+export const getNumericCellTitle = (
+  columnLabel: string | undefined,
+  value: unknown,
+) => (columnLabel ? `${columnLabel}\n${String(value)}` : String(value));
 
 export const NumericCellValue = ({
   children,

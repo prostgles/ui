@@ -4,7 +4,7 @@ import {
   getProstglesMCPFullToolName,
   type AllowedChatTool,
 } from "@common/mcpUtils";
-import type { DBSSchema } from "@common/publishUtils";
+import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import { getProstglesMcpHub } from "@src/McpHub/ProstglesMcpHub/ProstglesMcpHub";
 import type { AuthClientRequest } from "prostgles-server/dist/Auth/AuthTypes";
 import { getSerialisableError } from "prostgles-types";
@@ -20,6 +20,7 @@ import { validateLastMessageToolUseRequests } from "./validateLastMessageToolUse
 import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
 import { getPastMessages } from "../getPastMessages";
 import { getPendingToolUseMessages } from "../getPendingToolUseMessages";
+import { getActiveChatFilter } from "../agentFailure";
 
 export type ToolUseMessage = Extract<LLMMessage[number], { type: "tool_use" }>;
 type ToolUseMessageWithInfo =
@@ -245,16 +246,17 @@ const runPendingTools = async ({
     )
   ) {
     const requestsThatNeedApproval = toolUseRequests.filter(
-      (tr) => tr.state === "needs-approval",
+      (request) =>
+        request.state === "needs-approval" && !request.userApprovalResponse,
     );
-    for (const toolUseRequest of requestsThatNeedApproval) {
-      if (toolUseRequest.userApprovalResponse) continue;
+    if (!requestsThatNeedApproval.length) return;
+    const approvalRows = requestsThatNeedApproval.map((toolUseRequest) => {
       const toolNameParts = getMCPToolNameParts(toolUseRequest.name);
       if (!toolNameParts) {
         throw new Error(`Invalid tool name ${toolUseRequest.name}`);
       }
       const { serverName, toolName } = toolNameParts;
-      await dbs.mcp_tool_approval_requests.insert({
+      return {
         chat_id: chatId,
         tool_use_id: toolUseRequest.id,
         tool_name: toolName,
@@ -266,13 +268,22 @@ const runPendingTools = async ({
         source: {
           type: "chat",
           responseCount:
-            approvalRequests.length +
-            requestsThatNeedApproval.filter(
-              (request) => !request.userApprovalResponse,
-            ).length,
+            approvalRequests.length + requestsThatNeedApproval.length,
         },
-      });
-    }
+      } satisfies DBSSchemaForInsert["mcp_tool_approval_requests"];
+    });
+    await dbs.tx(async (tx) => {
+      /* Serialize agent approval creation with the terminal status update. */
+      if (
+        chat.agent_info?.type === "agent" &&
+        !(await tx.llm_chats.findOne(getActiveChatFilter(chat), {
+          select: { id: 1 },
+          forUpdate: true,
+        }))
+      )
+        return;
+      await tx.mcp_tool_approval_requests.insertMany(approvalRows);
+    });
     return;
   }
 
@@ -352,6 +363,7 @@ const runPendingTools = async ({
         toolArguments: toolUseRequest.input,
         clientReq,
         toolUseId: toolUseRequest.id,
+        signal: aborter.signal,
         mcp_tool_approval_requests_id: toolUseRequest.userApprovalResponse?.id,
         messageId,
         jobRunId: undefined,

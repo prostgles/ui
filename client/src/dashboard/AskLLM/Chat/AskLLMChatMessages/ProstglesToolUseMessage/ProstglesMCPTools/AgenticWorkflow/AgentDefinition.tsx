@@ -1,5 +1,4 @@
 import { FlexCol, FlexRow } from "@components/Flex";
-import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useMemo, useState } from "react";
 
 import { isDefined } from "@common/filterUtils";
@@ -36,7 +35,6 @@ export const AgentDefinition = ({
   readOnly?: boolean;
   onChange: (updatedFields: Partial<typeof config>) => void | Promise<void>;
 }) => {
-  const prgl = usePrgl();
   const [expanded, setExpanded] = useState(false);
   const {
     prompt,
@@ -177,7 +175,6 @@ export const AgentDefinition = ({
             codeHeader={undefined}
             content={slicePrompt(prompt)}
             loadedSuggestions={undefined}
-            prgl={prgl}
             sqlHandler={undefined}
           />
         }

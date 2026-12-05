@@ -303,12 +303,20 @@ export const COLUMN_BUTTON_VARIANTS = [
   "card",
 ] as const;
 
-export const FILE_SIZE_UNITS = {
-  decimal: ["B", "KB", "MB", "GB", "TB", "PB", "EB"],
-  binary: ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"],
-} as const;
-export type FileSizeUnit =
-  (typeof FILE_SIZE_UNITS)[keyof typeof FILE_SIZE_UNITS][number];
+export const UNIT_SCALES = [
+  {
+    base: 1000,
+    signed: false,
+    units: ["B", "KB", "MB", "GB", "TB", "PB", "EB"],
+  },
+  {
+    base: 1024,
+    signed: false,
+    units: ["B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"],
+  },
+  { base: 1000, signed: true, units: ["W", "kW", "MW", "GW", "TW"] },
+] as const;
+export type SourceUnit = (typeof UNIT_SCALES)[number]["units"][number];
 
 type BarchartRangeBound = number | { column: string };
 
@@ -530,9 +538,9 @@ export type TableColumn = {
         type: "Percentage";
       }
     | {
-        /** Scale sizes to readable units (e.g. 1,500,000 KB → 1.5 GB). Defaults to a byte count. */
-        type: "File size";
-        params?: { sourceUnit: FileSizeUnit };
+        /** Scale file sizes or power to readable units (e.g. 1,500 MW → 1.5 GW). */
+        type: "Unit";
+        params: { sourceUnit: SourceUnit };
       }
     | {
         /**

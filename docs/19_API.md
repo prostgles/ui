@@ -6,9 +6,9 @@ Generated database types can be used to interact with the API in a type-safe man
 Code snippets are provided to help you get started with using the API in your applications.
 You can also manage API tokens for authentication and access control.
 
-You can set the URL path for the API, manage allowed origins for CORS requests, and create or view API tokens for accessing the API. The API supports both WebSocket and HTTP protocols.
+On a shared port, project API URLs use the connection UUID.
 
-  - **API URL Path**: Set the URL path for the API. This is the base path for all API endpoints.  
+  - **Dashboard URL path**: Set the URL path used to open this connection in the dashboard.
   - **Allowed Origin Alert**: Will only appear if the allowed origin is not set.  
     - **Allowed Origin**: Set the allowed origin for CORS requests. This controls which domains can make cross-origin requests to this app by setting the Access-Control-Allow-Origin header.  
   - **Websocket API usage examples**: View examples of how to use the API using typescript and javascript  

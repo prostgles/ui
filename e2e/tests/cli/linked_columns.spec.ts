@@ -493,7 +493,11 @@ test.beforeAll(async () => {
     module.exports.functions.admins.functions.refreshUsers = defineJobControl({
       jobName: "refreshUsers",
       operation: ["startOrRetry", "cancel", "rerun"],
-      display: { title: "Refresh users", showInTableHeader: ["users"] },
+      display: {
+        title: "Refresh users",
+        showInTableHeader: ["users"],
+        action: { defaultValue: { text: "", icon: "Refresh", variant: "faded" } },
+      },
     });
     for (const [name, operation] of [["startTargetJob", "startOrRetry"], ["rerunTargetJob", "rerun"], ["cancelTargetJob", "cancel"]]) {
       module.exports.functions.admins.functions[name] = defineJobControl({
@@ -716,9 +720,9 @@ test("linked column cells open filtered aggregates and linked records", async ({
     .first();
   await expect(aggregateFilters.locator(".SmartSearch")).toHaveCount(0);
   await expect(aggregateFilters.getByTestId("FilterWrapper")).toHaveCount(0);
-  const statusFilter = aggregateFilters
-    .locator("button.FilterWrapper_MinimisedRoot")
-    .filter({ hasText: "Task state" });
+  const statusFilter = aggregateFilters.getByRole("button", {
+    name: /Task state/,
+  });
   await expect(statusFilter.getByTestId("FilterWrapper_FieldName")).toHaveText(
     "Task state",
   );
@@ -4542,6 +4546,10 @@ test("column list edits computed functions and aggregate filters", async ({
     });
     const cell = users.getByTestId("TableBody").getByRole("cell").last();
     await expect(cell).toHaveText("2");
+    await expect(cell.getByText("2", { exact: true })).toHaveAttribute(
+      "title",
+      "User total\n2",
+    );
     await users.getByTestId("dashboard.window.menu").click();
     await page.getByText("Columns", { exact: true }).click();
     const openEditor = async () => {
@@ -4651,7 +4659,7 @@ test("linked columns render independent barcharts and scales", async ({
         format:
           column.name === "Open" ? { type: "Percentage" }
           : column.name === "Closed" ?
-            { type: "File size", params: { sourceUnit: "MB" } }
+            { type: "Unit", params: { sourceUnit: "MW" } }
           : undefined,
         style: { type: "None" },
       })),
@@ -4707,13 +4715,18 @@ test("linked columns render independent barcharts and scales", async ({
         {
           name: "id",
           show: true,
-          format: { type: "File size", params: { sourceUnit: "GB" } },
+          format: { type: "Unit", params: { sourceUnit: "GB" } },
           style: {
             ...totalStyle,
             range: { min: 0, max: { column: "manager_id" } },
           },
         },
-        { name: "capacity_bytes", show: true, style: totalStyle },
+        {
+          name: "capacity_bytes",
+          label: "Capacity",
+          show: true,
+          style: totalStyle,
+        },
       ] satisfies ColumnConfig[],
     });
     await page
@@ -4738,13 +4751,18 @@ test("linked columns render independent barcharts and scales", async ({
       "2/1GB",
       `${capacity} / ${capacity}`,
     ]);
-    await expect(bob.getByText("1 GB", { exact: true })).toBeVisible();
+    await expect(bob.getByText("1 GB", { exact: true })).toHaveAttribute(
+      "title",
+      "Id\n1",
+    );
     await expect(bobBars).toHaveCount(0);
     await state.db.windows!.update(usersWindowFilter, {
       options: { ...originalWindow!.options, maxCellChars: 8 },
     });
     await expect(
-      alice.locator(".ProgressBar").getByTitle(String(capacityBytes)),
+      alice
+        .locator(".ProgressBar")
+        .getByTitle(`Capacity\n${capacityBytes}`, { exact: true }),
     ).toHaveText(`${capacity.slice(0, 8)}...`);
     await state.db.windows!.update(usersWindowFilter, {
       options: originalWindow!.options,
@@ -4826,12 +4844,12 @@ test("linked columns render independent barcharts and scales", async ({
       .click();
     await expect(aliceBars).toHaveCount(2);
     await expect(bobBars).toHaveCount(2);
-    await expect(alice.locator(".ProgressBar")).toHaveText(["2%", "1 MB"]);
-    await expect(bob.locator(".ProgressBar")).toHaveText(["0%", "2 MB"]);
+    await expect(alice.locator(".ProgressBar")).toHaveText(["2%", "1 MW"]);
+    await expect(bob.locator(".ProgressBar")).toHaveText(["0%", "2 MW"]);
     const closedStyle = page.locator('[data-key="Closed"]');
     const closedBar = alice.locator(".ProgressBar").nth(1);
     await closedStyle.getByRole("checkbox", { name: "Show total" }).check();
-    await expect(closedBar).toHaveText("1/2MB");
+    await expect(closedBar).toHaveText("1/2MW");
     await closedStyle
       .getByRole("button", { name: "Auto", exact: true })
       .click();
@@ -4839,7 +4857,7 @@ test("linked columns render independent barcharts and scales", async ({
     await closedStyle
       .getByRole("spinbutton", { name: "Maximum value" })
       .fill("30000");
-    await expect(closedBar).toHaveText("1MB/30GB");
+    await expect(closedBar).toHaveText("1MW/30GW");
     await closedStyle
       .getByRole("button", { name: "Custom", exact: true })
       .click();
@@ -6620,6 +6638,9 @@ test("table header manual job controls show live details and follow each returne
       name: "Refresh users",
       exact: true,
     });
+    await expect(headerButton).toHaveAttribute("title", "Refresh users");
+    await expect(headerButton).toHaveText("");
+    await expect(headerButton.locator("svg")).toBeVisible();
     await headerButton.click();
     const popup = page.getByTestId("ActionPopup");
     const details = popup.getByRole("region", { name: "Job details" });
@@ -6665,10 +6686,13 @@ test("table header manual job controls show live details and follow each returne
       )
       .toBe(2);
     await popup.getByLabel("Job run", { exact: true }).click();
-    await page
+    const cancelledRunOption = page
       .getByRole("option")
-      .filter({ hasText: cancelledRun!.id })
-      .click();
+      .filter({ hasText: cancelledRun!.id });
+    await expect(cancelledRunOption.locator(".SubLabel")).toHaveText(
+      cancelledRun!.id,
+    );
+    await cancelledRunOption.click();
     await expect(status).toHaveText("cancelled");
     await expect(
       footer.getByRole("button", { name: "Retry", exact: true }),

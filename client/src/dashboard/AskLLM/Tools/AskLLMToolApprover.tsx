@@ -2,7 +2,6 @@ import React, { useMemo, useState } from "react";
 
 import { isDefined } from "@common/filterUtils";
 import { getMCPFullToolName } from "@common/mcpUtils";
-import type { DBSSchema } from "@common/publishUtils";
 import { getConnectionPaths, getEntries } from "@common/utils";
 import type { BtnProps } from "@components/Btn";
 import { Marked } from "@components/Chat/Marked";
@@ -87,8 +86,7 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
     source,
   } = requestItem;
   const { annotations } = mcp_server_tools[0] ?? {};
-  const connections = requestItem.connections as
-    Pick<DBSSchema["connections"], "id" | "name">[] | undefined;
+  const { connections } = requestItem;
   const description =
     requestItem.mcp_server_tools[0]?.description ??
     "Could not find tool description";
@@ -96,7 +94,7 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
   const ToolUI = ProstglesMCPToolsWithUI[name];
   const differentConnection =
     requestItem.connection_id !== connectionId ?
-      connections?.find((c) => c.id === requestItem.connection_id)
+      connections.find((c) => c.id === requestItem.connection_id)
     : undefined;
 
   const btnDestructiveToolHint: Pick<BtnProps, "title" | "color"> =
@@ -247,7 +245,6 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
           codeHeader={undefined}
           loadedSuggestions={undefined}
           sqlHandler={undefined}
-          prgl={undefined}
         />
         {!isEmpty(input) && (
           <>

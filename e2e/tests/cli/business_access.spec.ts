@@ -1,8 +1,10 @@
+import prostgles from "../../../server/node_modules/prostgles-client";
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import type { DBSSchema } from "../../../common/publishUtils";
+import { getConnectionApiPaths } from "../../../common/utils";
 import { test, expect } from "../utils/fixtures";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 
@@ -14,64 +16,7 @@ const customType = "support" as UserType;
 test("business admins manage global users, types and rules without state administration", async ({
   browser,
 }) => {
-  const config = {
-    id: "business-access",
-    userTypes: {
-      app_reader: { description: "Read records" },
-      app_editor: { description: "Edit records" },
-    },
-    tableConfig: {
-      records: { columns: { id: "serial PRIMARY KEY", value: "text" } },
-    },
-    accessControl: [
-      {
-        userTypes: [readerType],
-        dbPermissions: {
-          type: "Custom",
-          customTables: [{ tableName: "records", select: { fields: "*" } }],
-        },
-        dbsPermissions: { createWorkspaces: true },
-      },
-      {
-        userTypes: [editorType, "connection_admin"],
-        dbPermissions: {
-          type: "All views/tables",
-          allowAllTables: ["select", "insert", "update", "delete"],
-        },
-        dbsPermissions: { createWorkspaces: true },
-      },
-    ],
-  } satisfies SchemaConfig;
-  const configPath = createConfigTestProject(config);
-  appendFileSync(
-    join(configPath, "index.js"),
-    `
-    module.exports.functions = {
-      editors: {
-        userFilter: { type: "app_editor" },
-        functions: { addRecord: {
-          input: { value: "string" },
-          run: async ({ value }, { dbo, user }) => {
-            await dbo.records.insert({ value });
-            return user.type;
-          }
-        } }
-      }
-    };
-  `,
-  );
-  const deployment = await createTestDeployment({
-    configPath,
-    configId: config.id,
-    users: [
-      { key: "admin", type: "admin" },
-      { key: "owner", type: "connection_admin" },
-      { key: "reader", type: readerType },
-      { key: "rule-reader", type: readerType },
-      { key: "outsider" },
-    ],
-    logPath: test.info().outputPath("business-access.log"),
-  });
+  const deployment = await createBusinessAccessDeployment();
   try {
     const admin = await deployment.connectStateAs("admin");
     const owner = await deployment.connectStateAs("owner");
@@ -120,6 +65,54 @@ test("business admins manage global users, types and rules without state adminis
     } satisfies Partial<DBSSchema["access_control"]>;
     const noLlmAccess = { allowed_credential_ids: [], allowed_prompt_ids: [] };
     await admin.db.access_control!.update({ id: ownerRule.id }, allowedLLM);
+
+    await test.step("REST and WebSocket clients can use the project UUID and the state WebSocket path", async () => {
+      const [session] = deployment.storageStateAs("reader").cookies;
+      if (!session) throw new Error("Reader session missing");
+      const response = await fetch(
+        `${deployment.endpoint}/rest-api/${connection.id}/db/records/find`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Cookie: `${session.name}=${session.value}`,
+          },
+          body: JSON.stringify([{}, { limit: 0 }]),
+        },
+      );
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual([]);
+      const projectClient = await prostgles({
+        endpoint: deployment.endpoint,
+        token: session.value,
+        socketOptions: {
+          path: `/ws-api/${connection.id}`,
+          transports: ["websocket"],
+          reconnection: false,
+        },
+      });
+      try {
+        expect(await projectClient.db.records!.find!({}, { limit: 0 })).toEqual(
+          [],
+        );
+      } finally {
+        projectClient.socket.disconnect();
+      }
+      const stateClient = await prostgles({
+        endpoint: deployment.endpoint,
+        token: session.value,
+        socketOptions: {
+          path: getConnectionApiPaths(stateConnection).ws,
+          transports: ["websocket"],
+          reconnection: false,
+        },
+      });
+      try {
+        expect(await stateClient.db.connections!.count!()).toBe(1);
+      } finally {
+        stateClient.socket.disconnect();
+      }
+    });
 
     await test.step("only authorized business connections are available", async () => {
       expect(await owner.db.connections!.count()).toBe(1);
@@ -731,9 +724,9 @@ test("business admins manage global users, types and rules without state adminis
       });
       const page = await context.newPage();
       await page.goto(`${deployment.endpoint}/connections`);
-      await expect(page).toHaveURL(new RegExp(`/connections/${connection.id}`));
+      await expect(page).toHaveURL(deployment.dashboardUrl);
       await page.goto(
-        `${deployment.endpoint}/connection-config/${connection.id}?section=access_control`,
+        `${deployment.endpoint}/connection-config/${connection.url_path}?section=access_control`,
       );
       await page.getByTestId("config.ac").click();
       await expect(page.getByTestId("config.ac.create")).toBeVisible();
@@ -824,51 +817,8 @@ test("business admins manage global users, types and rules without state adminis
       });
       const readerPage = await readerContext.newPage();
       await readerPage.goto(`${deployment.endpoint}/connections`);
-      await expect(readerPage).toHaveURL(
-        new RegExp(`/connections/${connection.id}`),
-      );
+      await expect(readerPage).toHaveURL(deployment.dashboardUrl);
       await readerContext.close();
-    });
-
-    await test.step("business admins can manage a second connection and choose between connections", async () => {
-      const [secondConnection] = await admin.sql!(
-        `INSERT INTO connections (name, type, db_name, db_host, db_port, db_user, db_pass, db_conn)
-         SELECT 'Second business connection', type, db_name, db_host, db_port, db_user, db_pass, db_conn
-         FROM connections WHERE id = $1 RETURNING id`,
-        [connection.id],
-        { returnType: "rows" },
-      );
-      if (!secondConnection) throw new Error("Business connection not created");
-      expect(await owner.db.connections!.count()).toBe(2);
-      const secondRule = await owner.db.access_control!.insert(
-        {
-          database_id: readerRule.database_id,
-          access_control_connections: [{ connection_id: secondConnection.id }],
-          dbPermissions: {
-            type: "All views/tables",
-            allowAllTables: ["select"],
-          },
-        },
-        { returning: "*" },
-      );
-      await expect(
-        owner.db.access_control_connections!.insert({
-          connection_id: connection.id,
-          access_control_id: secondRule.id,
-        }),
-      ).rejects.toBeTruthy();
-      const context = await browser.newContext({
-        storageState: deployment.storageStateAs("owner"),
-      });
-      const page = await context.newPage();
-      await page.goto(`${deployment.endpoint}/connections`);
-      await expect(page.getByTestId("Connections")).toBeVisible();
-      await expect(page).toHaveURL(`${deployment.endpoint}/connections`);
-      await context.close();
-      await owner.db.access_control!.delete({ id: secondRule.id });
-      await admin.sql!("DELETE FROM connections WHERE id = $1", [
-        secondConnection.id,
-      ]);
     });
 
     await test.step("type changes revoke cached access and preserve function filter semantics", async () => {
@@ -958,3 +908,202 @@ test("business admins manage global users, types and rules without state adminis
     await deployment.dispose();
   }
 });
+
+test("business admins can manage a second connection and choose between connections", async ({
+  browser,
+}) => {
+  const deployment = await createBusinessAccessDeployment();
+  try {
+    const admin = await deployment.connectStateAs("admin");
+    const owner = await deployment.connectStateAs("owner");
+    const connection = (await owner.db.connections!.findOne({}))!;
+    const databaseConfig = (await admin.db.database_configs!.findOne({
+      $existsJoined: { connections: { id: connection.id } },
+    }))!;
+    const secondName = "Sales / Q1? #50% & %2F";
+    const [secondConnection] = await admin.sql!(
+      `INSERT INTO connections (name, type, db_name, db_host, db_port, db_user, db_pass, db_conn)
+       SELECT $2, type, db_name, db_host, db_port, db_user, db_pass, db_conn
+       FROM connections WHERE id = $1 RETURNING id, url_path`,
+      [connection.id, secondName],
+      { returnType: "rows" },
+    );
+    if (!secondConnection) throw new Error("Business connection not created");
+    expect(await owner.db.connections!.count()).toBe(2);
+    const secondRule = await owner.db.access_control!.insert(
+      {
+        database_id: databaseConfig.id,
+        access_control_connections: [{ connection_id: secondConnection.id }],
+        dbPermissions: {
+          type: "All views/tables",
+          allowAllTables: ["select"],
+        },
+      },
+      { returning: "*" },
+    );
+    await expect(
+      owner.db.access_control_connections!.insert({
+        connection_id: connection.id,
+        access_control_id: secondRule.id,
+      }),
+    ).rejects.toBeTruthy();
+    const context = await browser.newContext({
+      storageState: deployment.storageStateAs("owner"),
+    });
+    const page = await context.newPage();
+    await page.goto(`${deployment.endpoint}/connections`);
+    await expect(page.getByTestId("Connections")).toBeVisible();
+    await expect(page).toHaveURL(`${deployment.endpoint}/connections`);
+    const secondLink = page.getByRole("link", { name: secondName });
+    expect(secondConnection.url_path).toBe("sales-q1-50-2f");
+    const secondPath = `/connections/${secondConnection.url_path}`;
+    await expect(secondLink).toHaveAttribute("href", secondPath);
+    await secondLink.click();
+    await expect(page).toHaveURL(deployment.endpoint + secondPath);
+    await page.reload();
+    await expect(page.getByTestId("dashboard.menu")).toBeVisible();
+    await expect(
+      admin.db.connections!.update(
+        { id: secondConnection.id },
+        { name: connection.name },
+      ),
+    ).rejects.toMatchObject({ code: "23505" });
+
+    const adminContext = await browser.newContext({
+      storageState: deployment.storageStateAs("admin"),
+    });
+    const editPage = await adminContext.newPage();
+    await editPage.goto(
+      `${deployment.endpoint}/edit-connection/${secondConnection.id}?from=bookmark#details`,
+    );
+    await expect(editPage).toHaveURL(
+      `${deployment.endpoint}/edit-connection/${secondConnection.url_path}?from=bookmark#details`,
+    );
+    const nameInput = editPage
+      .getByTestId("NewConnectionForm.connectionName")
+      .getByRole("textbox");
+    await expect(nameInput).toHaveValue(secondName);
+    await nameInput.fill("..");
+    await editPage.getByTestId("Connection.edit.updateOrCreateConfirm").click();
+    await expect(editPage).toHaveURL(deployment.endpoint + secondPath);
+    await expect(editPage.getByTestId("dashboard.menu")).toBeVisible();
+    const configPage = (slug: string) =>
+      `${deployment.endpoint}/connection-config/${slug}?section=API`;
+    await editPage.goto(configPage(secondConnection.url_path));
+    const slugInput = editPage.locator("input#url_path");
+    await slugInput.fill("custom-sales");
+    await expect(editPage).toHaveURL(configPage("custom-sales"));
+    await expect(slugInput).toHaveValue("custom-sales");
+    await expect(page).toHaveURL(
+      `${deployment.endpoint}/connections/custom-sales`,
+    );
+    await expect(page.getByTestId("dashboard.menu")).toBeVisible();
+    await slugInput.fill("");
+    await expect(editPage).toHaveURL(configPage("connection"));
+    await expect(slugInput).toHaveValue("connection");
+    await context.close();
+
+    await editPage.goto(`${deployment.endpoint}/edit-connection/connection`);
+    await editPage.getByRole("button", { name: "Clone", exact: true }).click();
+    await nameInput.fill("Sales copy");
+    await editPage.getByTestId("Connection.edit.updateOrCreateConfirm").click();
+    await expect(editPage).toHaveURL(
+      `${deployment.endpoint}/connections/sales-copy`,
+    );
+    await expect(editPage.getByTestId("dashboard.menu")).toBeVisible();
+    const regenerateSlug = (name: string) =>
+      admin.db.connections!.update(
+        { id: secondConnection.id },
+        { name, url_path: "" },
+        { multi: false, returning: { url_path: 1 } },
+      );
+    expect(await regenerateSlug(connection.name.toUpperCase())).toEqual({
+      url_path: `${connection.url_path}-2`,
+    });
+    expect(await regenerateSlug("東京")).toEqual({ url_path: "connection" });
+    const slugWithUuid = `sales-${connection.id}`;
+    expect(await regenerateSlug(slugWithUuid)).toEqual({
+      url_path: slugWithUuid,
+    });
+    await expect(
+      admin.db.connections!.update(
+        { id: secondConnection.id },
+        { url_path: connection.id },
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    expect(await regenerateSlug(connection.id)).toEqual({
+      url_path: `${connection.id}-2`,
+    });
+    expect(await regenerateSlug(secondConnection.id)).toEqual({
+      url_path: secondConnection.id,
+    });
+    await editPage.goto(configPage(secondConnection.id));
+    await expect(slugInput).toHaveValue(secondConnection.id);
+    await expect(editPage).toHaveURL(configPage(secondConnection.id));
+    await adminContext.close();
+  } finally {
+    await deployment.dispose();
+  }
+});
+
+const createBusinessAccessDeployment = () => {
+  const config = {
+    id: "business-access",
+    databaseConfig: { rest_api_enabled: true },
+    userTypes: {
+      app_reader: { description: "Read records" },
+      app_editor: { description: "Edit records" },
+    },
+    tableConfig: {
+      records: { columns: { id: "serial PRIMARY KEY", value: "text" } },
+    },
+    accessControl: [
+      {
+        userTypes: [readerType],
+        dbPermissions: {
+          type: "Custom",
+          customTables: [{ tableName: "records", select: { fields: "*" } }],
+        },
+        dbsPermissions: { createWorkspaces: true },
+      },
+      {
+        userTypes: [editorType, "connection_admin"],
+        dbPermissions: {
+          type: "All views/tables",
+          allowAllTables: ["select", "insert", "update", "delete"],
+        },
+        dbsPermissions: { createWorkspaces: true },
+      },
+    ],
+  } satisfies SchemaConfig;
+  const configPath = createConfigTestProject(config);
+  appendFileSync(
+    join(configPath, "index.js"),
+    `
+    module.exports.functions = {
+      editors: {
+        userFilter: { type: "app_editor" },
+        functions: { addRecord: {
+          input: { value: "string" },
+          run: async ({ value }, { dbo, user }) => {
+            await dbo.records.insert({ value });
+            return user.type;
+          }
+        } }
+      }
+    };
+  `,
+  );
+  return createTestDeployment({
+    configPath,
+    configId: config.id,
+    users: [
+      { key: "admin", type: "admin" },
+      { key: "owner", type: "connection_admin" },
+      { key: "reader", type: readerType },
+      { key: "rule-reader", type: readerType },
+      { key: "outsider" },
+    ],
+    logPath: test.info().outputPath("business-access.log"),
+  });
+};

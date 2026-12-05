@@ -234,7 +234,14 @@ export const publish: Publish<
       select: {
         fields:
           isAdmin ? "*" : (
-            { id: 1, name: 1, created: 1, is_state_db: 1, table_options: 1 }
+            {
+              id: 1,
+              name: 1,
+              url_path: 1,
+              created: 1,
+              is_state_db: 1,
+              table_options: 1,
+            }
           ),
         orderByFields: { db_conn: 1, created: 1 },
         forcedFilter: allowedConnectionFilter,

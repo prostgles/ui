@@ -7,6 +7,7 @@ import type {
   OnPartialResult,
   SearchListItem,
   SearchListProps,
+  SearchListSearchOptions,
 } from "@components/SearchList/SearchList";
 import { getValueAsText } from "@components/SearchList/SearchListContent";
 import { getSearchRanking } from "@components/SearchList/searchMatchUtils/getSearchRanking";
@@ -25,18 +26,20 @@ import type { SmartSearchColumn } from "./getSmartSearchColumns";
 export async function onSearchItems(
   this: SmartSearch,
   term: string,
-  opts?: { matchCase?: boolean },
+  opts?: SearchListSearchOptions,
   onPartialResult?: OnPartialResult,
-): Promise<Required<SearchListProps>["items"]> {
+): Promise<void> {
   if (typeof term !== "string") {
-    return [];
+    return;
   }
   if (!term.length && !this.props.searchEmpty) {
     this.props.onChange?.();
-    return [];
+    return;
   }
   const matchCase = opts?.matchCase ?? false;
-  const { db, tableName, onType, detailedFilter = [] } = this.props;
+  const { db, tableName, onType } = this.props;
+  const searchAll = opts?.searchAll ?? false;
+  const detailedFilter = this.getSearchFilters(searchAll);
   const columns = this.searchColumns;
 
   if (!columns.length) {
@@ -44,7 +47,7 @@ export async function onSearchItems(
   }
   onType?.(term);
 
-  let rows: {
+  const rows: {
     row: SmartSearchResultRows[number];
     searchColumn: SmartSearchColumn;
   }[] = [];
@@ -158,7 +161,7 @@ export async function onSearchItems(
                 }
               : columnFilter;
             const result: DetailedFilter[] = [
-              ...(this.props.detailedFilter ?? []),
+              ...this.getSearchFilters(searchAll),
               newFilter,
             ];
             const val = {
@@ -182,19 +185,12 @@ export async function onSearchItems(
     return searchItems;
   };
   const hasChars = Boolean(term && /[a-z]/i.test(term));
-  let canceled = false as boolean;
-  for (let i = 0; i < columns.length; i++) {
-    const col = columns[i]!;
-    if (canceled || (col.info.tsDataType === "number" && hasChars)) {
-      /** 100% no result due to data type mismatch */
-    } else {
-      const colRows = await fetchColumnResults(col);
-      rows = rows.concat(colRows);
+  for (const column of columns) {
+    if (!hasChars || column.info.tsDataType !== "number") {
+      const columnRows = await fetchColumnResults(column);
+      if (opts?.signal.aborted) return;
+      rows.push(...columnRows);
     }
-    const partialResult: SearchListProps["items"] = asSearchItems(rows);
-    onPartialResult?.(partialResult, i === columns.length - 1, () => {
-      canceled = true;
-    });
+    onPartialResult?.(asSearchItems(rows));
   }
-  return asSearchItems(rows);
 }

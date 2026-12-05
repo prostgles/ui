@@ -3,10 +3,7 @@ import "./SmartSearch.css";
 
 import type { DetailedFilter, TermSearchColumn } from "@common/filterUtils";
 import ErrorComponent from "@components/ErrorComponent";
-import type {
-  SearchListItem,
-  SearchListProps,
-} from "@components/SearchList/SearchList";
+import type { SearchListProps } from "@components/SearchList/SearchList";
 import { SearchList } from "@components/SearchList/SearchList";
 import type { AnyObject, ValidatedColumnInfo } from "prostgles-types";
 import { isObject } from "prostgles-types";
@@ -70,7 +67,7 @@ type P = {
 
   onPressEnter?: (
     term: string,
-    searchItems: SearchListItem[],
+    existingFilters: DetailedFilter[],
     searchColumns: TermSearchColumn[],
   ) => void;
 
@@ -134,8 +131,14 @@ export class SmartSearch extends RTComp<P, S> {
     );
   }
 
-  searchItems: SearchListItem[] = [];
   onSearchItems = onSearchItems.bind(this);
+
+  getSearchFilters = (searchAll: boolean) => {
+    const { detailedFilter = [] } = this.props;
+    return searchAll ?
+        detailedFilter.map((filter) => ({ ...filter, disabled: true }))
+      : detailedFilter;
+  };
 
   get searchColumns(): SmartSearchColumn[] {
     const { tableName, tables, columnConfigs } = this.props;
@@ -221,16 +224,17 @@ export class SmartSearch extends RTComp<P, S> {
         variant={variant ?? "search"}
         roundedItems={false}
         searchEmpty={searchEmpty}
+        canSearchAll={detailedFilter?.some((filter) => !filter.disabled)}
         onSearchItems={this.onSearchItems}
         inputStyle={inputStyle}
         noBorder={noBorder}
         placeholder={placeholder}
         onPressEnter={
           !onPressEnter ? undefined : (
-            (term) =>
+            (term, searchAll) =>
               onPressEnter(
                 term,
-                this.searchItems,
+                this.getSearchFilters(searchAll),
                 this.searchColumns.map(
                   ({ name, path, filter, expression }) => ({
                     name,

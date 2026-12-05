@@ -4,6 +4,7 @@ import type { ToolResultMessage, ToolUseMessage } from "./runApprovedTools";
 import type { DBSSchema } from "@common/publishUtils";
 import type { DBS } from "@src/index";
 import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
+import { getActiveChatFilter } from "../agentFailure";
 
 export const runAgentGoalTool = async ({
   chat,
@@ -74,43 +75,29 @@ export const runAgentGoalTool = async ({
     return;
   }
 
-  await dbs.llm_messages.insert({
-    chat_id: chat.id,
-    message: [toolResultContent],
-    total_tokens: 0,
-  });
-  const timestamp = new Date().toISOString();
-  await dbs.llm_chats.update(
-    {
-      id: chat.id,
-    },
-    {
-      status:
-        goalFailed ?
-          {
-            state: "goal-failure",
-            data: agentGoalTool.input,
-            error: "Agent indicated goal failure",
-            timestamp,
-          }
-        : validationResult?.error !== undefined ?
-          {
-            state: "goal-data-validation-failure",
-            data: agentGoalTool.input,
-            timestamp,
-            error: validationResult.error,
-          }
-        : {
-            state: "goal-reached",
-            timestamp,
-            data: agentGoalTool.input,
-          },
-    },
-  );
-  if (validationResult?.error !== undefined) {
-    throw new Error(
-      `Agent goal tool input validation failed: ${validationResult.error} ${JSON.stringify(agentGoalTool.input)}`,
+  await dbs.tx(async (tx) => {
+    const timestamp = new Date().toISOString();
+    const finishedChat = await tx.llm_chats.update(
+      getActiveChatFilter(chat),
+      {
+        status:
+          goalFailed ?
+            {
+              state: "goal-failure",
+              data: agentGoalTool.input,
+              error: "Agent indicated goal failure",
+              timestamp,
+            }
+          : { state: "goal-reached", data: agentGoalTool.input, timestamp },
+      },
+      { multi: false, returning: { id: 1 } },
     );
-  }
-  return;
+    if (finishedChat) {
+      await tx.llm_messages.insert({
+        chat_id: chat.id,
+        message: [toolResultContent],
+        total_tokens: 0,
+      });
+    }
+  });
 };

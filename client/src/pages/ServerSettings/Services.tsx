@@ -195,7 +195,6 @@ const useServicesFieldConfigs = ({
             codeHeader={undefined}
             content={description}
             loadedSuggestions={undefined}
-            prgl={undefined}
             sqlHandler={undefined}
           />
         ),

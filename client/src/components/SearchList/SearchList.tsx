@@ -81,11 +81,13 @@ export type ParsedListItem = Omit<SearchListItem, "iconLeft"> & {
   rank?: number;
 };
 
-export type OnPartialResult = (
-  searchItems: SearchListItem[],
-  finished: boolean,
-  cancel: VoidFunction,
-) => any;
+export type OnPartialResult = (searchItems: SearchListItem[]) => void;
+
+export type SearchListSearchOptions = {
+  matchCase: boolean;
+  searchAll: boolean;
+  signal: AbortSignal;
+};
 
 export type SearchListProps<M extends boolean = false> = TestSelectors & {
   defaultSearch?: string;
@@ -95,9 +97,10 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
   onSearch?: (term: string, e: any) => void;
   onSearchItems?: (
     term: string,
-    opts?: { matchCase?: boolean },
+    opts?: SearchListSearchOptions,
     onPartialResult?: OnPartialResult,
-  ) => Promise<SearchListItem[]>;
+  ) => Promise<void>;
+  canSearchAll?: boolean;
   onType?: (term: string, setTerm: (newTerm: string) => void) => void;
   items?: SearchListItem[];
   onReorder?: (newItems: SearchListItem[]) => void;
@@ -153,7 +156,7 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
   /**
    * If specified then pressing Enter will trigger this instead of the first result UNLESS arrow keys have been moved
    */
-  onPressEnter?: (term: string) => any;
+  onPressEnter?: (term: string, searchAll: boolean) => any;
 
   matchCase?:
     | {

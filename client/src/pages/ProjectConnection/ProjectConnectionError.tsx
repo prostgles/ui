@@ -5,7 +5,6 @@ import ErrorComponent from "@components/ErrorComponent";
 import type { AppContextProps } from "../../App";
 import Btn from "@components/Btn";
 
-import { useParams } from "react-router";
 import { ROUTES } from "@common/utils";
 import type { Command } from "../../Testing";
 import { FlexCol, FlexRow } from "@components/Flex";
@@ -17,7 +16,6 @@ type P = {
   prglState: AppContextProps;
 };
 export const ProjectConnectionError = (props: P) => {
-  const params = useParams();
   const { prglState, projectDb } = props;
 
   const canLogin =
@@ -59,12 +57,7 @@ export const ProjectConnectionError = (props: P) => {
             className="mt-1"
             variant="filled"
             asNavLink={true}
-            href={
-              ROUTES.LOGIN +
-              (!params.connectionId ? "" : (
-                `?returnURL=${encodeURIComponent(window.location.pathname + window.location.search)}`
-              ))
-            }
+            href={`${ROUTES.LOGIN}?returnURL=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`}
             iconPath={mdiLogin}
             color="action"
           >

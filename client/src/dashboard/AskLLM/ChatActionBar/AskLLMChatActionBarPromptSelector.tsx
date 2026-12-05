@@ -99,7 +99,6 @@ export const AskLLMChatActionBarPromptSelector = (
             className="ta-start"
             codeHeader={undefined}
             loadedSuggestions={undefined}
-            prgl={undefined}
             sqlHandler={undefined}
             content={agent_info.prompt}
           />

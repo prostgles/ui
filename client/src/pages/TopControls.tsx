@@ -16,7 +16,7 @@ import { WorkspaceLayoutToggle } from "../dashboard/WorkspaceMenu/WorkspaceLayou
 import { AppVideoDemo } from "../demo/AppVideoDemo";
 import { Alerts } from "./Alerts";
 import { AskLLM } from "../dashboard/AskLLM/AskLLM";
-import { ROUTES } from "@common/utils";
+import { getConnectionPaths, ROUTES } from "@common/utils";
 import { t } from "../i18n/i18nUtils";
 import { AccountMenu } from "./AccountMenu";
 import { canManageBusinessAccess } from "@common/authTypesAndConstants";
@@ -36,7 +36,6 @@ type TopControlsProps = {
 );
 export const TopControls = (props: TopControlsProps) => {
   const { prgl, location, loadedSuggestions } = props;
-  const { connectionId } = prgl;
   const { data: connections } = prgl.dbs.connections.useSubscribe(
     {},
     { select: ["id"] },
@@ -47,7 +46,7 @@ export const TopControls = (props: TopControlsProps) => {
         ...dataCommand("config.goToConnDashboard"),
         title: t.TopControls["Go to workspace"],
         asNavLink: true,
-        href: `${ROUTES.CONNECTIONS}/${connectionId}`,
+        href: getConnectionPaths(prgl.connection).dashboard,
       }
     : {
         ...dataCommand("dashboard.menu"),
@@ -162,9 +161,7 @@ export const ConnectionConfigBtn = (props: ConnectionConfigBtnProps) => {
         className="ConnectionConfigBtn"
         iconPath={mdiDatabaseCog}
         href={
-          isOnWorkspace ?
-            `${ROUTES.CONFIG}/${connection.id}`
-          : `${ROUTES.CONNECTIONS}/${connection.id}`
+          getConnectionPaths(connection)[isOnWorkspace ? "config" : "dashboard"]
         }
         asNavLink={true}
         children={

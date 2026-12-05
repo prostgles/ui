@@ -26,12 +26,16 @@ export const insertStateDatabase = async (
 
   if (!matchingStateConnection) {
     const { data: state_db, error } = await tryCatchV2(async () => {
+      const { name } = await _db.one<{ name: string }>(
+        "SELECT available_connection_name($1) AS name",
+        [isElectron ? "Prostgles Desktop state" : "Prostgles UI state"],
+      );
       const { connection: state_db, database_config } = await upsertConnection(
         {
           ...con,
           user_id: null,
           port,
-          name: isElectron ? "Prostgles Desktop state" : "Prostgles UI state",
+          name,
           type: !con.db_conn ? "Standard" : "Connection URI",
           db_port: con.db_port || 5432,
           db_ssl: con.db_ssl,

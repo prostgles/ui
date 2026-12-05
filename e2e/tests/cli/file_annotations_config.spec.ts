@@ -169,7 +169,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       columnConfigs: {
         content_length: {
           label: "Size",
-          format: { type: "File size" },
+          format: { type: "Unit", params: { sourceUnit: "B" } },
         },
         docling_metadata: { show: false },
       },
@@ -215,7 +215,9 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       rowIconColumn: "url",
       card: filesTableSchema?.card,
       columnConfigs: {
-        content_length: { format: { type: "File size" } },
+        content_length: {
+          format: { type: "Unit", params: { sourceUnit: "B" } },
+        },
         docling_metadata: { show: false },
       },
     });
@@ -224,7 +226,10 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       fileVersionsTableSchema?.columns.find(
         (column) => column.name === "content_length",
       ),
-    ).toMatchObject({ label: "Size", renderAs: { type: "File size" } });
+    ).toMatchObject({
+      label: "Size",
+      renderAs: { type: "Unit", params: { sourceUnit: "B" } },
+    });
     const file = await dbo.files!.insert!(
       {
         data: readFileSync(join(__dirname, "../testAskLLM/sample.pdf")),
@@ -321,7 +326,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       fileHeader.getByTitle("Last modified", { exact: true }),
     ).toContainText("2024-03-15");
     await expect(fileHeader.getByTitle("Size", { exact: true })).toHaveText(
-      `${file.content_length} Bytes`,
+      `${file.content_length} B`,
     );
     await expect(fileHeader).toContainText(" · ");
     await expect(fileCard.locator(".CardBody")).not.toContainText(

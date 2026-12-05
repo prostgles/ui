@@ -1,4 +1,4 @@
-import { fromEntries, getConnectionApiPaths } from "@common/utils";
+import { fromEntries } from "@common/utils";
 import { setHttpAppSecurity } from "@src/createHttpAndIOServers/setHttpAppSecurity";
 import type { DB } from "prostgles-server/dist/Prostgles";
 import {
@@ -20,7 +20,6 @@ import { logTimedStep } from "../utils/logTimedStep";
 export const CONNECTION_HOT_RELOAD_COLUMNS = [
   "id",
   "name",
-  "url_path",
   "port",
   "is_state_db",
   "web_app_directory",
@@ -68,17 +67,6 @@ export async function initConnectionManager(
               JSON.stringify(getSerialisableError(e)),
           );
         });
-        return;
-      }
-      const currentConnection = this.connections?.find(
-        ({ id }) => id === updatedConnection.id,
-      );
-      if (
-        prglCon?.io &&
-        currentConnection &&
-        currentConnection.url_path !== updatedConnection.url_path
-      ) {
-        prglCon.io.path(getConnectionApiPaths(updatedConnection).ws);
       }
     });
     this.connections = connections;

@@ -1,6 +1,6 @@
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { TableHooks } from "prostgles-server";
-import { dbMcpSchema } from "@common/mcp/db.mcp.schema";
+import { dbMcpSchema, dbReadTools } from "@common/mcp/db.mcp.schema";
 import type { ProstglesDbTools } from "@common/mcpUtils";
 import { proxyDbCommands } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/tableHandlers";
 import { getKeys, isDefined } from "prostgles-types";
@@ -40,7 +40,7 @@ export const llmChatsTableHooks: TableHooks<DBGeneratedSchema> = {
                   Object.values(dataAccess.tablePermissions)
                     .map((v) => {
                       return [
-                        ...(v.select ? (["find", "count"] as const) : []),
+                        ...(v.select ? dbReadTools : []),
                         ...(v.delete ? (["delete"] as const) : []),
                         ...(v.insert ?
                           (["insert", "insertMany"] as const)
@@ -54,8 +54,7 @@ export const llmChatsTableHooks: TableHooks<DBGeneratedSchema> = {
               : dataAccess.mode === "execute_sql" ? ALL_TOOLS
               : ([
                   "execute_readonly_sql",
-                  "count",
-                  "find",
+                  ...dbReadTools,
                 ] satisfies (keyof ProstglesDbTools)[]);
           }
 

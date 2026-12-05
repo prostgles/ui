@@ -384,30 +384,28 @@ export const fixIndent = (_str: string | TemplateStringsArray): string => {
 
 export const getConnectionApiPaths = ({
   id,
-  url_path,
   port,
   is_state_db,
-}: Pick<
-  DBSSchema["connections"],
-  "id" | "url_path" | "port" | "is_state_db"
->) => {
-  const { REST, WS_DB } = API_ENDPOINTS;
+}: Pick<DBSSchema["connections"], "id" | "port" | "is_state_db">) => {
+  const suffix = port && !is_state_db ? "" : `/${id}`;
   return {
-    rest: port && !is_state_db ? REST : `${REST}/${url_path || id}`,
-    ws: port && !is_state_db ? WS_DB : `${WS_DB}/${url_path || id}`,
+    rest: API_ENDPOINTS.REST + suffix,
+    ws: is_state_db ? API_ENDPOINTS.WS_DBS : API_ENDPOINTS.WS_DB + suffix,
   };
 };
+
 export const getConnectionPaths = (
-  { id }: Pick<DBSSchema["connections"], "id">,
-  sectionName?: string,
-) => {
-  const ending = sectionName ? `${id}?section=${sectionName}` : id;
-  return {
-    dashboard: `${ROUTES.CONNECTIONS}/${ending}`,
-    config: `${ROUTES.CONFIG}/${ending}`,
-    webAppTests: `${ROUTES.PLAYWRIGHT_REPORT}/${ending}`,
-  };
-};
+  { url_path }: Pick<DBSSchema["connections"], "url_path">,
+  section?: (typeof CONNECTION_CONFIG_SECTIONS)[number],
+) =>
+  ({
+    dashboard: `${CONNECTION_PAGES.dashboard}/${url_path}`,
+    config: `${CONNECTION_PAGES.config}/${url_path}${section ? `?section=${section}` : ""}`,
+    edit: `${CONNECTION_PAGES.edit}/${url_path}`,
+  }) satisfies Record<keyof typeof CONNECTION_PAGES, string>;
+
+export const getWebAppTestsPath = (connectionId: string) =>
+  `${ROUTES.PLAYWRIGHT_REPORT}/${connectionId}`;
 
 export const API_ENDPOINTS = {
   REST: "/rest-api",
@@ -434,6 +432,12 @@ export const ROUTES = {
   STORAGE: "/prostgles_storage",
   PLAYWRIGHT_REPORT: "/playwright-report",
   MCP_OAUTH_CALLBACK: "/mcp-oauth-callback",
+} as const;
+
+export const CONNECTION_PAGES = {
+  dashboard: ROUTES.CONNECTIONS,
+  config: ROUTES.CONFIG,
+  edit: ROUTES.EDIT_CONNECTION,
 } as const;
 
 const testForDuplicateValues = <T extends AnyObject>(obj: T, name: string) => {

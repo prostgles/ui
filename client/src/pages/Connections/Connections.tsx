@@ -1,6 +1,6 @@
 import { mdiPlus } from "@mdi/js";
 import React from "react";
-import { ROUTES } from "@common/utils";
+import { getConnectionPaths, ROUTES } from "@common/utils";
 import type { AppContextProps } from "../../App";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRow } from "@components/Flex";
@@ -21,9 +21,10 @@ export const Connections = (props: AppContextProps) => {
   const { connections, isAdmin, showDbNames } = state;
   const { serverUserGroupings } = useConnectionServersList(state);
   if (!user || !connections || !serverUserGroupings) return <Loading />;
-  if (user.type !== USER_TYPES.ADMIN && connections.length === 1) {
+  const [firstConnection, secondConnection] = connections;
+  if (user.type !== USER_TYPES.ADMIN && firstConnection && !secondConnection) {
     return (
-      <Navigate to={`${ROUTES.CONNECTIONS}/${connections[0]!.id}`} replace />
+      <Navigate to={getConnectionPaths(firstConnection).dashboard} replace />
     );
   }
 

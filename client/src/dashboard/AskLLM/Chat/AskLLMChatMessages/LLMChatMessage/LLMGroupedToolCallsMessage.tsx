@@ -62,15 +62,14 @@ export const LLMGroupedToolCallsMessage = ({
   }, [messages]);
 
   const textMessages = useMemo(() => {
-    const textMessages = messageContentItems
-      .map((m) => {
-        if (m.type === "text" && "text" in m && m.text) {
-          return m;
-        }
-      })
-      .filter(isDefined);
-    return textMessages;
-  }, [messageContentItems]);
+    return messages.flatMap(({ message }) =>
+      message.message.flatMap((content) =>
+        content.type === "text" && "text" in content && content.text ?
+          [{ message, content }]
+        : [],
+      ),
+    );
+  }, [messages]);
   const firstTextMessage = textMessages[0];
   const lastTextMessage = textMessages.at(-1);
 
@@ -90,7 +89,8 @@ export const LLMGroupedToolCallsMessage = ({
     <>
       {firstTextMessage && (
         <LLMChatMessageContentText
-          messageContent={firstTextMessage}
+          message={firstTextMessage.message}
+          messageContent={firstTextMessage.content}
           sqlHandler={sql}
           loadedSuggestions={loadedSuggestions}
         />
@@ -112,7 +112,8 @@ export const LLMGroupedToolCallsMessage = ({
       </Btn>
       {textMessages.length > 1 && lastTextMessage && (
         <LLMChatMessageContentText
-          messageContent={lastTextMessage}
+          message={lastTextMessage.message}
+          messageContent={lastTextMessage.content}
           sqlHandler={sql}
           loadedSuggestions={loadedSuggestions}
         />

@@ -1,11 +1,19 @@
 import { expect, test } from "@playwright/test";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
-import { createConfigTestProject } from "../utils/createConfigTestProject";
+import {
+  createConfigTestProject,
+  redirectConfigTestFetch,
+} from "../utils/createConfigTestProject";
 import { appendFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 import { join, resolve } from "node:path";
 import type { DBSchema } from "../../../common/DBGeneratedSchema";
+import { getLLMMessageToolUseResult } from "../../../common/llmUtils";
+import { startMockLLMProvider } from "../testAskLLM/startMockLLMProvider";
+import type { JSONB } from "prostgles-types";
+import type { uiMcpSchema } from "../../../common/mcp/ui.mcp.schema";
+import { makeToolUse, type ToolUse } from "../testAskLLM/utils";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 
@@ -283,6 +291,131 @@ test("table metadata updates preserve omitted settings and replace arrays", asyn
   }
 });
 
+test("assistant SQL tools recheck Run SQL permission on the chat connection", async () => {
+  const responses: ToolUse[] = [];
+  const provider = await startMockLLMProvider(responses);
+  const providerName = "Ollama";
+  const config = {
+    id: "chat-sql-permission-test",
+    llmCredentials: [{ provider: providerName, apiKey: "test-key" }],
+    accessControl: [
+      {
+        name: "Assistant users",
+        userTypes: ["default"],
+        allowedCredentials: [providerName],
+        allowedPrompts: ["Chat"],
+        dbPermissions: { type: "Run SQL", allowSQL: true },
+      },
+    ],
+    tableConfig: {},
+  } satisfies SchemaConfig;
+  let deployment: Awaited<ReturnType<typeof createTestDeployment>> | undefined;
+  try {
+    const configPath = createConfigTestProject(config);
+    redirectConfigTestFetch(configPath, {
+      "http://localhost:11434/v1/chat/completions": provider.apiUrl,
+      "http://localhost:11434/v1/models": new URL("/v1/models", provider.apiUrl)
+        .href,
+    });
+    deployment = await createTestDeployment({
+      configId: config.id,
+      configPath,
+      users: [
+        { key: "admin", type: "admin" },
+        { key: "reader", type: "default" },
+      ],
+      logPath: test.info().outputPath("deployment.log"),
+    });
+    const admin = await deployment.connectStateAs("admin");
+    const reader = await deployment.connectStateAs("reader");
+    const connection = await reader.db.connections!.findOne({
+      name: config.id,
+    });
+    const stateConnection = await admin.db.connections!.findOne({
+      is_state_db: true,
+    });
+    const model = await reader.db.llm_models!.findOne({
+      provider_id: providerName,
+      name: "mymodel",
+    });
+    const prompt = await reader.db.llm_prompts!.findOne({ name: "Chat" });
+    if (!connection || !stateConnection || !model || !prompt)
+      throw new Error("Missing chat fixtures");
+    const chatOptions = {
+      model: model.id,
+      llm_prompt_id: prompt.id,
+      user_id: reader.auth.user!.id,
+      db_data_permissions: { mode: "execute_sql", auto_approve: true },
+    } satisfies Partial<DBSchema["llm_chats"]>;
+    await expect(
+      reader.db.llm_chats!.insert({
+        ...chatOptions,
+        connection_id: stateConnection.id,
+      }),
+    ).rejects.toBeTruthy();
+    const chat = await reader.db.llm_chats!.insert(
+      { ...chatOptions, connection_id: connection.id },
+      { returning: "*" },
+    );
+    const runSqlTools = async (client: typeof reader) => {
+      responses.push({
+        tool: [
+          makeToolUse("db", "execute_sql", {
+            sql: "SELECT $1::int AS value",
+            query_params: [42],
+          }),
+          makeToolUse("db", "execute_readonly_sql", {
+            sql: "SHOW transaction_read_only",
+          }),
+        ],
+      });
+      await client.methods!.askLLM!({
+        chatId: chat.id,
+        connectionId: connection.id,
+        type: "new-message",
+        schema: "",
+        userMessage: [{ type: "text", text: "Check SQL permissions" }],
+      });
+      const calls = await client.db.mcp_server_tool_calls!.find(
+        { chat_id: chat.id },
+        { orderBy: { id: -1 }, limit: 2 },
+      );
+      return Object.fromEntries(
+        calls.map((call) => [call.mcp_tool_name, call.output]),
+      );
+    };
+    expect(await runSqlTools(reader)).toMatchObject({
+      execute_sql: { structuredContent: [{ value: 42 }] },
+      execute_readonly_sql: {
+        structuredContent: [{ transaction_read_only: "on" }],
+      },
+    });
+    await Promise.all([
+      new Promise<void>((resolve) =>
+        reader.socket.once("disconnect", () => resolve()),
+      ),
+      admin.db.access_control!.update(
+        { name: "Assistant users" },
+        { dbPermissions: { type: "Run SQL", allowSQL: false } },
+      ),
+    ]);
+    const denied = {
+      isError: true,
+      structuredContent: {
+        message: "You do not have permission to run SQL on this connection",
+      },
+    };
+    expect(
+      await runSqlTools(await deployment.connectStateAs("reader")),
+    ).toMatchObject({
+      execute_sql: denied,
+      execute_readonly_sql: denied,
+    });
+  } finally {
+    await Promise.all([deployment?.dispose(), provider.close()]);
+  }
+});
+
 test("database tools accept Prostgles params and preserve scoped access", async () => {
   const config = {
     id: "db-tool-select-test",
@@ -521,6 +654,223 @@ test("database tools accept Prostgles params and preserve scoped access", async 
   }
 });
 
+test("parent chat receives the cause and the last three completed calls when an agent fails", async () => {
+  const responses: (ToolUse | Error)[] = [];
+  const provider = await startMockLLMProvider(responses);
+  const configId = "agent-failure-report";
+  const modelName = "agent-failure-test-model";
+  const slowCall = makeToolUse("prostgles-ui", "get_tables_metadata", {
+    tableNames: ["slow"],
+  });
+  let deployment: Awaited<ReturnType<typeof createTestDeployment>> | undefined;
+  try {
+    deployment = await createTestDeployment({
+      configId,
+      configPath: createConfigTestProject({ id: configId, tableConfig: {} }),
+      logPath: test.info().outputPath("deployment.log"),
+      seed: async ({ stateDatabase }) => {
+        /* Hold one result in a parallel batch past the agent deadline. */
+        await stateDatabase.query(`
+          CREATE FUNCTION delay_tool_completion() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN PERFORM pg_sleep(5); RETURN NEW; END $$;
+          CREATE TRIGGER delay_tool_completion BEFORE UPDATE ON mcp_server_tool_calls
+          FOR EACH ROW WHEN (NEW.tool_use_id = '${slowCall.id}') EXECUTE FUNCTION delay_tool_completion();
+        `);
+        await stateDatabase.query(
+          "UPDATE llm_providers SET api_url = $1 WHERE id = 'OpenRouter'",
+          [provider.apiUrl],
+        );
+        await stateDatabase.query(
+          `INSERT INTO llm_models (provider_id, name, mcp_tool_support, pricing_info)
+           VALUES ('OpenRouter', $1, true, '{"input":0,"output":0}')`,
+          [modelName],
+        );
+        await stateDatabase.query(
+          `INSERT INTO llm_credentials (provider_id, user_id, api_key)
+           SELECT 'OpenRouter', id, 'test-key' FROM users WHERE username = 'admin'`,
+        );
+      },
+    });
+    const { db, methods } = await deployment.connectStateAs("admin");
+    const admin = await db.users!.findOne({ username: "admin" });
+    const connection = await db.connections!.findOne({ name: configId });
+    const model = await db.llm_models!.findOne({ name: modelName });
+    const agentTool = await db.mcp_server_tools!.findOne({
+      server_name: "prostgles-ui",
+      name: "create_agent",
+    });
+    const failedCalls = Array.from({ length: 5 }, (_, attempt) =>
+      makeToolUse("prostgles-ui", "invalid_tool", { attempt }),
+    );
+    const success = makeToolUse("prostgles-ui", "get_tables_metadata", {
+      tableNames: [],
+    });
+    const mixedBatch = [...failedCalls.slice(0, 3), success, failedCalls[4]!];
+    const unexecuted = {
+      tool: [makeToolUse("prostgles-ui", "never_executed", {})],
+    };
+    const noGoal = { content: "Ended without reporting the goal", tool: [] };
+    const providerError = new Error("Model temporarily unavailable");
+    for (const { steps, cause, completed, timeout, approveChild } of [
+      {
+        steps: [...failedCalls.map((call) => ({ tool: [call] })), unexecuted],
+        cause: "Maximum number (5) of failed consecutive tool requests reached",
+        completed: failedCalls,
+      },
+      {
+        steps: [{ tool: mixedBatch }, noGoal],
+        cause: noGoal.content,
+        completed: mixedBatch,
+      },
+      { steps: [noGoal], cause: noGoal.content, completed: [] },
+      {
+        steps: [{ tool: [success] }, providerError],
+        cause: providerError.message,
+        completed: [success],
+        approveChild: true,
+      },
+      {
+        steps: [{ tool: [failedCalls[0]!] }, { ...noGoal, duration: 10000 }],
+        cause: "timed out",
+        completed: failedCalls.slice(0, 1),
+        timeout: 2000,
+      },
+      {
+        steps: [{ tool: [success, slowCall] }],
+        cause: "timed out",
+        completed: [success],
+        timeout: 2000,
+      },
+      {
+        steps: [{ tool: [success] }],
+        cause: "timed out",
+        completed: [],
+        timeout: 2000,
+        approveChild: false,
+      },
+    ]) {
+      const chat = await db.llm_chats!.insert(
+        { user_id: admin!.id, connection_id: connection!.id, model: model!.id },
+        { returning: "*" },
+      );
+      await db.llm_chats_allowed_mcp_tools!.insert({
+        chat_id: chat.id,
+        tool_id: agentTool!.id,
+        server_name: agentTool!.server_name,
+      });
+      const createAgent = makeToolUse("prostgles-ui", "create_agent", {
+        name: "Test agent",
+        prompt: "Use the specified tools",
+        modelName,
+        autoApproveAllTools: approveChild === undefined,
+        timeout: timeout ?? 30000,
+        maxIterations: 10,
+        tools: { "prostgles-ui": { get_tables_metadata: 1 } },
+      } satisfies JSONB.GetType<typeof uiMcpSchema.create_agent.schema>);
+      responses.push({ tool: [createAgent] }, ...steps);
+      await methods!.askLLM!({
+        chatId: chat.id,
+        connectionId: connection!.id,
+        type: "new-message",
+        schema: "",
+        userMessage: [{ type: "text", text: "Start the test agent" }],
+      });
+      const approval = await db.mcp_tool_approval_requests!.findOne({
+        chat_id: chat.id,
+      });
+      const parentCompletion = methods!.approveToolUse!({
+        id: approval!.id,
+        response: "approve",
+        schema: "",
+      });
+      if (approveChild) {
+        await expect
+          .poll(() =>
+            db.mcp_tool_approval_requests!.count({
+              tool_use_id: success.id,
+              response: null,
+            }),
+          )
+          .toBe(1);
+        const childApproval = await db.mcp_tool_approval_requests!.findOne({
+          tool_use_id: success.id,
+          response: null,
+        });
+        await methods!.approveToolUse!({
+          id: childApproval!.id,
+          response: "approve",
+          schema: "",
+        });
+      }
+      await parentCompletion;
+      const parentMessages = await db.llm_messages!.find({ chat_id: chat.id });
+      const [agentResult] = parentMessages.flatMap(getLLMMessageToolUseResult);
+      expect(agentResult?.is_error).toBe(true);
+      const reportText = agentResult?.content;
+      if (!Array.isArray(reportText) || reportText[0]?.type !== "text")
+        throw new Error("Missing agent tool error");
+      const child = await db.llm_chats!.findOne({ parent_chat_id: chat.id });
+      if (!child) throw new Error("Missing child agent chat");
+      if (approveChild === false) {
+        const expired = await db.mcp_tool_approval_requests!.findOne({
+          chat_id: child.id,
+        });
+        expect(expired?.response).toBe("timed-out");
+        await expect(
+          methods!.approveToolUse!({
+            id: expired!.id,
+            response: "approve",
+            schema: "",
+          }),
+        ).rejects.toMatchObject({ message: "This agent has already stopped" });
+        expect(
+          await db.mcp_server_tool_calls!.count({ chat_id: child.id }),
+        ).toBe(0);
+        await expect(
+          methods!.askLLM!({
+            chatId: child.id,
+            connectionId: connection!.id,
+            type: "new-message",
+            schema: "",
+            userMessage: [{ type: "text", text: "Late message" }],
+          }),
+        ).rejects.toMatchObject({ message: "This agent has already stopped" });
+        await methods!.stopAskLLM!({ chatId: child.id });
+        expect((await db.llm_chats!.findOne({ id: child.id }))?.status).toEqual(
+          child.status,
+        );
+      }
+      if (timeout) {
+        expect(child.status).toMatchObject({
+          state: "goal-failure",
+          error: expect.stringContaining(cause),
+        });
+      }
+      const childResults = (
+        await db.llm_messages!.find({ chat_id: child.id })
+      ).flatMap(getLLMMessageToolUseResult);
+      expect(JSON.parse(reportText[0].text)).toMatchObject({
+        chatId: child.id,
+        message: expect.stringContaining(cause),
+        lastToolCalls: completed.slice(-3).map((call) => ({
+          id: call.id,
+          name: call.function.name,
+          input: JSON.parse(call.function.arguments),
+          output:
+            call.id === success.id ?
+              [{ type: "text", text: "{}" }]
+            : childResults.find((result) => result.tool_use_id === call.id)!
+                .content,
+          isError: call.id !== success.id,
+        })),
+      });
+    }
+  } finally {
+    await deployment?.dispose();
+    await provider.close();
+  }
+});
+
 test("non-admin agents use their granted credential and retain scoped database access without a client request", async () => {
   const responses = [
     { name: "db--find", args: { tableName: "notices", filter: {} } },
@@ -699,6 +1049,15 @@ test("non-admin agents use their granted credential and retain scoped database a
     expect(calls).toHaveLength(2);
     expect(calls[0]!.output).toMatchObject({
       content: [{ type: "text", text: '[{"id":1}]' }],
+    });
+    expect(await providerRequests[1]!.body).toMatchObject({
+      messages: expect.arrayContaining([
+        expect.objectContaining({
+          role: "tool",
+          tool_call_id: calls[0]!.tool_use_id,
+          content: '[{"id":1}]',
+        }),
+      ]),
     });
     expect(calls[1]!.output).toMatchObject({ isError: true });
     await expect(project.methods!.runAgent!()).rejects.toMatchObject({

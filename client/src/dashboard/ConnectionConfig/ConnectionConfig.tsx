@@ -74,7 +74,9 @@ export const ConnectionConfig = (props: ConnectionConfigProps) => {
         members: {
           label: "Users",
           leftIconPath: mdiAccountMultiple,
-          disabledText: stateDisabledInfo || (!canManageMembers ? "Connection admin required" : undefined),
+          disabledText:
+            stateDisabledInfo ||
+            (!canManageMembers ? "Connection admin required" : undefined),
           listProps: dataCommand("config.members"),
           content: <UserManager />,
         },
@@ -90,7 +92,7 @@ export const ConnectionConfig = (props: ConnectionConfigProps) => {
               contentOnly={true}
               db={db}
               sql={prgl.sql}
-              connectionId={connectionId}
+              initialConnection={connection}
             />
           ),
         },
@@ -208,6 +210,7 @@ export const ConnectionConfig = (props: ConnectionConfigProps) => {
       >,
     [
       acParams,
+      connection,
       connectionId,
       db,
       dbsMethods.getStatus,

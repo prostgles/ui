@@ -151,9 +151,10 @@ export class FilterWrapper extends RTComp<
     const btnColor = filter?.disabled ? undefined : "action";
     const disabledToggle = !hideToggle && filter && (
       <Btn
+        type="button"
         title={(filter.disabled ? "Enable" : "Disable") + " filter"}
         iconPath={mdiCheckBold}
-        size="small"
+        size={minimised ? "micro" : "small"}
         className="DisableEnableToggle rounded-l"
         onClick={() => onChange({ ...filter, disabled: !filter.disabled })}
         color={btnColor}
@@ -171,6 +172,7 @@ export class FilterWrapper extends RTComp<
         <MinimisedFilter
           {...this.props}
           label={label}
+          disabledToggle={disabledToggle}
           toggle={toggle}
           toggleTitle={toggleTitle}
           filterTypeLabel={filterTypeLabel}

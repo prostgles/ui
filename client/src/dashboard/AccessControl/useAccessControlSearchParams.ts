@@ -1,3 +1,5 @@
+import type { DBSSchema } from "@common/publishUtils";
+import { getConnectionPaths } from "@common/utils";
 import { useSearchParams } from "react-router";
 import type { AccessControlAction } from "./AccessControl";
 import { isEqual } from "prostgles-types";
@@ -65,17 +67,12 @@ export const useAccessControlSearchParams = () => {
   return { action, setAction };
 };
 
-export const getAccessControlHref = ({
-  connectionId,
-  ...otherOpts
-}: {
-  connectionId: string;
-  selectedRuleId?: string;
-  tableName?: string;
-}) => {
-  const sp = new URLSearchParams();
-  sp.set("section", "access_control");
-  if (otherOpts.selectedRuleId)
-    sp.set(SEARCH_PARAMS.SELECTED_RULE_ID, otherOpts.selectedRuleId);
-  return `/connection-config/${connectionId}?${sp}`;
+export const getAccessControlHref = (
+  connection: Pick<DBSSchema["connections"], "url_path">,
+  selectedRuleId?: string,
+) => {
+  const { config } = getConnectionPaths(connection, "access_control");
+  return selectedRuleId ?
+      `${config}&${SEARCH_PARAMS.SELECTED_RULE_ID}=${selectedRuleId}`
+    : config;
 };

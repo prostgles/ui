@@ -6,7 +6,7 @@ import {
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import { connectionManager } from "@src/index";
 import { statePrgl } from "@src/init/startProstgles";
-import { isEmpty, pickKeys, getSerialisableError } from "prostgles-types";
+import { isEmpty, isObject, pickKeys } from "prostgles-types";
 import { getDockerMCPServerProxy } from "../../DockerSandbox/dockerMCPServerProxy/dockerMCPServerProxy";
 import type {
   ProstglesMcpServerDefinition,
@@ -78,7 +78,7 @@ const handler = {
         },
         create_agent: async (
           input,
-          { connection_id, toolUseId, user_id, chat, messageId },
+          { connection_id, user_id, chat, messageId },
         ) => {
           if (!statePrgl) {
             throw new Error("Prostgles state is not initialized");
@@ -114,68 +114,58 @@ const handler = {
             },
             dbs,
           );
-          try {
-            const toolsWithInfo =
-              tools &&
-              (await getValidatedMcpServerToolsAllowed(
-                dbs,
-                tools,
-                configWithDefaults.mcpServerConfigs,
-              ));
+          const toolsWithInfo =
+            tools &&
+            (await getValidatedMcpServerToolsAllowed(
+              dbs,
+              tools,
+              configWithDefaults.mcpServerConfigs,
+            ));
 
-            const createAgentFullToolName = getProstglesMCPFullToolName(
-              "prostgles-ui",
-              "create_agent",
+          const createAgentFullToolName = getProstglesMCPFullToolName(
+            "prostgles-ui",
+            "create_agent",
+          );
+          const createAgentTool = toolsWithInfo?.find(
+            (t) =>
+              getMCPFullToolName(t.server_name, t.name) ===
+              createAgentFullToolName,
+          );
+          if (createAgentTool) {
+            throw new Error(
+              `Tool "${createAgentFullToolName}" cannot be used as a tool within an agent created by the "${createAgentFullToolName}" tool to prevent privilege escalation and infinite recursion.`,
             );
-            const createAgentTool = toolsWithInfo?.find(
-              (t) =>
-                getMCPFullToolName(t.server_name, t.name) ===
-                createAgentFullToolName,
-            );
-            if (createAgentTool) {
-              throw new Error(
-                `Tool "${createAgentFullToolName}" cannot be used as a tool within an agent created by the "${createAgentFullToolName}" tool to prevent privilege escalation and infinite recursion.`,
-              );
-            }
-
-            const rawRes = await startAgent(
-              firstMessage,
-              {
-                name: `Agent for toolUseId ${toolUseId}`,
-                toolsWithInfo,
-                configWithDefaults,
-                autoApproveAllTools,
-                requestTimestamp: new Date(),
-              },
-              {
-                askLLM: dbsClientFunctions.askLLM.run,
-                userId: user_id,
-                connectionId: connection_id,
-                dbs,
-                signal: undefined,
-                started: Date.now(),
-                timeout,
-                chatId: chat.id,
-                messageId,
-                workflowRunId: chat.parent_agentic_workflow_run_id ?? undefined,
-              },
-            );
-            const res = rawRes as {
-              result: string | Record<string, unknown>;
-            };
-            return {
-              success: true,
-              result:
-                typeof res.result === "string" ?
-                  res.result
-                : JSON.stringify(res),
-            };
-          } catch (error) {
-            return {
-              success: false,
-              error: JSON.stringify(getSerialisableError(error)),
-            } as const;
           }
+
+          const agentOutput = await startAgent(
+            firstMessage,
+            {
+              name,
+              toolsWithInfo,
+              configWithDefaults,
+              autoApproveAllTools,
+              requestTimestamp: new Date(),
+            },
+            {
+              askLLM: dbsClientFunctions.askLLM.run,
+              userId: user_id,
+              connectionId: connection_id,
+              dbs,
+              signal: undefined,
+              started: Date.now(),
+              timeout,
+              chatId: chat.id,
+              messageId,
+              workflowRunId: chat.parent_agentic_workflow_run_id ?? undefined,
+            },
+          );
+          if (
+            !isObject(agentOutput) ||
+            typeof agentOutput.result !== "string"
+          ) {
+            throw new Error("Expected create_agent to return a string result");
+          }
+          return { success: true, result: agentOutput.result };
         },
         create_tables: async ({ ddlStatements }, { connection_id }) => {
           await validateDatabaseAccessDefinitions({

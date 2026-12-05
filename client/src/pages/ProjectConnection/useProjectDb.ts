@@ -1,17 +1,17 @@
 import type { DBHandlerClient } from "prostgles-client";
 import {
-  useMemoDeep,
   usePromise,
   useProstglesClient,
   type UseProstglesClientProps,
 } from "prostgles-client";
 import { useMemo } from "react";
-import type { AppContextProps, PrglProject } from "../../App";
+import type { PrglProject } from "../../App";
 import {
   getTables,
   type DBSchemaTableWithOptions,
 } from "../../dashboard/Dashboard/getTables";
 import { isPlaywrightTest } from "../../i18n/i18nUtils";
+import type { ProjectProps } from "./ProjectConnection";
 import { logClientEvents } from "./logClientEvents";
 
 type PrglProjectStateError = {
@@ -35,12 +35,14 @@ export type PrglProjectState =
       state: "loaded";
     });
 
-type P = {
-  connId: string | undefined;
-  prglState: AppContextProps;
-};
-
-export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
+export const useProjectDb = ({
+  prglState,
+  connection,
+  databaseId,
+}: Pick<
+  ProjectProps,
+  "prglState" | "connection" | "databaseId"
+>): PrglProjectState => {
   const {
     dbsMethods: { startConnection },
     dbs,
@@ -49,54 +51,8 @@ export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
     dbsMethodSchema,
   } = prglState;
 
-  const conState = dbs.connections.useSubscribeOne(
-    {
-      id: connId,
-    },
-    {
-      select: {
-        "*": 1,
-        database_configs: {
-          id: 1,
-        },
-      },
-    },
-    { skip: !connId },
-  );
-
-  const connectionInfo = useMemoDeep(() => {
-    if (conState.isLoading) {
-      return {
-        state: "loading",
-      } as const;
-    }
-    if (!conState.data) {
-      return {
-        state: "error",
-        errorType: "connNotFound",
-        error: `Could not find connection with id: ${connId}`,
-      } as const;
-    }
-    const databaseId = conState.data.database_configs[0]?.id;
-    if (!databaseId) {
-      return {
-        state: "error",
-        errorType: "databaseConfigNotFound",
-        error: `Could not find database config for connection id: ${connId}`,
-      } as const;
-    }
-    return {
-      state: "loaded",
-      connectionId: conState.data.id,
-      connection: conState.data,
-      is_state_db: conState.data.is_state_db,
-      databaseId,
-    } as const;
-  }, [conState]);
-
-  const { connectionId } = connectionInfo;
+  const { id: connectionId, is_state_db } = connection;
   const pathInfo = usePromise(async () => {
-    if (!connectionId) return undefined;
     try {
       const { socketPath: path, socketUrl } =
         (await startConnection?.({ connectionId })) ?? {};
@@ -127,13 +83,6 @@ export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
 
   const dbState = useMemo(() => {
     try {
-      if (connectionInfo.state === "error") {
-        return {
-          ...connectionInfo,
-          state: "error",
-          errorType: "connNotFound",
-        } satisfies PrglProjectStateError;
-      }
       if (!pathInfo) return;
       if ("error" in dbPrgl) {
         return {
@@ -161,18 +110,10 @@ export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
         errorType: "connectionError",
       } satisfies PrglProjectStateError;
     }
-  }, [connectionInfo, dbPrgl, pathInfo]);
+  }, [dbPrgl, pathInfo]);
 
   const prglProject = useMemo(() => {
-    const con = conState.data;
-    if (
-      !dbState ||
-      dbState.state !== "loaded" ||
-      !con ||
-      connectionInfo.state !== "loaded"
-    ) {
-      return;
-    }
+    if (dbState?.state !== "loaded") return;
     const {
       db,
       sql,
@@ -190,7 +131,6 @@ export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
     );
 
     const { path } = dbState;
-    const { connectionId, databaseId, is_state_db } = connectionInfo;
     const prglProject: PrglProject = {
       dbKey: "db-onReady-" + Date.now(),
       databaseId,
@@ -200,7 +140,7 @@ export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
       methods: is_state_db ? dbsMethodSchema : methodSchema,
       projectPath: path,
       connectionId,
-      connection: con,
+      connection,
     };
 
     if (isPlaywrightTest) {
@@ -211,9 +151,11 @@ export const useProjectDb = ({ prglState, connId }: P): PrglProjectState => {
     }
     return prglProject;
   }, [
-    conState.data,
+    connection,
+    connectionId,
+    databaseId,
+    is_state_db,
     dbState,
-    connectionInfo,
     dbsSql,
     dbs,
     dbsTables,

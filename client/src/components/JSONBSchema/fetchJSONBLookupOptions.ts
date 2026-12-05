@@ -24,11 +24,13 @@ export const fetchJSONBLookupOptions = async ({
   db,
   table,
   schema,
+  subLabelColumns,
   value,
   term,
 }: Pick<Prgl, "db"> & {
   table: DBSchemaTableWJoins | undefined;
   schema: JSONB.RowLookup | JSONB.ValueLookup;
+  subLabelColumns: readonly string[];
   value: unknown;
   term: string;
 }): Promise<LookupOptions<LookupOption>> => {
@@ -55,6 +57,32 @@ export const fetchJSONBLookupOptions = async ({
     : [];
   const searchColumns =
     schema.searchColumns?.length ? schema.searchColumns : undefined;
+  const getRowOption = (
+    row: AnyObject,
+    fallbackLabel?: string,
+  ): LookupOption => {
+    const getColumnText = (columns: readonly string[]) =>
+      columns
+        .map((column) => row[column])
+        .filter(isDefined)
+        .join(", ") || undefined;
+    const label = getColumnText(displayColumns);
+    const subLabel = getColumnText(subLabelColumns);
+    return {
+      key: getKey(row),
+      label:
+        label ||
+        subLabel ||
+        fallbackLabel ||
+        Object.values(row)
+          .find(
+            (value) => typeof value === "string" || typeof value === "number",
+          )
+          ?.toString(),
+      subLabel: label ? subLabel : undefined,
+      row,
+    };
+  };
   const fetchOptions = async (
     term: string,
     filter: AnyObject | undefined,
@@ -85,24 +113,7 @@ export const fetchJSONBLookupOptions = async ({
       getLookupSearchFilter(term, termColumns, filter),
       { limit },
     );
-    return rows.map((row) => ({
-      key: getKey(row),
-      label:
-        (displayColumns.length ?
-          displayColumns
-            .map((column) => row[column])
-            .filter(isDefined)
-            .join(", ")
-        : undefined) ||
-        Object.values(row)
-          .find(
-            (columnValue) =>
-              typeof columnValue === "string" ||
-              typeof columnValue === "number",
-          )
-          ?.toString(),
-      row,
-    }));
+    return rows.map((row) => getRowOption(row));
   };
   const searchOptions = await fetchOptions(term, schema.filter, OPTIONS_LIMIT);
   const optionsByKey = new Map(
@@ -129,19 +140,14 @@ export const fetchJSONBLookupOptions = async ({
   }
   missingSelectedValues.forEach((selectedValue) => {
     const key = getKey(selectedValue);
-    if (!optionsByKey.has(key)) {
-      optionsByKey.set(key, {
-        key,
-        label:
-          isObject(selectedValue) ?
-            displayColumns
-              .map((column) => selectedValue[column])
-              .filter(isDefined)
-              .join(", ") || key?.toString()
-          : key?.toString(),
-        row: isObject(selectedValue) ? selectedValue : undefined,
-      });
-    }
+    if (optionsByKey.has(key)) return;
+    const fallbackLabel = key?.toString();
+    optionsByKey.set(
+      key,
+      isObject(selectedValue) ?
+        getRowOption(selectedValue, fallbackLabel)
+      : { key, label: fallbackLabel, row: undefined },
+    );
   });
   return {
     options: [...optionsByKey.values()],

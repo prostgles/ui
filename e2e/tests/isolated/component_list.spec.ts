@@ -139,10 +139,15 @@ test("Component previews preserve button heights, filters and JSONB interactions
     await addJoinedFilterMenu
       .getByTitle("Add condition", { exact: true })
       .click();
-    await page
-      .getByTestId("SmartAddFilter")
-      .locator('[role="option"][data-key="status"]')
-      .click();
+    const addFilterPopup = page.getByTestId("SmartAddFilter");
+    const columnSearch = addFilterPopup.getByTestId("SearchList.Input");
+    const columnOptions = addFilterPopup.getByRole("option");
+    await columnSearch.fill("missing column");
+    await expect(columnOptions).toHaveCount(0);
+    await columnSearch.fill("TUS");
+    await expect(columnOptions).toHaveCount(1);
+    await expect(columnOptions).toHaveAttribute("data-key", "status");
+    await columnOptions.click();
     await expect(
       joinedExample.getByTestId("JoinedFilterControl"),
     ).toBeVisible();
@@ -259,10 +264,20 @@ test("Component previews preserve button heights, filters and JSONB interactions
     );
     await expect(textExample.locator(".form-field")).toHaveCSS("opacity", "1");
     await textExample.getByTestId("FilterWrapper_Field").click();
-    await expect(
-      textExample.locator(".FilterWrapper_MinimisedRoot"),
-    ).toContainText("Updated preview");
-    await textExample.locator(".FilterWrapper_MinimisedRoot").click();
+    const minimisedFilter = textExample.locator(".FilterWrapper_MinimisedRoot");
+    await expect(minimisedFilter).toContainText("Updated preview");
+    await minimisedFilter
+      .getByRole("button", { name: "Disable filter" })
+      .click();
+    await expect(minimisedFilter).toHaveAttribute(
+      "data-filter-disabled",
+      "true",
+    );
+    await minimisedFilter
+      .getByRole("button", { name: "Enable filter" })
+      .press("Space");
+    await expect(minimisedFilter).not.toHaveAttribute("data-filter-disabled");
+    await minimisedFilter.getByText("Updated preview").click();
     await expect(textExample.getByTestId("FilterWrapper")).toBeVisible();
     await textExample
       .getByRole("button", { name: "Disable filter", exact: true })

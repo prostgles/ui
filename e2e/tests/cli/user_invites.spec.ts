@@ -460,7 +460,7 @@ test("user invitations confirm email, enforce roles independently of connection 
         description: { label: "Description", idx: 1 },
       },
     });
-    const endpoint = deployment.endpoint;
+    const { endpoint, dashboardUrl } = deployment;
     const invite = (email: string) =>
       inviteUser({ email, userType: readerType });
     const getUser = (email: string) => admin.db.users!.findOne({ email });
@@ -1082,9 +1082,7 @@ test("user invitations confirm email, enforce roles independently of connection 
         const page = await context.newPage();
         await page.goto(inviteUrl);
         if (userType === "connection_admin") {
-          await expect(page).toHaveURL(
-            `${endpoint}/connections/${connection.id}`,
-          );
+          await expect(page).toHaveURL(dashboardUrl);
         } else {
           await expect(page).toHaveURL(`${endpoint}/connections`);
           await expect(
@@ -1146,7 +1144,7 @@ test("user invitations confirm email, enforce roles independently of connection 
       const context = await browser.newContext();
       const page = await context.newPage();
       await page.goto(getEmailUrl(email));
-      await expect(page).toHaveURL(`${endpoint}/connections/${connection.id}`);
+      await expect(page).toHaveURL(dashboardUrl);
       await expect(page.getByRole("option", { name: /Records/ })).toBeVisible();
       expect(await getUser(email)).toMatchObject({
         status: "active",
@@ -1165,7 +1163,7 @@ test("user invitations confirm email, enforce roles independently of connection 
       await page.getByRole("option", { name: "Logout", exact: true }).click();
       expect((await logoutRequest).method()).toBe("POST");
       await expect(page).toHaveURL((url) => url.pathname === "/auth/login");
-      await page.goto(`${endpoint}/connections/${connection.id}`);
+      await page.goto(dashboardUrl);
       await expect(page).toHaveURL((url) => url.pathname === "/auth/login");
       await context.close();
     });
@@ -1231,7 +1229,7 @@ test("user invitations confirm email, enforce roles independently of connection 
         Date.now() + 15 * 60_000,
       );
       await page.goto(signInUrl);
-      await expect(page).toHaveURL(`${endpoint}/connections/${connection.id}`);
+      await expect(page).toHaveURL(dashboardUrl);
       await context.close();
       expect(
         (await admin.db.magic_links!.findOne({ id: magicLink.id }))

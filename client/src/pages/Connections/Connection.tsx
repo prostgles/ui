@@ -1,4 +1,4 @@
-import { getConnectionPaths, ROUTES } from "@common/utils";
+import { getConnectionPaths } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRowWrap } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
@@ -7,6 +7,7 @@ import { mdiAccountMultiple } from "@mdi/js";
 import React from "react";
 import { NavLink } from "react-router";
 import type { AppContextProps } from "../../App";
+import { getWorkspacePath } from "../../dashboard/WorkspaceMenu/useWorkspaces";
 import { WspIconPath } from "../../dashboard/AccessControl/ExistingAccessRules";
 import { t } from "../../i18n/i18nUtils";
 import { ConnectionActionBar } from "./ConnectionActionBar";
@@ -31,13 +32,6 @@ export type ConnectionProps = (
   > & {
     showDbName: boolean;
   };
-
-const getConnectionPath = (
-  connection: Pick<BasicConnectionModel, "id" | "name">,
-  wid?: string,
-) =>
-  `${getConnectionPaths(connection).dashboard}` +
-  (wid ? `?workspaceId=${wid}` : "");
 
 export const Connection = (props: ConnectionProps) => {
   const { connection, isAdmin } = props;
@@ -85,7 +79,7 @@ export const Connection = (props: ConnectionProps) => {
             "no-decor flex-col min-w-0 text-ellipsis f-1 text-active-hover "
           }
           data-command="Connection.openConnection"
-          to={getConnectionPath(connection)}
+          to={getConnectionPaths(connection).dashboard}
         >
           <div className="flex-col gap-p5 p-1 h-full">
             <FlexRowWrap className="gap-1">
@@ -140,7 +134,7 @@ export const Connection = (props: ConnectionProps) => {
                   color="action"
                   asNavLink={true}
                   size="small"
-                  href={getConnectionPath(connection, w.id)}
+                  href={getWorkspacePath(connection, w)}
                 >
                   {w.name || <em>Workspace</em>}
                 </Btn>
@@ -156,7 +150,7 @@ export const Connection = (props: ConnectionProps) => {
               iconPosition="right"
               color="action"
               asNavLink={true}
-              href={`${ROUTES.CONFIG}/${connection.id}?section=access_control`}
+              href={getConnectionPaths(connection, "access_control").config}
             >
               {connection.allowedUsers}
             </Btn>

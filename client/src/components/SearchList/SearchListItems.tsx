@@ -20,6 +20,7 @@ import type {
   SearchListProps,
 } from "./SearchList";
 import { SearchListRowContent } from "./SearchListRowContent";
+import Btn from "../Btn";
 
 export type SearchListItemsProps = Pick<
   SearchListProps,
@@ -40,6 +41,7 @@ export type SearchListItemsProps = Pick<
   searchTerm: string | undefined;
   inputWrapperRef: React.RefObject<HTMLDivElement>;
   searchingItems: boolean;
+  onSearchAll: VoidFunction | undefined;
   endSearch: (force?: boolean) => void;
   showHover: boolean;
   showFirstItemAsFocused: boolean;
@@ -74,8 +76,13 @@ export const SearchListItems = forwardRef<
     setNode(el);
   }, []);
   useImperativeHandle(ref, () => ulNode as HTMLUListElement, [ulNode]);
-  const hasGroupLabels = renderedItems.some((item) => item.parentLabels?.length);
-  useScrollFade(ulNode, hasGroupLabels ? groupedListIgnoredFadeSides : undefined);
+  const hasGroupLabels = renderedItems.some(
+    (item) => item.parentLabels?.length,
+  );
+  useScrollFade(
+    ulNode,
+    hasGroupLabels ? groupedListIgnoredFadeSides : undefined,
+  );
 
   const listStyle = useMemo(() => {
     return {
@@ -242,6 +249,16 @@ export const SearchListItems = forwardRef<
               : !endOfResultsContent ?
                 <div>No results</div>
               : null}
+              {props.onSearchAll && (
+                <Btn
+                  size="small"
+                  color="action"
+                  variant="text"
+                  onClick={props.onSearchAll}
+                >
+                  Search all data
+                </Btn>
+              )}
             </div>
           )}
           {notAllItemsShown ?

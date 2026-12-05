@@ -94,9 +94,10 @@ export const useManualJobRun = (method: ClientServerFunction) => {
           type: "RowLookup",
           table: table.name,
           filter,
-          displayColumns: ["created_at", "id"],
+          displayColumns: ["created_at"] satisfies (keyof JobRecord)[],
           optional: canStart,
         }}
+        subLabelColumns={["id"] satisfies (keyof JobRecord)[]}
         value={jobId ? { id: jobId } : undefined}
         onChange={(value) =>
           setSelectedId(

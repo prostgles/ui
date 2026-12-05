@@ -321,6 +321,10 @@ test("table search ranks labeled results and filters by the full typed value", a
       await expect(
         table.locator(".table-column-label").filter({ hasText: /\S/ }),
       ).toHaveText(["Record name"]);
+      const searchAll = searchResults.getByRole("button", {
+        name: "Search all data",
+      });
+      const tableBody = table.getByTestId("TableBody");
       for (const layout_mode of ["editable", "fixed"] as const) {
         await state.db.workspaces!.update(
           { id: tableWindow.workspace_id },
@@ -335,6 +339,7 @@ test("table search ranks labeled results and filters by the full typed value", a
         await expect(search).toBeFocused();
         await search.fill("text match");
         await expect(searchResults).toContainText("No results");
+        await expect(searchAll).toHaveCount(0);
         await search.press("Enter");
         await expect(
           table.getByTestId("TableBody").getByRole("row"),
@@ -352,11 +357,37 @@ test("table search ranks labeled results and filters by the full typed value", a
         await expect(table.getByText("other row", { exact: true })).toHaveCount(
           0,
         );
-        await table.locator(".FilterWrapper_MinimisedRoot").click();
-        await table.getByTestId("FilterWrapper.deleteFilter").click();
+
+        /* A broader search only disables the existing filters when committed. */
+        await search.fill("row");
+        await expect(searchResults.getByRole("option")).toHaveCount(1);
+        await search.press("Enter");
+        const filterChips = table.locator(".FilterWrapper_MinimisedRoot");
+        await expect(filterChips).toHaveCount(2);
+        await search.fill("other row");
+        await expect(searchResults).toContainText("No results");
+        await searchAll.click();
+        const otherRowOption = searchResults.getByRole("option", {
+          name: /other row/,
+        });
+        await expect(otherRowOption).toBeVisible();
+        await expect(tableBody).toContainText("matching row");
+        await expect(tableBody).not.toContainText("other row");
+        if (layout_mode === "fixed") {
+          await otherRowOption.click();
+        } else {
+          await search.press("Enter");
+        }
+        await expect(tableBody).toContainText("other row");
+        await expect(tableBody).not.toContainText("matching row");
         await expect(
-          table.getByText("other row", { exact: true }),
-        ).toBeVisible();
+          table.locator(
+            '.FilterWrapper_MinimisedRoot[data-filter-disabled="true"]',
+          ),
+        ).toHaveCount(2);
+        await expect(filterChips).toHaveCount(3);
+        await state.db.windows!.update({ id: tableWindow.id }, { filter: [] });
+        await expect(filterChips).toHaveCount(0);
       }
       /* Prefix selection also uses the raw table name. */
       await openTable(page, "records_ar");

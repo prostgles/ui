@@ -2,8 +2,14 @@ import type { GeneratedFunctionSchema } from "@common/DBGeneratedSchema";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import type { DBS } from "@src/index";
+import {
+  getAgentErrorMessage,
+  getChatStopMessage,
+  getLastAgentToolCalls,
+  setAgentFailureIfRunning,
+} from "@src/serverFunctions/askLLM/agentFailure";
+import { stopAskLLM } from "@src/serverFunctions/askLLM/askLLM";
 import { tout } from "@src/utils/tout";
-import { getSerialisableError } from "prostgles-types";
 import type { getValidatedMcpServerToolsAllowed } from "./agenticWorkflow/definitionValidation/getValidatedMcpServerToolsAllowed";
 import type { getAgentConfigWithDefaults } from "./agenticWorkflow/proxyHandlers/getAgentConfigWithDefaults";
 import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
@@ -108,6 +114,7 @@ export const startAgent = async (
     } satisfies DBSSchemaForInsert["llm_chats"],
     { returning: "*" },
   );
+  let agentError: Error;
   try {
     if (toolsWithInfo?.length) {
       await dbs.llm_chats_allowed_mcp_tools.insertMany(
@@ -124,7 +131,9 @@ export const startAgent = async (
       );
     }
 
-    await askLLM({
+    /* The initial turn can still be waiting on a provider when the deadline expires. */
+    let initialTurnFailure: { error: unknown } | undefined;
+    void askLLM({
       chatId: agentChat.id,
       type: "new-message",
       userMessage: [
@@ -135,83 +144,64 @@ export const startAgent = async (
       ],
       connectionId,
       schema: "",
+    }).catch((error: unknown) => {
+      initialTurnFailure = { error };
     });
+
+    while (true) {
+      const failure =
+        initialTurnFailure ? getAgentErrorMessage(initialTurnFailure.error)
+        : signal?.aborted ?
+          `Agent ${name} stopped due to workflow execution being aborted.`
+        : Date.now() - started > timeout ?
+          `Agent ${name} timed out after ${timeout / 1000} seconds.`
+        : undefined;
+      const failedChat =
+        failure === undefined ? undefined : (
+          await setAgentFailureIfRunning(dbs, agentChat, failure)
+        );
+      const chat =
+        failedChat ??
+        (await dbs.llm_chats.findOne(
+          { id: agentChat.id },
+          { select: { status: 1 } },
+        ));
+      if (!chat) throw new Error(`Agent ${name} chat no longer exists`);
+      const { status } = chat;
+      if (status?.state === "goal-reached") return status.data;
+      if (status?.state === "stopped") {
+        agentError = Object.assign(
+          new Error(
+            `Agent ${name} stopped: ${getChatStopMessage(agentChat, status.reason)}`,
+          ),
+          { reason: status.reason },
+        );
+        break;
+      }
+      if (status && status.state !== "loading") {
+        const details =
+          status.data == null ? "" : ` Data: ${JSON.stringify(status.data)}`;
+        agentError = new Error(
+          `Agent ${name} failed: ${status.error}.${details}`,
+        );
+        break;
+      }
+      await tout(500);
+    }
   } catch (error) {
-    await failAgent(dbs, agentChat.id, error);
+    agentError =
+      error instanceof Error ? error : new Error(getAgentErrorMessage(error));
+    await setAgentFailureIfRunning(dbs, agentChat, agentError.message);
   }
-
-  let chatStatus = null as DBSSchema["llm_chats"]["status"];
-  do {
-    if (Date.now() - started > timeout) {
-      const error = new Error(
-        [
-          `Agent ${name} timed out after ${(timeout / 1000).toFixed(2)} seconds.`,
-          `chat id: ${agentChat.id}`,
-          `chat status: ${JSON.stringify(chatStatus)}`,
-        ].join("\n"),
-      );
-      await failAgent(dbs, agentChat.id, error);
-    }
-    if (signal?.aborted) {
-      const error = new Error(
-        `Agent ${name} stopped due to workflow execution being aborted.`,
-      );
-      await failAgent(dbs, agentChat.id, error);
-    }
-    await tout(500);
-    const chat = await dbs.llm_chats.findOne(
-      { id: agentChat.id },
-      { select: { status: 1 } },
-    );
-    chatStatus = chat?.status ?? null;
-  } while (!chatStatus || chatStatus.state === "loading");
-
-  if (chatStatus.state === "stopped") {
-    throw new Error(`Agent ${name} failed with error: ${chatStatus.reason}`);
-  }
-
-  if (chatStatus.state === "goal-failure") {
-    throw new Error(
-      `Agent ${name} failed to achieve goal: ${chatStatus.error}. Data: ${JSON.stringify(chatStatus.data)}`,
-    );
-  }
-
-  if (chatStatus.state === "goal-data-validation-failure") {
-    throw new Error(
-      `Agent ${name} failed because the output did not match the expected schema. Error details: ${chatStatus.error}, Output data: ${JSON.stringify(chatStatus.data)}`,
-    );
-  }
-  return chatStatus.data;
-};
-
-const failAgent = async (
-  dbs: DBS,
-  chatId: number,
-  error: unknown,
-): Promise<never> => {
-  const chat = await dbs.llm_chats.findOne(
-    { id: chatId },
-    { select: { status: 1 } },
+  stopAskLLM(agentChat.id);
+  await dbs.mcp_tool_approval_requests.update(
+    {
+      chat_id: agentChat.id,
+      response: null,
+      source: { "@>": { type: "chat" } },
+    },
+    { response: "timed-out", updated: new Date() },
   );
-  if (!chat?.status || chat.status.state === "loading") {
-    await dbs.llm_chats.update(
-      { id: chatId },
-      {
-        status: {
-          state: "goal-failure",
-          data: null,
-          error: getErrorMessage(error),
-          timestamp: new Date().toISOString(),
-        },
-      },
-    );
-  }
-  throw error;
-};
-
-const getErrorMessage = (error: unknown) => {
-  if (error instanceof Error) return error.message;
-  const serialisedError = getSerialisableError(error);
-  if (typeof serialisedError === "string") return serialisedError;
-  return JSON.stringify(serialisedError);
+  const lastToolCalls = await getLastAgentToolCalls(dbs, agentChat.id);
+  throw Object.assign(agentError, { chatId: agentChat.id, lastToolCalls });
 };

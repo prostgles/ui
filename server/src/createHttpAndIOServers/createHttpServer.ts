@@ -1,6 +1,6 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBSSchema } from "@common/publishUtils";
-import { getConnectionPaths, ROUTES } from "@common/utils";
+import { getWebAppTestsPath, ROUTES } from "@common/utils";
 import cookieParser from "cookie-parser";
 import type e from "express";
 import express, { json, urlencoded } from "express";
@@ -92,7 +92,7 @@ export const createHttpServer = (
           ROUTES.PLAYWRIGHT_REPORT,
         );
         setNonceHandler(stateApp, true);
-        const route = getConnectionPaths({ id }).webAppTests;
+        const route = getWebAppTestsPath(id);
         removeExpressRoute(stateApp, [route], "get");
         stateApp.use(route, async (_req, res, next) => {
           const req = _req as RequestWithUser;

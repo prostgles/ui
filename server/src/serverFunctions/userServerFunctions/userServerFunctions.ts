@@ -12,6 +12,7 @@ import {
   type ServerFunctionDefinitions,
 } from "prostgles-server";
 import { askLLM, type LLMMessage, stopAskLLM } from "../askLLM/askLLM";
+import { getActiveChatFilter } from "../askLLM/agentFailure";
 import { getFullPrompt } from "../askLLM/getFullPrompt";
 import { getLLMToolsAllowedInThisChat } from "../askLLM/getLLMToolsAllowedInThisChat";
 import { approveToolUse } from "./approveToolUse";
@@ -89,17 +90,14 @@ export const userServerFunctions = {
           if (chat.user_id !== user.id && user.type !== USER_TYPES.ADMIN) {
             throw "You are not allowed to stop this chat";
           }
-          stopAskLLM(chatId);
-          await dbs.llm_chats.update(
-            { id: chatId },
-            {
-              status: {
-                state: "stopped",
-                reason: "manual",
-                timestamp: new Date().toISOString(),
-              },
+          await dbs.llm_chats.update(getActiveChatFilter(chat), {
+            status: {
+              state: "stopped",
+              reason: "manual",
+              timestamp: new Date().toISOString(),
             },
-          );
+          });
+          stopAskLLM(chatId);
         },
       }),
       sendFeedback: defineFunction({

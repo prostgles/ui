@@ -11,6 +11,7 @@ import { isCompleteJSONB } from "./isCompleteJSONB";
 
 export const JSONBSchemaDataLookup = ({
   schema,
+  subLabelColumns = [],
   value,
   onChange,
   db,
@@ -21,6 +22,7 @@ export const JSONBSchemaDataLookup = ({
   autofillLookups,
 }: JSONBSchemaCommonProps & {
   schema: JSONB.RowLookup | JSONB.ValueLookup;
+  subLabelColumns?: readonly string[];
   onChange: (value: unknown) => void;
 }) => {
   const inputId = useId();
@@ -34,6 +36,7 @@ export const JSONBSchemaDataLookup = ({
     db,
     table,
     schema,
+    subLabelColumns,
     value,
     term,
   });

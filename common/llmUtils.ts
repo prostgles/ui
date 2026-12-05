@@ -7,6 +7,14 @@ export const llmModelKey = [
 
 export type LLMMessage = DBSSchema["llm_messages"];
 
+export const getFinishedAgentMessage = ({
+  agent_info,
+  status,
+}: Pick<DBSSchema["llm_chats"], "agent_info" | "status">) =>
+  agent_info?.type === "agent" && status && status.state !== "loading" ?
+    "This agent has already stopped"
+  : undefined;
+
 export const getLLMMessageText = ({
   message,
 }: Pick<LLMMessage, "message">): string => {

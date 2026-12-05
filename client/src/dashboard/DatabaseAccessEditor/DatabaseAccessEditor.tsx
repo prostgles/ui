@@ -3,7 +3,7 @@ import { fromEntries } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexRow } from "@components/Flex";
 import { HeaderSection } from "@components/HeaderSection";
-import { Select } from "@components/Select/Select";
+import { Select, type FullOption } from "@components/Select/Select";
 import {
   mdiDatabaseEdit,
   mdiDatabaseOff,
@@ -11,6 +11,7 @@ import {
   mdiTable,
   mdiTableSearch,
 } from "@mdi/js";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { getKeys, isEmpty } from "prostgles-types";
 import React, { useState } from "react";
 import { DatabaseAccessEditorCustomTables } from "./DatabaseAccessEditorCustomTables";
@@ -36,6 +37,7 @@ export const DatabaseAccessEditor = ({
   newTables,
   hideTablesWithoutAccess,
 }: DatabaseAccessEditorProps) => {
+  const { sql } = usePrgl();
   const showSelect = value?.mode !== "custom" || onChange;
   const [showAllTables, setShowAllTables] = useState(!hideTablesWithoutAccess);
   const [showDetails, setShowDetails] = useState(false);
@@ -76,7 +78,11 @@ export const DatabaseAccessEditor = ({
                     : "action",
                 }}
                 label={"Database access"}
-                fullOptions={MODES}
+                fullOptions={getModeOptions(
+                  sql ? undefined : (
+                    "Requires Run SQL access on this connection."
+                  ),
+                )}
                 onChange={
                   !onChange ? undefined : (
                     (dataAccess) => {
@@ -145,7 +151,9 @@ export const DatabaseAccessEditor = ({
   );
 };
 
-const MODES = [
+const getModeOptions = (
+  sqlDisabledInfo: string | undefined,
+): FullOption<DatabaseAccessPermission["mode"] | "none">[] => [
   {
     key: "none",
     label: "None",
@@ -156,12 +164,14 @@ const MODES = [
     key: "execute_readonly_sql",
     label: "Run readonly SQL",
     subLabel: "Can run readonly SQL queries",
+    disabledInfo: sqlDisabledInfo,
     iconPath: mdiTableSearch,
   },
   {
     key: "execute_sql",
     label: "Run commited SQL",
     subLabel: "Can run SQL queries that will be commited. Use with caution",
+    disabledInfo: sqlDisabledInfo,
     iconPath: mdiDatabaseEdit,
   },
   {
@@ -170,4 +180,4 @@ const MODES = [
     subLabel: "Can only access specific tables, rows and columns",
     iconPath: mdiTable,
   },
-] as const;
+];

@@ -381,16 +381,10 @@ export const uiMcpSchema = {
       },
     },
     outputSchema: {
-      oneOfType: [
-        {
-          success: { enum: [true] },
-          result: "string",
-        },
-        {
-          success: { enum: [false] },
-          error: "string",
-        },
-      ],
+      type: {
+        success: { enum: [true] },
+        result: "string",
+      },
     },
   },
   create_agentic_workflow: {
