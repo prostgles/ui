@@ -4,7 +4,7 @@ import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { expect, test } from "./fixtures";
 
-test("Chat references show the original find and count results", async ({
+test("Chat references open saved find results and render counts as plain text", async ({
   page,
 }) => {
   const configId = "chat-record-links-e2e";
@@ -197,6 +197,7 @@ test("Chat references show the original find and count results", async ({
     for (const label of [
       "Too early",
       "Failed",
+      "Empty set",
       "Missing",
       "Unregistered",
       "the old project",
@@ -215,9 +216,6 @@ test("Chat references show the original find and count results", async ({
     await expect(returnedRow).toContainText(/megawatts/i);
     await expect(returnedRow.getByText("140", { exact: true })).toBeVisible();
     await expect(returnedRow).not.toContainText(site);
-    await details.getByTestId("Popup.close").click();
-    await messages.getByRole("link", { name: "Empty set" }).click();
-    await expect(details.getByText("0", { exact: true })).toBeVisible();
     await details.getByTestId("Popup.close").click();
 
     await state.db.llm_messages!.insert({

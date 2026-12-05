@@ -104,6 +104,7 @@ export const Section = (props: SectionProps) => {
             " p-p5 ta-left font-20 bold jc-start mr-1"
           }
           size="default"
+          variant="text"
           title="Expand section"
           aria-expanded={!!open || fullscreen}
           disabledInfo={disabledInfo}

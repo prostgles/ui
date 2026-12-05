@@ -74,9 +74,10 @@ export const SavedAgenticWorkflowsAndContainers = () => {
             subLabel: sliceText(definition_summary, 200),
             contentBottom:
               dbAccess?.mode === "custom" ?
-                <ScrollFade className="flex-row o-auto mt-p5 gap-p5">
+                <ScrollFade className="flex-row max-w-full o-auto mt-p5 gap-p5">
                   {Object.keys(dbAccess.tablePermissions).map((tableName) => (
                     <Chip
+                      className="f-0"
                       style={{ background: "var(--bg-color-3)" }}
                       key={tableName}
                     >

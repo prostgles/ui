@@ -6885,7 +6885,7 @@ test("unconfigured job columns show status and group job controls before other a
         name: "Start target",
         exact: true,
       });
-    await expect(completedJob).toHaveClass(/btn-icon/);
+    await expect(completedJob).toHaveClass(/btn-text/);
     await expect(completedJob).toHaveClass(/btn-color-green/);
     await expect(completedJob).toHaveText("");
     await expect(completedJob.locator("svg")).toBeVisible();
@@ -7752,7 +7752,11 @@ test("function metadata shares action styling, conditions and popup defaults acr
       exact: true,
     });
     await expect(conditionalAction).toHaveText("");
-    await expect(conditionalAction).toHaveClass(/btn-icon/);
+    await conditionalAction.hover();
+    await expect(conditionalAction).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)",
+    );
     await expect(conditionalAction.locator("svg")).toBeVisible();
     await expect(
       headerActions.getByRole("button", { name: "Stored override" }),

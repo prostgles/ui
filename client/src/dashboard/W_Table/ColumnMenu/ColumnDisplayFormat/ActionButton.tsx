@@ -56,7 +56,7 @@ export const ActionButton = (
         <Btn
           size={tableAction ? "small" : undefined}
           color={values.color ?? "action"}
-          variant={headerIcon ? "icon" : (values.variant ?? "filled")}
+          variant={headerIcon ? "text" : (values.variant ?? "filled")}
           loading={values.isLoading ? "allow-clicking" : false}
           title={text}
           aria-label={isIconOnly ? text : undefined}

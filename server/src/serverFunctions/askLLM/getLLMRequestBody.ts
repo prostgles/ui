@@ -1,7 +1,6 @@
 import { filterArr } from "@common/llmUtils";
-import { recordHrefKey, recordReferenceTools } from "@common/recordLinks";
+import { recordHrefKey, recordReferenceTool } from "@common/recordLinks";
 import {
-  includes,
   isDefined,
   omitKeys,
   tryCatchV2,
@@ -433,7 +432,7 @@ const getRecordHref = (
     is_error ||
     !tool_use_id ||
     compactedToolUseIds.has(tool_use_id) ||
-    !includes(recordReferenceTools, tool_name)
+    tool_name !== recordReferenceTool
   )
     return;
   return `#${tool_use_id}`;

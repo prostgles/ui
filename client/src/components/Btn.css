@@ -214,8 +214,7 @@ button.fade-in,
   color: var(--color);
 }
 .btn-default:hover,
-.btn-icon:hover,
-.btn-text:hover {
+.btn-icon:hover {
   background: color-mix(in srgb, currentColor 15%, transparent);
 }
 

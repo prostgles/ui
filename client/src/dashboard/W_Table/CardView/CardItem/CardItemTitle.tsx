@@ -31,6 +31,7 @@ export const CardItemTitle = ({
 
   return (
     <Btn
+      variant="text"
       color="inherit"
       className="ta-left min-w-0"
       style={{

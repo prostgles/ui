@@ -130,12 +130,12 @@ test("Question tool batches preserve answers through context compaction", async 
           scenario === "approval-after-answers" ?
             [compaction, ...questions, countNotices]
           : [...questions, compaction, countNotices];
-        const previousCalls = [
-          makeToolUse("db", "find", readNotices),
-          makeToolUse("db", "count", readNotices),
-        ];
+        const previousFind = makeToolUse("db", "find", readNotices);
+        const previousCount = makeToolUse("db", "count", readNotices);
         responses = [
-          ...(scenario === "previous-message" ? [{ tool: previousCalls }] : []),
+          ...(scenario === "previous-message" ?
+            [{ tool: [previousFind, previousCount] }]
+          : []),
           { tool: batch, content: "Please answer these questions" },
         ];
         const chat = await db.llm_chats!.insert(
@@ -348,26 +348,22 @@ test("Question tool batches preserve answers through context compaction", async 
             scenario === "previous-user-message" ? 1 : 2,
           );
           if (scenario === "previous-message") {
-            /* Both reads have independent links before their results are summarized together. */
-            for (const { id } of previousCalls) {
-              expect(
-                requests[1]!.messages.find(
-                  (message) => message.tool_call_id === id,
-                )?.content,
-              ).toContain(`${recordHrefKey}: #${id}`);
-            }
-            expect(
-              lastRequest.messages.find(
-                (message) => message.tool_call_id === previousCalls[0]!.id,
-              )?.content,
-            ).toBe(
+            const getToolContent = (request: ProviderRequest, id: string) =>
+              request.messages.find((message) => message.tool_call_id === id)
+                ?.content;
+            const beforeCompaction = requests[1]!;
+            expect(getToolContent(beforeCompaction, previousFind.id)).toContain(
+              `${recordHrefKey}: #${previousFind.id}`,
+            );
+            expect(getToolContent(beforeCompaction, previousCount.id)).toBe(
+              "0",
+            );
+            expect(getToolContent(lastRequest, previousFind.id)).toBe(
               "This message has been compacted to reduce context length. Summary: Earlier context summary",
             );
-            expect(
-              lastRequest.messages.find(
-                (message) => message.tool_call_id === previousCalls[1]!.id,
-              )?.content,
-            ).toBe("Compacted.");
+            expect(getToolContent(lastRequest, previousCount.id)).toBe(
+              "Compacted.",
+            );
           } else if (scenario !== "previous-user-message") {
             expect(sentContext).not.toContain("Earlier assistant response");
           }

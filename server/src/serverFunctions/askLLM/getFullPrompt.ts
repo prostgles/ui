@@ -1,7 +1,7 @@
 import { getFilePagesTableName } from "@common/managedTableSchema";
 import { LLM_PROMPT_VARIABLES, wrapCode } from "@common/llmUtils";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
-import { recordHrefKey, recordReferenceTools } from "@common/recordLinks";
+import { recordHrefKey, recordReferenceTool } from "@common/recordLinks";
 import { prostglesApiTypes } from "@common/prostglesApiTypes";
 import { getElectronConfig } from "@src/electronConfig";
 import { connectionManager } from "@src/index";
@@ -93,8 +93,10 @@ export const getFullPrompt = async ({
   // );
   return [
     promptWithContext,
-    `When your answer mentions database records or a count, copy the exact ${recordHrefKey} supplied with the successful ${recordReferenceTools.join(" or ")} result into an inline Markdown link. It already includes the leading #.`,
-    `For example, if a lookup returns Acme with ${recordHrefKey} #call_abc123, write [Acme](#call_abc123). The link opens the whole saved result. Link multiple rows as a group, or filter the lookup to one row for a single-record preview.`,
-    `Reuse the href when citing that result later in this chat. To link a finding from SQL or another agent's chat, first obtain the supporting rows or count in this chat. If the result has no ${recordHrefKey}, use plain text.`,
+    `Record citations let users click a link in your answer to inspect the database rows that support a claim. Each successful ${recordReferenceTool} call supplies one ${recordHrefKey}. Clicking it opens a preview of all the rows returned by that call.`,
+    `If you look up a list of IDs in one call, use its link only when citing the group as a whole.`,
+    `To link records individually, make a separate ${recordReferenceTool} call filtered by each record's unique key. These calls can run in parallel. Verify that each result contains exactly the intended row, then copy its exact ${recordHrefKey}, including the leading #, into that record's Markdown link. Never reuse one href for different records.`,
+    `For example, if the individual lookups for Acme and Beacon return #call_A and #call_B respectively, write [Acme](#call_A) and [Beacon](#call_B).`,
+    `You may reuse a link for the same result later in this chat. To cite a finding from SQL or another agent's chat, first obtain the supporting rows in this chat. Report counts and results without a ${recordHrefKey} as plain text.`,
   ].join("\n\n");
 };

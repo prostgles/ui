@@ -103,13 +103,16 @@ export const ActionColumnWorkflows = ({
                 }
                 title={statusMessage}
                 onClick={() => setSelectedRun(run)}
-                style={{
-                  whiteSpace: "pre-wrap",
-                }}
+                className="max-w-full"
               >
-                {workflow?.source_key ?? workflow?.name ?? "Workflow"} ·{" "}
-                {run.state.status}
-                {statusMessage && `: ${sliceText(statusMessage, 100)}`}
+                <span
+                  className="ws-pre-wrap"
+                  style={{ overflowWrap: "anywhere" }}
+                >
+                  {workflow?.source_key ?? workflow?.name ?? "Workflow"} ·{" "}
+                  {run.state.status}
+                  {statusMessage && `: ${sliceText(statusMessage, 100)}`}
+                </span>
               </Btn>
             );
           })}

@@ -27,7 +27,6 @@ export const DashboardMenuSection = ({
     btnProps={{
       title,
       size: "small",
-      variant: "text",
       className: "f-0 min-w-0 p-p5 ta-left bold jc-start",
     }}
     contentClassName="flex-col min-h-0"
