@@ -112,16 +112,12 @@ const init = async (dbs: DBS) => {
       throw new Error(`MCP server tool ${name} not found`);
     }
     const { schema, outputSchema } = toolDefinition;
-    const validation =
-      //@ts-ignore
-      schema ? getJSONBSchemaValidationError(schema, args) : undefined;
-    if (validation?.error !== undefined) {
+    const { error } = getJSONBSchemaValidationError(schema, args);
+    if (error !== undefined) {
       throw new Error(
         [
-          `Invalid arguments for MCP tool ${name}: ${validation.error}.`,
-          !schema ? "" : (
-            `Expected argument structure expressed in typescript types: ${getJSONBSchemaTSTypes(schema, {}, undefined, [])}`
-          ),
+          `Invalid arguments for MCP tool ${name}: ${error}.`,
+          `Expected argument structure expressed in typescript types: ${getJSONBSchemaTSTypes(schema, {}, undefined, [])}`,
         ].join("\n"),
       );
     }
