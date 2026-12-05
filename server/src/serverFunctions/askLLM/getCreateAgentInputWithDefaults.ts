@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_TIMEOUT_MS } from "@common/llmUtils";
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { DBS } from "@src/index";
 import type { JSONB } from "prostgles-types";
@@ -12,16 +13,16 @@ export const getCreateAgentInputWithDefaults = async (
 ) => {
   const serverNames = Object.keys(input.tools ?? {});
   const chatTools =
-    !serverNames.length ? [] : (
-      await dbs.llm_chats_allowed_mcp_tools.find(
+    !serverNames.length ?
+      []
+    : await dbs.llm_chats_allowed_mcp_tools.find(
         {
           chat_id: chatId,
           server_name: { $in: serverNames },
           server_config_id: { $ne: null },
         },
         { select: { server_name: 1, server_config_id: 1 } },
-      )
-    );
+      );
   const mcpServerConfigs: NonNullable<typeof input.mcpServerConfigs> = {};
   chatTools.forEach(({ server_name, server_config_id }) => {
     if (server_config_id) {
@@ -44,6 +45,7 @@ export const getCreateAgentInputWithDefaults = async (
 
   return {
     ...input,
+    timeout: input.timeout ?? DEFAULT_AGENT_TIMEOUT_MS,
     modelName: input.modelName ?? DEFAULT_AGENT_MODEL,
     mcpServerConfigs: { ...mcpServerConfigs, ...input.mcpServerConfigs },
   };

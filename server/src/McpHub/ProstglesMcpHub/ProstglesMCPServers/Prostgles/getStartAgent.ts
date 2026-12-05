@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_TIMEOUT_MS } from "@common/llmUtils";
 import type { DBSSchema } from "@common/publishUtils";
 import type { DBS } from "@src/index";
 import { askLLM } from "@src/serverFunctions/askLLM/askLLM";
@@ -19,7 +20,7 @@ export const getStartAgent =
     input,
     name = "Agent",
     autoApproveAllTools = false,
-    timeout = 120_000,
+    timeout = DEFAULT_AGENT_TIMEOUT_MS,
     signal,
     databaseAccess,
     ...config

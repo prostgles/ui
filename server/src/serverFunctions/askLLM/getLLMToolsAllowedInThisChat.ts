@@ -17,6 +17,7 @@ import {
 import type { DBSSchema } from "@common/publishUtils";
 import { getAgentGoalTools } from "./agentConstants";
 import { getMCPServerTools } from "./prostglesLLMTools/getMCPServerTools";
+import { getLLMToolInputSchema } from "./prostglesLLMTools/getLLMToolInputSchema";
 import { getMcpToolsWithDynamicDescription } from "./prostglesLLMTools/getMcpToolsWithDynamicDescription";
 
 export type GetLLMToolsArgs = {
@@ -123,8 +124,22 @@ export const getLLMToolsAllowedInThisChat = async ({
     });
   }
 
-  const toolList = Array.from(tools.values());
+  return Array.from(tools.values());
+};
 
+export const getAdvertisedChatTools = (
+  tools: AllowedChatTool[] | undefined,
+  chat: Pick<DBSSchema["llm_chats"], "options">,
+) => {
+  if (!tools) return;
+  const toolList = tools.map((tool) => ({
+    ...tool,
+    input_schema: getLLMToolInputSchema(
+      tool.server_name,
+      tool.tool_name,
+      tool.input_schema,
+    ),
+  }));
   const { mcpToolSchemaMode } = chat.options ?? {};
   if (mcpToolSchemaMode) {
     return toolList.map((toolSchema) => {

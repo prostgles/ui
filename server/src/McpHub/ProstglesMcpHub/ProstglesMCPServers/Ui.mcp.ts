@@ -267,6 +267,7 @@ const handler = {
           return getToolTypescriptSchemas(
             dbs,
             mcpServerTools, // ?? "*",
+            "llm",
             infoLevel,
           );
         },

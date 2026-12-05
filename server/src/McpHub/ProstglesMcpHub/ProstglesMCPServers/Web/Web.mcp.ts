@@ -4,6 +4,10 @@ import {
 } from "@common/prostglesMcp";
 import { fromEntries, getEntries } from "@common/utils";
 import { McpHub } from "@src/McpHub/AnthropicMcpHub/McpHub";
+import {
+  PLAYWRIGHT_SERVER_NAME,
+  playwrightMcpConfig,
+} from "@src/McpHub/DefaultMCPServers/playwrightMcp";
 import type {
   McpServerParameters,
   McpTool,
@@ -124,33 +128,27 @@ const handler = {
         get_snapshot: async (toolArguments, _, config) => {
           await checkConfigAccess(toolArguments.url, config);
 
-          const mcpHub = new McpHub();
+          await using mcpHub = new McpHub();
           await mcpHub.setServerConnections(
             new Map([
               [
-                "playwright",
+                PLAYWRIGHT_SERVER_NAME,
                 {
+                  ...playwrightMcpConfig,
                   type: "stdio",
-                  command: "npx",
-                  args: ["@playwright/mcp@latest", "--isolated"],
+                  args: [...playwrightMcpConfig.args, "--isolated"],
                   onLog: () => {},
-                  env: {
-                    /** Prevent snapshots being saved in .playwright */
-                    PLAYWRIGHT_MCP_SAVE_SESSION: "false",
-                    PLAYWRIGHT_MCP_SAVE_TRACE: "false",
-                  },
-                  server_name: "playwright",
+                  server_name: PLAYWRIGHT_SERVER_NAME,
                 } satisfies McpServerParameters,
               ] as const,
             ]),
           );
           const navigationResult = await mcpHub.callTool(
-            "playwright",
+            PLAYWRIGHT_SERVER_NAME,
             "browser_navigate",
             toolArguments,
           );
           if (navigationResult.isError) {
-            await mcpHub.destroy();
             throw new Error(
               `Failed to get snapshot: ${JSON.stringify(navigationResult.content)}`,
             );
@@ -158,7 +156,7 @@ const handler = {
 
           // 2. Check Content Type using browser_evaluate
           const contentTypeResult = await mcpHub.callTool(
-            "playwright",
+            PLAYWRIGHT_SERVER_NAME,
             "browser_evaluate",
             { function: "() => document.contentType" },
           );
@@ -179,7 +177,6 @@ const handler = {
 
           // 3. Validate Content Type and try to get document text if not HTML
           if (!contentType?.includes("text/html")) {
-            await mcpHub.destroy();
             if (
               contentType?.includes("application/pdf") ||
               contentType?.includes("image/png") ||
@@ -198,10 +195,9 @@ const handler = {
             );
           }
           const snapshotResult = await mcpHub.callTool(
-            "playwright",
+            PLAYWRIGHT_SERVER_NAME,
             "browser_snapshot",
           );
-          await mcpHub.destroy().catch(() => {});
           if (snapshotResult.isError) {
             throw new Error(
               `Failed to get snapshot: ${JSON.stringify(snapshotResult.content)}`,

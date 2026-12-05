@@ -73,7 +73,7 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
     : defineAgenticWorkflowTs;
   const mcpServerToolDefinitions =
     purpose === "agent-prompt" ? undefined : (
-      await getToolTypescriptSchemas(dbs, "*", "compact")
+      await getToolTypescriptSchemas(dbs, "*", "workflow", "compact")
     );
 
   const startOfReplace = defineAgenticWorkflowTsContent.indexOf(

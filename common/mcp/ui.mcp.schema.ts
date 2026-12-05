@@ -1,3 +1,4 @@
+import { DEFAULT_AGENT_TIMEOUT_MS } from "../llmUtils";
 import { getMCPFullToolName } from "../mcpUtils";
 import { fixIndent } from "../utils";
 import { databaseAccessSchemaWithoutDDL } from "./databaseAccessSchema";
@@ -364,7 +365,11 @@ export const uiMcpSchema = {
       type: {
         name: "string",
         autoApproveAllTools: "boolean",
-        timeout: "integer",
+        timeout: {
+          type: "integer",
+          optional: true,
+          description: `Maximum agent runtime in milliseconds. Omit to use the default of ${DEFAULT_AGENT_TIMEOUT_MS} ms. For 30 seconds, pass 30000.`,
+        },
         ...agentSchemaWithoutOutput,
         tools: {
           description:

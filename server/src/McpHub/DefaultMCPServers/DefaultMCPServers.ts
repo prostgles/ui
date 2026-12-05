@@ -1,5 +1,6 @@
 import type { DEFAULT_MCP_SERVER_NAMES, MCPServerInfo } from "@common/mcpUtils";
 import { mcpGithub } from "./mcpGithub";
+import { PLAYWRIGHT_SERVER_NAME, playwrightMcpConfig } from "./playwrightMcp";
 import { ProstglesMCPServers } from "../ProstglesMcpHub/ProstglesMCPServers";
 import { fromEntries, getEntries } from "@common/utils";
 import { getSchemasAsJsonSchema } from "../reloadMcpServerTools";
@@ -66,14 +67,9 @@ export const getDefaultMCPServers = (): Record<
     command: "npx",
     args: ["-y", "@modelcontextprotocol/server-memory"],
   },
-  playwright: {
+  [PLAYWRIGHT_SERVER_NAME]: {
     icon_path: "GoogleChrome",
-    command: "npx",
-    args: ["@playwright/mcp@latest"],
-    env: {
-      PLAYWRIGHT_MCP_SAVE_SESSION: "false",
-      PLAYWRIGHT_MCP_SAVE_TRACE: "false",
-    },
+    ...playwrightMcpConfig,
   },
   slack: {
     icon_path: "Slack",

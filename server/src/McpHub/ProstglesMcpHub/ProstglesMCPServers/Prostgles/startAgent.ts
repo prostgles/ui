@@ -151,10 +151,9 @@ export const startAgent = async (
     while (true) {
       const failure =
         initialTurnFailure ? getAgentErrorMessage(initialTurnFailure.error)
-        : signal?.aborted ?
-          `Agent ${name} stopped due to workflow execution being aborted.`
+        : signal?.aborted ? "workflow execution was aborted."
         : Date.now() - started > timeout ?
-          `Agent ${name} timed out after ${timeout / 1000} seconds.`
+          `timed out after ${timeout / 1000} seconds.`
         : undefined;
       const failedChat =
         failure === undefined ? undefined : (
@@ -182,7 +181,7 @@ export const startAgent = async (
         const details =
           status.data == null ? "" : ` Data: ${JSON.stringify(status.data)}`;
         agentError = new Error(
-          `Agent ${name} failed: ${status.error}.${details}`,
+          `Agent ${name} failed: ${status.error}${details}`,
         );
         break;
       }

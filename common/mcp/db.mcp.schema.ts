@@ -70,7 +70,7 @@ export const readTableParamsSchema = {
   filter: { ...filterSchema.filter, optional: true },
   select: {
     description:
-      'Fields to select. Omit or use "*" to select all allowed fields. Supports column arrays, inclusion/exclusion objects, functions and joins.',
+      "Fields to select. Omit to select all allowed fields. Supports column arrays, inclusion/exclusion objects, functions and joins.",
     ...selectSchema,
   },
   orderBy: orderBySchema,

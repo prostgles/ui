@@ -18,7 +18,10 @@ import {
 } from "prostgles-types";
 import { type DBS } from "../..";
 import type { LLMMessageWithRole } from "./fetchLLMResponse";
-import { getLLMToolsAllowedInThisChat } from "./getLLMToolsAllowedInThisChat";
+import {
+  getAdvertisedChatTools,
+  getLLMToolsAllowedInThisChat,
+} from "./getLLMToolsAllowedInThisChat";
 
 import {
   getMCPToolNameParts,
@@ -371,7 +374,8 @@ export const askLLM = async (args: AskLLMArgs) => {
       throw new Error("Provider not found");
     }
 
-    const tools = toolsWithInfo?.map(
+    const advertisedTools = getAdvertisedChatTools(toolsWithInfo, chat);
+    const tools = advertisedTools?.map(
       ({ name, description, input_schema, auto_approve }) => {
         return {
           name,

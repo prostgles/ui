@@ -14,7 +14,10 @@ import {
 import { askLLM, type LLMMessage, stopAskLLM } from "../askLLM/askLLM";
 import { getActiveChatFilter } from "../askLLM/agentFailure";
 import { getFullPrompt } from "../askLLM/getFullPrompt";
-import { getLLMToolsAllowedInThisChat } from "../askLLM/getLLMToolsAllowedInThisChat";
+import {
+  getAdvertisedChatTools,
+  getLLMToolsAllowedInThisChat,
+} from "../askLLM/getLLMToolsAllowedInThisChat";
 import { approveToolUse } from "./approveToolUse";
 
 export const userServerFunctions = {
@@ -251,7 +254,7 @@ export const userServerFunctions = {
             chat,
             dbs,
           });
-          return allowedTools;
+          return getAdvertisedChatTools(allowedTools, chat);
         },
       }),
     },

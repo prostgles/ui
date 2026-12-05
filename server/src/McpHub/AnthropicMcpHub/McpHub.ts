@@ -121,6 +121,10 @@ export class McpHub {
     return connection.handlers.callTool(toolName, toolArguments);
   }
 
+  [Symbol.asyncDispose]() {
+    return this.destroy();
+  }
+
   async destroy(): Promise<void> {
     console.log(
       "MCP Hub destroying all connections: ",

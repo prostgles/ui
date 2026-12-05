@@ -2,6 +2,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { tout } from "@src/utils/tout";
 import { getSerialisableError } from "prostgles-types";
+import { getPlaywrightOutputDirectory } from "../DefaultMCPServers/playwrightMcp";
 import type { McpConnection } from "./McpHub";
 import {
   MCP_CLIENT_INFO,
@@ -35,6 +36,9 @@ export const connectToMCPServer = async ({
     }
 > => {
   let log = "";
+  let playwrightOutput: Awaited<
+    ReturnType<typeof getPlaywrightOutputDirectory>
+  >;
   try {
     // Each MCP server requires its own transport connection and has unique capabilities, configurations, and error handling.
     // Having separate clients also allows proper scoping of resources/tools and independent server management like reconnection.
@@ -58,11 +62,13 @@ export const connectToMCPServer = async ({
       return { success: true, connection };
     }
 
+    playwrightOutput = await getPlaywrightOutputDirectory(parameters);
     const transport = new StdioClientTransport({
       command: parameters.command,
       args: parameters.args,
       env: {
         ...parameters.env,
+        ...playwrightOutput?.env,
         ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
         // ...(process.env.NODE_PATH ? { NODE_PATH: process.env.NODE_PATH } : {}),
       },
@@ -80,8 +86,8 @@ export const connectToMCPServer = async ({
       // reject(errMsg);
     };
     transport.onclose = () => {
+      void playwrightOutput?.remove();
       onTransportClose();
-      // reject(new Error(`Transport closed`));
     };
 
     const connection: McpConnection = {
@@ -100,6 +106,8 @@ export const connectToMCPServer = async ({
           await client.close();
         } catch (error) {
           console.error(`Failed to close transport for ${name}:`, error);
+        } finally {
+          await playwrightOutput?.remove();
         }
       },
     };
@@ -127,6 +135,7 @@ export const connectToMCPServer = async ({
     connection.server.error = "";
     return { success: true, connection };
   } catch (error) {
+    await playwrightOutput?.remove();
     return { success: false, error: getSerialisableError(error), log };
   }
 };

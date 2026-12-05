@@ -1,5 +1,7 @@
 import { DBSSchema } from "./publishUtils";
 
+export const DEFAULT_AGENT_TIMEOUT_MS = 120_000;
+
 export const llmModelKey = [
   "name",
   "provider_id",

@@ -9,9 +9,14 @@ import { createServer } from "node:http";
 import { json } from "node:stream/consumers";
 import { join, resolve } from "node:path";
 import type { DBSchema } from "../../../common/DBGeneratedSchema";
-import { getLLMMessageToolUseResult } from "../../../common/llmUtils";
+import {
+  DEFAULT_AGENT_TIMEOUT_MS,
+  getLLMMessageToolUse,
+  getLLMMessageToolUseResult,
+} from "../../../common/llmUtils";
 import { startMockLLMProvider } from "../testAskLLM/startMockLLMProvider";
 import type { JSONB } from "prostgles-types";
+import type { dbMcpSchema } from "../../../common/mcp/db.mcp.schema";
 import type { uiMcpSchema } from "../../../common/mcp/ui.mcp.schema";
 import { makeToolUse, type ToolUse } from "../testAskLLM/utils";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
@@ -65,6 +70,12 @@ test("table metadata updates preserve omitted settings and replace arrays", asyn
       tool_id: metadataTool!.id,
       auto_approve: true,
     });
+    const advertisedTools = await methods!.getLLMAllowedChatTools!({
+      chatId: chat.id,
+    });
+    expect(
+      advertisedTools?.find(({ name }) => name === toolName)?.input_schema,
+    ).toEqual(metadataTool!.inputSchema);
     await db.llm_messages!.insertMany([
       {
         chat_id: chat.id,
@@ -659,6 +670,7 @@ test("parent chat receives the cause and the last three completed calls when an 
   const provider = await startMockLLMProvider(responses);
   const configId = "agent-failure-report";
   const modelName = "agent-failure-test-model";
+  const agentName = "Test agent";
   const slowCall = makeToolUse("prostgles-ui", "get_tables_metadata", {
     tableNames: ["slow"],
   });
@@ -759,11 +771,11 @@ test("parent chat receives the cause and the last three completed calls when an 
         server_name: agentTool!.server_name,
       });
       const createAgent = makeToolUse("prostgles-ui", "create_agent", {
-        name: "Test agent",
+        name: agentName,
         prompt: "Use the specified tools",
         modelName,
         autoApproveAllTools: approveChild === undefined,
-        timeout: timeout ?? 30000,
+        timeout,
         maxIterations: 10,
         tools: { "prostgles-ui": { get_tables_metadata: 1 } },
       } satisfies JSONB.GetType<typeof uiMcpSchema.create_agent.schema>);
@@ -804,6 +816,12 @@ test("parent chat receives the cause and the last three completed calls when an 
       }
       await parentCompletion;
       const parentMessages = await db.llm_messages!.find({ chat_id: chat.id });
+      const agentRequest = parentMessages
+        .flatMap(getLLMMessageToolUse)
+        .find(({ id }) => id === createAgent.id);
+      expect(agentRequest?.input?.timeout).toBe(
+        timeout ?? DEFAULT_AGENT_TIMEOUT_MS,
+      );
       const [agentResult] = parentMessages.flatMap(getLLMMessageToolUseResult);
       expect(agentResult?.is_error).toBe(true);
       const reportText = agentResult?.content;
@@ -851,7 +869,10 @@ test("parent chat receives the cause and the last three completed calls when an 
       ).flatMap(getLLMMessageToolUseResult);
       expect(JSON.parse(reportText[0].text)).toMatchObject({
         chatId: child.id,
-        message: expect.stringContaining(cause),
+        message:
+          timeout ?
+            `Agent ${agentName} failed: timed out after ${timeout / 1000} seconds.`
+          : expect.stringContaining(cause),
         lastToolCalls: completed.slice(-3).map((call) => ({
           id: call.id,
           name: call.function.name,
@@ -872,9 +893,19 @@ test("parent chat receives the cause and the last three completed calls when an 
 });
 
 test("non-admin agents use their granted credential and retain scoped database access without a client request", async () => {
+  const findToolName = getProstglesMCPFullToolName("db", "find");
+  /* Scalar forms remain valid at execution even when the model sees only arrays and objects. */
+  const findArgs = {
+    tableName: "notices",
+    filter: {},
+    orderBy: "id",
+  } satisfies JSONB.GetType<typeof dbMcpSchema.find.schema>;
   const responses = [
-    { name: "db--find", args: { tableName: "notices", filter: {} } },
-    { name: "db--find", args: { tableName: "notices", select: { secret: 1 } } },
+    { name: findToolName, args: findArgs },
+    {
+      name: findToolName,
+      args: { tableName: "notices", select: { secret: 1 } },
+    },
     { name: "agent_goal_reached", args: { done: true } },
   ];
   const providerRequests: {
@@ -1021,9 +1052,29 @@ test("non-admin agents use their granted credential and retain scoped database a
     );
     expect(await project.methods!.runAgent!()).toEqual({ done: true });
     expect(providerRequests).toHaveLength(3);
+    const findParameters = expect.objectContaining({
+      properties: expect.objectContaining({
+        select: expect.objectContaining({
+          oneOf: [
+            { type: "array", items: { type: "string" } },
+            { type: "object", additionalProperties: {} },
+          ],
+        }),
+        orderBy: { oneOf: expect.not.arrayContaining([{ type: "string" }]) },
+      }),
+    });
     for (const request of providerRequests) {
       expect(request.authorization).toBe("Bearer reader-test-key");
       expect(await request.body).toMatchObject({
+        tools: expect.arrayContaining([
+          {
+            type: "function",
+            function: expect.objectContaining({
+              name: findToolName,
+              parameters: findParameters,
+            }),
+          },
+        ]),
         messages: expect.arrayContaining([
           {
             role: "system",
@@ -1047,8 +1098,18 @@ test("non-admin agents use their granted credential and retain scoped database a
       { orderBy: { called_at: 1 } },
     );
     expect(calls).toHaveLength(2);
-    expect(calls[0]!.output).toMatchObject({
-      content: [{ type: "text", text: '[{"id":1}]' }],
+    const messages = await readerState.db.llm_messages!.find({
+      chat_id: calls[0]!.chat_id!,
+    });
+    expect(messages.flatMap(getLLMMessageToolUse)).toContainEqual({
+      type: "tool_use",
+      id: calls[0]!.tool_use_id,
+      name: findToolName,
+      input: findArgs,
+    });
+    expect(calls[0]).toMatchObject({
+      input: findArgs,
+      output: { content: [{ type: "text", text: '[{"id":1}]' }] },
     });
     expect(await providerRequests[1]!.body).toMatchObject({
       messages: expect.arrayContaining([

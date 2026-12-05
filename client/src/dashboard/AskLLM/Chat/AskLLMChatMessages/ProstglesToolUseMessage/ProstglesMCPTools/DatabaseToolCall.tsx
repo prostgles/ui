@@ -16,6 +16,7 @@ import { useToolUseResultString } from "./common/useToolUseResultString";
 export const DatabaseToolCall = ({
   toolUseContent: { name, input },
   resultContent,
+  isShownInToolUseRequest,
 }: ProstglesMCPToolsProps) => {
   const { db, tables, methods, sql } = usePrgl();
   const resultString = useToolUseResultString(resultContent);
@@ -59,7 +60,9 @@ export const DatabaseToolCall = ({
   ]);
 
   if (!resultContent && !insertData) {
-    return <Loading />;
+    return isShownInToolUseRequest ?
+        <DatabaseToolCallValue value={input} />
+      : <Loading />;
   }
   if (resultContent?.is_error) {
     return <ErrorComponent error={resultString || "Tool call failed"} />;

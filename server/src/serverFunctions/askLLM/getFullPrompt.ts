@@ -93,6 +93,8 @@ export const getFullPrompt = async ({
   // );
   return [
     promptWithContext,
-    `Cite successful ${recordReferenceTools.join(" or ")} results with [descriptive text](#tool_call_id), replacing tool_call_id with the exact ID of the tool call. You can reuse the link later in the same chat.`,
+    `When your answer mentions database records or a count, link the relevant words to the successful ${recordReferenceTools.join(" or ")} call that supplied them. Copy the exact call ID from the tool result metadata (tool_call_id, tool_use_id or call_id) and prefix it with # in an inline Markdown link.`,
+    "If a lookup with call ID call_abc123 returns Acme (row ID 42), write [Acme](#call_abc123). The link opens the whole saved result. Link multiple rows as a group, or filter the lookup to one row for a single-record preview. If a count with call ID call_def456 returns 3, write [3 matching customers](#call_def456).",
+    "Reuse the href when citing that result later in this chat. To link a finding from SQL or another agent's chat, first obtain the supporting rows or count in this chat. If you lack a successful call and its exact ID, use plain text.",
   ].join("\n\n");
 };
