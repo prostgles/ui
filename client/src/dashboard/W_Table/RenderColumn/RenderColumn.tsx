@@ -1,5 +1,5 @@
 import type { DBSchemaTable } from "prostgles-types";
-import React, { useMemo } from "react";
+import React from "react";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import type { DBSchemaTablesWJoins } from "../../Dashboard/dashboardUtils";
 import {
@@ -9,7 +9,10 @@ import {
 } from "../../SmartForm/SmartFormField/RenderValue";
 import type { NestedTimeChartMeta } from "../ColumnMenu/ColumnDisplayFormat/NestedColumnRender";
 import { NestedColumnRender } from "../ColumnMenu/ColumnDisplayFormat/NestedColumnRender";
-import { DISPLAY_FORMATS } from "../ColumnMenu/ColumnDisplayFormat/columnFormatUtils";
+import {
+  DISPLAY_FORMATS,
+  type ColumnFormatRenderer,
+} from "../ColumnMenu/ColumnDisplayFormat/columnFormatUtils";
 import { getColumnFormat } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { getColumnDrillDownDisabledInfo } from "../ColumnMenu/ColumnDisplayFormat/getColumnDrillDownDisabledInfo";
 import type { MinMaxVals } from "../W_Table";
@@ -147,17 +150,8 @@ export const RenderColumnValue = ({
 }: RenderColumnValueProps) => {
   const { name } = column;
   const format = getColumnFormat(column);
-  const formatType = format?.type;
-  const formatRender = useMemo(
-    () =>
-      formatType === "NONE" ? undefined : (
-        DISPLAY_FORMATS.find(
-          ({ type, match }) =>
-            type === formatType || (!formatType && match?.(table, name)),
-        )
-      ),
-    [formatType, name, table],
-  );
+  const formatRender: ColumnFormatRenderer | undefined =
+    format && format.type !== "NONE" ? DISPLAY_FORMATS[format.type] : undefined;
 
   const value = row[name];
   const columnLabel = column.label || column.info?.label || name;
@@ -175,11 +169,12 @@ export const RenderColumnValue = ({
     );
   }
   const renderFormatted = (cellValue: unknown) =>
+    format &&
     formatRender?.render(
       cellValue,
       row,
       { column, table, barchartVals },
-      format!,
+      format,
       maxCellChars,
     );
   const renderedValue =

@@ -32,14 +32,12 @@ export const actionButtonStateSchema = {
   isLoading: { type: "boolean", optional: true },
 } as const;
 
-const actionDisplayStateSchema = {
+export const actionDisplayStateSchema = {
   ...actionButtonStateSchema,
-  cardHeaderIcon: {
-    type: "string",
+  cardPlacement: {
+    enum: ["header", "body"],
     optional: true,
-    nullable: true,
-    description:
-      "Show the action in the card title using this icon. Set to null to keep it in the card body.",
+    description: "Place the action button in the card header or body.",
   },
 } as const;
 

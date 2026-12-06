@@ -105,7 +105,7 @@ export const PdfViewerHighlights = ({
                       top: rect.y * viewport.scale,
                       width: rect.width * viewport.scale,
                       height: rect.height * viewport.scale,
-                      backgroundColor: highlight.color,
+                      color: highlight.color,
                     }}
                   />
                 </React.Fragment>

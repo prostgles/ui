@@ -1,8 +1,7 @@
 import {
-  ACTION_COLORS,
   ACTION_PROPERTIES,
   type ActionButtonState,
-  ACTION_VARIANTS,
+  actionDisplayStateSchema,
   type ActionCaseValue,
   type ActionProperty,
 } from "@common/actionColumn";
@@ -173,7 +172,7 @@ const ActionStateInput = ({
 const PROPERTY_LABELS: Record<ActionProperty, string> = {
   text: "Button text",
   icon: "Button icon",
-  cardHeaderIcon: "Card header icon",
+  cardPlacement: "Card placement",
   variant: "Button variant",
   color: "Button color",
   disabledInfo: "Disabled explanation",
@@ -185,39 +184,19 @@ const ActionValueInput = ({
   label,
   value,
   onChange,
-  optional = true,
 }: {
   property: ActionProperty;
   label: string;
-  value: string | boolean | null | undefined;
-  onChange: (value: string | boolean | null | undefined) => void;
-  optional?: boolean;
+  value: ActionButtonState[ActionProperty];
+  onChange: (value: ActionButtonState[ActionProperty]) => void;
 }) => {
-  if (property === "icon" || property === "cardHeaderIcon") {
+  if (property === "icon") {
     return (
-      <FlexCol className="gap-p5">
-        <IconPalette
-          label={{ label }}
-          iconName={typeof value === "string" ? value : undefined}
-          onChange={(icon) =>
-            onChange(icon ?? (property === "cardHeaderIcon" ? null : undefined))
-          }
-        />
-        {property === "cardHeaderIcon" && (
-          <Select
-            label="Card placement"
-            value={value}
-            fullOptions={[
-              { key: undefined, label: "Use default" },
-              { key: null, label: "Card body" },
-              ...(typeof value === "string" ?
-                [{ key: value, label: "Card header" }]
-              : []),
-            ]}
-            onChange={onChange}
-          />
-        )}
-      </FlexCol>
+      <IconPalette
+        label={{ label }}
+        iconName={typeof value === "string" ? value : undefined}
+        onChange={(icon) => onChange(icon ?? undefined)}
+      />
     );
   }
   if (property === "isLoading") {
@@ -230,16 +209,21 @@ const ActionValueInput = ({
       />
     );
   }
-  if (property === "variant" || property === "color") {
+  if (
+    property === "variant" ||
+    property === "color" ||
+    property === "cardPlacement"
+  ) {
     return (
       <Select
         label={label}
         data-command={
           property === "variant" ? "ActionFormat.variant" : undefined
         }
-        optional={optional}
+        optional
+        emptyLabel={property === "cardPlacement" ? "Use default" : undefined}
         value={typeof value === "string" ? value : undefined}
-        options={property === "variant" ? ACTION_VARIANTS : ACTION_COLORS}
+        options={actionDisplayStateSchema[property].enum}
         onChange={onChange}
       />
     );

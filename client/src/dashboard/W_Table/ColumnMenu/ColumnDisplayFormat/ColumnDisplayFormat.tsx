@@ -44,7 +44,7 @@ export const ColumnDisplayFormat = ({
     const schemaWithoutAllowedValues = {
       ...columnDisplayFormatSchema,
     } as DeepWriteable<typeof columnDisplayFormatSchema>;
-    const allowedRenderers = getFormatOptions(
+    const allowedFormatTypes = getFormatOptions(
       column.info ?? column.computedConfig,
     );
     const textCols = table.columns
@@ -150,7 +150,7 @@ export const ColumnDisplayFormat = ({
         return t;
       })
       .filter((t) =>
-        allowedRenderers.find((df) => includes(t.type.enum, df.type)),
+        allowedFormatTypes.some((type) => includes(t.type.enum, type)),
       );
     return {
       ...schemaWithoutAllowedValues,

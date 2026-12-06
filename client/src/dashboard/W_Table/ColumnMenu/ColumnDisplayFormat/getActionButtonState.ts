@@ -73,19 +73,11 @@ export const getActionButtonState = ({
   const jobOptions = functionOptions?.action.job;
   const actionText = executionValues.text ?? jobOptions?.jobName;
   const jobExecutionValues = getJobActionValue(jobOptions, queryRow);
-  const jobStatusValues = getJobActionValue(
-    jobOptions,
-    queryRow,
-    "startOrRetry",
-  );
+  const { cardPlacement: defaultJobPlacement, ...jobStatusValues } =
+    getJobActionValue(jobOptions, queryRow, "startOrRetry");
   const values = {
     ...executionValues,
     ...jobStatusValues,
-    cardHeaderIcon:
-      executionValues.cardHeaderIcon === undefined ?
-        jobStatusValues.cardHeaderIcon &&
-        (executionValues.icon || jobStatusValues.cardHeaderIcon)
-      : executionValues.cardHeaderIcon,
     text: actionText,
     disabledInfo:
       jobExecutionValues.disabledInfo || executionValues.disabledInfo,
@@ -109,6 +101,7 @@ export const getActionButtonState = ({
     row,
     queryRow,
     values,
+    defaultJobPlacement,
     buttonText: jobExecutionValues.text ?? executionValues.text,
     text: values.text ?? (method ? params.methodName : "Action unavailable"),
     disabledInfo,

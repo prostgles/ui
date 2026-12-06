@@ -31,6 +31,7 @@ export const getColumnDrillDownDisabledInfo = (
       "Age",
       "UNIX Timestamp",
       "Avatar",
+      "Color",
     ].includes(formatType)
   ) {
     return `Drill-down is unavailable with the ${formatType} format. Choose a plain-value format such as None.`;

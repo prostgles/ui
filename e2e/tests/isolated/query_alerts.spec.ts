@@ -156,9 +156,9 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
     const alice = await deployment.connectProjectAs("alice");
     const outsider = await deployment.connectProjectAs("outsider");
     const db = admin.db;
-    expect(
-      await db.alerts_channels!.find!({}, { orderBy: { id: 1 } }),
-    ).toEqual([{ id: "secondary" }, { id: "test" }]);
+    expect(await db.alerts_channels!.find!({}, { orderBy: { id: 1 } })).toEqual(
+      [{ id: "secondary" }, { id: "test" }],
+    );
     expect(db.alerts_channels!.insert).toBeUndefined();
     expect(db.alerts_channels!.update).toBeUndefined();
     expect(db.alerts_channels!.delete).toBeUndefined();
@@ -547,8 +547,10 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       );
       await expect(alertCard).not.toHaveCSS("border-radius", "0px");
       await expect(alertCard).not.toHaveCSS("box-shadow", "none");
-      await expect(alertsPanel.locator(".SmartCardListControls")).toHaveCount(0);
-      /* Alert actions fit their content and stay on one row when space permits. */
+      await expect(alertsPanel.locator(".SmartCardListControls")).toHaveCount(
+        0,
+      );
+      /* Preview occupies only its content width in the card body. */
       const actionsField = alertCard.locator(".CardAction").filter({
         has: page.getByRole("group", { name: "Actions", exact: true }),
       });
@@ -564,12 +566,7 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
         ),
         0,
       );
-      const actionButtons = alertActions.getByRole("button");
-      await expect(actionButtons).toHaveCount(2);
-      const buttonRows = await actionButtons.evaluateAll((buttons) =>
-        buttons.map((button) => button.getBoundingClientRect().y),
-      );
-      expect(new Set(buttonRows).size).toBe(1);
+      await expect(alertActions.getByRole("button")).toHaveText(["Preview"]);
       await expect(
         minimisedFilters
           .getByTestId("FilterWrapper_FieldName")
@@ -583,9 +580,7 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       await expect(
         minimisedFilters.locator("svg").filter({ hasText: "exists" }),
       ).toBeVisible();
-      await expect(
-        alertCard.getByText("OR", { exact: true }),
-      ).toBeVisible();
+      await expect(alertCard.getByText("OR", { exact: true })).toBeVisible();
       await alertsHeader
         .getByRole("button", { name: "Delivery history", exact: true })
         .click();

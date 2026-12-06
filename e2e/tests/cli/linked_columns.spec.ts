@@ -53,7 +53,8 @@ const config = {
               value: {
                 text: "Shared Alice",
                 color: "green",
-                cardHeaderIcon: "AccountCheck",
+                icon: "AccountCheck",
+                cardPlacement: "header",
               },
             },
           ],
@@ -65,7 +66,8 @@ const config = {
         action: {
           defaultValue: {
             text: "Shared email",
-            cardHeaderIcon: "Email",
+            icon: "Email",
+            cardPlacement: "header",
             color: "indigo",
             variant: "outline",
           },
@@ -1518,7 +1520,7 @@ test("cards align header controls and wrap content-sized actions only when space
         module.exports.connection.function_options.inspectEmail = {
           action: { conditions: [{
             filter: { $and: [{ fieldName: "email", type: "=", value: "alice@example.com" }] },
-            value: { text: "Inspect recipient", cardHeaderIcon: "Email" }
+            value: { text: "Inspect recipient", cardPlacement: "header" }
           }] }
         };`,
     );
@@ -1540,14 +1542,18 @@ test("cards align header controls and wrap content-sized actions only when space
     await expect(actions).toHaveCount(0);
     await expect(inspectUser).toHaveCount(0);
     const recipientButton = { name: "Inspect recipient", exact: true };
-    await expect(header.getByRole("button", recipientButton)).toHaveText("");
+    await expect(header.getByRole("button", recipientButton)).toHaveText(
+      recipientButton.name,
+    );
 
     /* Detail sections include empty fields; unlisted fields need expansion. */
     await card.getByRole("button", { name: longName, exact: true }).click();
     const details = page.getByTestId("Popup.content").last();
     const detailFields = details.locator(".SmartCardCol");
     await expect(details.locator(".SmartCard")).toHaveCount(1);
-    await expect(details.getByRole("button", recipientButton)).toHaveText("");
+    await expect(details.getByRole("button", recipientButton)).toHaveText(
+      recipientButton.name,
+    );
     await expect(details.getByTestId("GroupedFilterControl")).toHaveCount(0);
     /* The card owns its title and keeps Close inside its top-right corner on narrow screens. */
     await expect(page.getByTestId("Popup.header")).toHaveCount(0);
@@ -1721,7 +1727,7 @@ test("cards align header controls and wrap content-sized actions only when space
       .click();
     const summary = page.getByTestId("SmartCardList").locator(".SmartCard");
     const summaryAction = summary.getByRole("button", recipientButton);
-    await expect(summaryAction).toHaveText("");
+    await expect(summaryAction).toHaveText(recipientButton.name);
     await expect(
       summary.locator(".SmartCardContent").getByRole("button", recipientButton),
     ).toHaveCount(0);
@@ -7623,7 +7629,7 @@ test("function metadata shares action styling, conditions and popup defaults acr
                     defaultValue: {
                       text: "Workspace override",
                       variant: "filled",
-                      cardHeaderIcon: null,
+                      cardPlacement: "body",
                     },
                   },
                   {
@@ -7751,16 +7757,13 @@ test("function metadata shares action styling, conditions and popup defaults acr
       name: "Shared Alice",
       exact: true,
     });
-    await expect(conditionalAction).toHaveText("");
-    await conditionalAction.hover();
-    await expect(conditionalAction).toHaveCSS(
-      "background-color",
-      "rgba(0, 0, 0, 0)",
-    );
+    await expect(conditionalAction).toHaveText("Shared Alice");
+    await expect(conditionalAction).toHaveClass(/btn-outline/);
+    await expect(conditionalAction).toHaveClass(/btn-color-green/);
     await expect(conditionalAction.locator("svg")).toBeVisible();
     await expect(
       headerActions.getByRole("button", { name: "Stored override" }),
-    ).toHaveText("");
+    ).toHaveText("Stored override");
     await expect(
       aliceCard
         .locator(".CardBody")
@@ -7824,7 +7827,7 @@ test("function metadata shares action styling, conditions and popup defaults acr
     const detailCard = page.locator(".DetailedCardPopup .SmartCard");
     await expect(
       detailCard.getByRole("button", { name: "Shared Alice", exact: true }),
-    ).toHaveText("");
+    ).toHaveText("Shared Alice");
     await expect(
       detailCard
         .locator(".SmartCardContent")
@@ -8982,32 +8985,25 @@ test("action columns configure and open row and value lookup functions", async (
         .locator('[data-key="outline"]')
         .click();
       /* Header placement can opt out of defaults and then restore inheritance. */
-      const headerIconControls = page.locator(
-        '[data-action-property="cardHeaderIcon"]',
+      const placementControls = page.locator(
+        '[data-action-property="cardPlacement"]',
       );
-      await headerIconControls
-        .getByRole("button", { name: "Set icon...", exact: true })
-        .click();
-      await page.getByLabel("Search icons", { exact: true }).fill("Play");
-      await page
-        .getByTestId("Popup.content")
-        .last()
-        .locator(".text-ellipsis")
-        .filter({ hasText: /^Play$/ })
-        .click();
-      await headerIconControls
-        .getByRole("button", { name: "Card header", exact: true })
+      await placementControls
+        .getByRole("button", { name: "Use default", exact: true })
         .click();
       await page
         .getByTestId("SearchList.List")
-        .getByText("Card body", { exact: true })
+        .locator('[data-key="header"]')
         .click();
-      await headerIconControls
-        .getByRole("button", { name: "Card body", exact: true })
+      await placementControls
+        .getByRole("button", { name: "header", exact: true })
         .click();
       await page
         .getByTestId("SearchList.List")
-        .getByText("Use default", { exact: true })
+        .locator('[data-key="body"]')
+        .click();
+      await placementControls
+        .getByRole("button", { name: "Reset selection", exact: true })
         .click();
       await page
         .getByRole("button", { name: "Add action column", exact: true })
@@ -9030,7 +9026,7 @@ test("action columns configure and open row and value lookup functions", async (
         throw new Error("Expected the saved function action");
       }
       expect(savedAction.methodName).toBe(methodName);
-      expect(savedAction.defaultValue?.cardHeaderIcon).toBeUndefined();
+      expect(savedAction.defaultValue?.cardPlacement).toBeUndefined();
       await button.click();
       const form = page.getByTestId("ActionPopup");
       await expect(form).toBeVisible();

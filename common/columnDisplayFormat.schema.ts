@@ -235,6 +235,13 @@ export const columnDisplayFormatSchema = {
     CurrencySchema,
     {
       type: {
+        enum: ["Color"],
+        title: "Format",
+        description: "Display a CSS color value as a swatch.",
+      },
+    },
+    {
+      type: {
         enum: ["Avatar"],
         title: "Format",
         description: "Name initials in a circle. Set colors in column styles.",

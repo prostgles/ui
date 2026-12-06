@@ -59,7 +59,14 @@ export const testAlertFunctions = async ({
     });
     expect(admin.methodSchema!.sendTestAlert!.function_options).toMatchObject({
       renderOutputAsMarkdown: true,
-      action: { defaultValue: { text: "Send test", icon: "SendCheckOutline" } },
+      action: {
+        defaultValue: {
+          text: "Send test",
+          icon: "SendCheckOutline",
+          variant: "faded",
+          cardPlacement: "header",
+        },
+      },
     });
     expect(alice.methods?.previewAlert).toBeUndefined();
     expect(alice.methods?.sendTestAlert).toBeUndefined();
@@ -166,7 +173,14 @@ export const testAlertFunctions = async ({
       "Admin evidence",
     );
     await popup.getByTestId("Popup.close").click();
-    await card.getByRole("button", { name: "Send test", exact: true }).click();
+    const sendTestButton = card
+      .locator(".SmartCardHeader")
+      .locator("..")
+      .getByRole("button", { name: "Send test", exact: true });
+    await expect(sendTestButton).toHaveText("Send test");
+    await expect(sendTestButton).toHaveClass(/btn-faded/);
+    await expect(sendTestButton.locator("svg")).toBeVisible();
+    await sendTestButton.click();
     /* Empty lookups offer selectable suggestions without typing. */
     const channelLookup = popup
       .locator("fieldset button.select-button")

@@ -150,7 +150,12 @@ export const getAlertFunctions = (
       sendTestAlert: {
         title: "Send test alert",
         action: {
-          defaultValue: { text: "Send test", icon: "SendCheckOutline" },
+          defaultValue: {
+            text: "Send test",
+            icon: "SendCheckOutline",
+            cardPlacement: "header",
+            variant: "faded",
+          },
         },
         renderOutputAsMarkdown: true,
       },

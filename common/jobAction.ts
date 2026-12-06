@@ -121,7 +121,7 @@ export const getJobRunActionValue = (
     return {
       text: options.succeededText ?? "Complete",
       color: "green",
-      cardHeaderIcon: "CheckCircleOutline",
+      cardPlacement: "header",
       isLoading: false,
       disabledInfo,
     };

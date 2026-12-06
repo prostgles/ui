@@ -502,6 +502,7 @@ export type TableColumn = {
           )[];
         };
       }
+    | { type: "Color" }
     | {
         /** Name initials in a circle. Uses this column's full name when name columns are unset. */
         type: "Avatar";
@@ -635,7 +636,7 @@ type ActionColumnParams = {
 type ActionButtonState = {
   text?: string;
   icon?: string;
-  cardHeaderIcon?: string | null;
+  cardPlacement?: "header" | "body";
   variant?: "text" | "icon" | "faded" | "filled" | "outline";
   color?:
     | "default"

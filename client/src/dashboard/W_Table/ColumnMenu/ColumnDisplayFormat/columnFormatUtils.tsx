@@ -3,6 +3,7 @@ import type { InternalColumnFormat } from "@common/managedTableSchema";
 import { HTML_COLUMN_ALLOWED_STYLES } from "@common/htmlColumnStyles";
 import { getAge } from "@common/utils";
 import { SvgIcon } from "@components/SvgIcon";
+import { ColorSwatch } from "@components/ColorSwatch";
 import { FlexRowWrap } from "@components/Flex";
 import { MarkdownWithPluginsPopupBtn } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
 import type {
@@ -13,11 +14,11 @@ import { MediaViewer } from "@components/MediaViewer/MediaViewer";
 import { MonacoLogsWithFullscreen } from "@components/MonacoLogs/MonacoLogsWithFullscreen";
 import { QRCodeImage } from "@components/QRCodeImage";
 import {
+  getKeys,
   includes,
   isObject,
   omitKeys,
   type AnyObject,
-  type DBSchemaTable,
   type ValidatedColumnInfo,
 } from "prostgles-types";
 import React from "react";
@@ -44,7 +45,6 @@ import { ActionColumns } from "./ActionColumns";
 import { JSONDiffPopup } from "./JSONDiffPopup";
 import { JSONSummary } from "./JSONSummary";
 import {
-  getColumnFormat,
   getJSONDiffDataKey,
   getMappedValueColumn,
 } from "./getFormatColumnSelect";
@@ -72,11 +72,16 @@ type RenderDataContext = {
   barchartVals: RenderColumnProps["barchartVals"];
 };
 
-type FormattedColRender<F extends ColumnFormat = ColumnFormat> = {
-  type: F["type"];
+export type ColumnFormatRenderer<F extends ColumnFormat = ColumnFormat> = {
   isNumericFormat?: true;
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
-  match?: (table: DBSchemaTable, columnName: string) => boolean | undefined;
+  /** Value shown inside a card title or record button, without nested controls. */
+  renderInline?(
+    value: unknown,
+    row: AnyObject,
+    ctx: Pick<RenderDataContext, "column">,
+    format: F,
+  ): JSX.Element | undefined;
   formatRatio?(
     value: unknown,
     total: NumericValue,
@@ -104,19 +109,19 @@ const HREFRender = (
   value: string | number | null,
   row: AnyObject,
   _ctx: RenderDataContext,
-  format: ColumnFormat | undefined,
+  format: ColumnFormat,
 ) => {
   const urlColumn =
-    format?.type === "URL" ? format.params?.urlColumn : undefined;
-  const linkText = format?.type === "URL" ? format.params?.linkText : undefined;
+    format.type === "URL" ? format.params?.urlColumn : undefined;
+  const linkText = format.type === "URL" ? format.params?.linkText : undefined;
   const url = removeQuotes(urlColumn ? row[urlColumn] : value);
   const text = removeQuotes(value);
   if ((urlColumn || linkText) && !url.trim()) return text;
   return (
     <a
       href={
-        (format?.type === "Email" ? "mailto:"
-        : format?.type === "Tel" ? "tel:"
+        (format.type === "Email" ? "mailto:"
+        : format.type === "Tel" ? "tel:"
         : "") + url
       }
       target="_blank"
@@ -137,7 +142,7 @@ const percentageFormatter = new Intl.NumberFormat(undefined, {
   unit: "percent",
 });
 
-const renderDiff: FormattedColRender<
+const renderDiff: ColumnFormatRenderer<
   Extract<ColumnFormat, { type: "JSON Diff" | "Text Diff" }>
 >["render"] = (value, row, { column }, { type, params }, maxCellChars) => {
   if (
@@ -173,56 +178,63 @@ const AuditExecutionName = ({ row }: { row: AnyObject }) => {
   return getAuditExecutionName(row, prgl?.methods);
 };
 
-/* Card titles and linked-record labels can contain text, but no nested controls. */
-export const renderColumnLabel = (
-  column: Omit<RenderedColumn, "label">,
+const renderMappedValue = (
+  _value: unknown,
   row: AnyObject,
+  { column }: Pick<RenderDataContext, "column">,
+  format: Extract<ColumnFormat, { type: "Mapped" }>,
 ) => {
-  const format = getColumnFormat(column);
-  const value =
-    row[
-      format?.type === "Mapped" ?
-        getMappedValueColumn(column, format)
-      : column.name
-    ];
-  if (format?.type === "Mapped" && value != null && typeof value !== "object") {
-    const key = String(value);
-    const { values, defaultIcon } = format.params;
-    const display = Object.hasOwn(values, key) ? values[key] : undefined;
-    const icon = display?.icon ?? defaultIcon;
-    return (
-      <span className="flex-row ai-center gap-p5">
-        {icon && (
-          <SvgIcon
-            icon={icon}
-            size={16}
-            className={
-              display?.color ? `btn-color-${display.color}` : undefined
-            }
-            style={{ color: "var(--color, currentColor)" }}
-          />
-        )}
-        {display?.title ?? key}
-      </span>
-    );
-  }
+  const value: unknown = row[getMappedValueColumn(column, format)];
   if (
-    format?.type === "Internal" &&
-    format.params.component === "AuditExecutionName"
+    typeof value !== "string" &&
+    typeof value !== "number" &&
+    typeof value !== "boolean" &&
+    typeof value !== "bigint"
   ) {
-    return <AuditExecutionName row={row} />;
+    return <RenderValue column={column.info ?? column} value={value} />;
   }
-  return <RenderValue column={column.info ?? column} value={value} />;
+  const key = String(value);
+  const { values, defaultIcon } = format.params;
+  const display = Object.hasOwn(values, key) ? values[key] : undefined;
+  const icon = display?.icon ?? defaultIcon;
+  return (
+    <span className="flex-row ai-center gap-p5">
+      {icon && (
+        <SvgIcon
+          icon={icon}
+          size={16}
+          className={display?.color ? `btn-color-${display.color}` : undefined}
+          style={{ color: "var(--color, currentColor)" }}
+        />
+      )}
+      {display?.title ?? key}
+    </span>
+  );
 };
 
-export const DISPLAY_FORMATS: FormattedColRender[] = [
-  {
-    type: "Mapped",
+const renderColor = (
+  value: unknown,
+  _row: AnyObject,
+  { column }: Pick<RenderDataContext, "column">,
+) =>
+  typeof value === "string" && value ?
+    <ColorSwatch color={value} />
+  : <RenderValue column={column.info ?? column} value={value} />;
+
+export const DISPLAY_FORMATS: {
+  [Format in ColumnFormat as Format["type"]]: ColumnFormatRenderer<Format>;
+} = {
+  Mapped: {
     tsDataType: undefined,
-    render: (_value, row, { column }) => renderColumnLabel(column, row),
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Mapped" }>>,
-  {
-    type: "Avatar",
+    render: renderMappedValue,
+    renderInline: renderMappedValue,
+  },
+  Color: {
+    tsDataType: ["string"],
+    render: renderColor,
+    renderInline: renderColor,
+  },
+  Avatar: {
     tsDataType: ["string"],
     render: (value, row, { column, table }, { params }) => (
       <Avatar
@@ -233,22 +245,21 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         params={params}
       />
     ),
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Avatar" }>>,
-  {
-    type: "ActionColumns",
+  },
+  ActionColumns: {
     tsDataType: undefined,
     render: renderActions,
-  } satisfies FormattedColRender<
-    Extract<ColumnFormat, { type: "ActionColumns" }>
-  >,
-  {
-    type: "Action",
+  },
+  Action: {
     tsDataType: undefined,
     render: renderActions,
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Action" }>>,
-  {
-    type: "Internal",
+  },
+  Internal: {
     tsDataType: undefined,
+    renderInline: (_value, row, _ctx, { params }) =>
+      params.component === "AuditExecutionName" ?
+        <AuditExecutionName row={row} />
+      : undefined,
     render: (value, row, context, { params }, maxCellChars) => {
       const { column, table } = context;
       if (params.component === "Alert") {
@@ -274,7 +285,9 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         );
       }
 
-      if (params.component !== "File") return renderColumnLabel(column, row);
+      if (params.component === "AuditExecutionName") {
+        return <AuditExecutionName row={row} />;
+      }
       const fileValue = row[params.dataKey];
       const joinedValue = Array.isArray(fileValue) ? fileValue[0] : fileValue;
       const joinedFile =
@@ -296,9 +309,8 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         />
       );
     },
-  } satisfies FormattedColRender<InternalColumnFormat>,
-  {
-    type: "JSON Summary",
+  },
+  "JSON Summary": {
     tsDataType: ["any"],
     render: (value, row, { column, table, barchartVals }, { params }) => (
       <JSONSummary
@@ -310,38 +322,30 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         )}
       />
     ),
-  } satisfies FormattedColRender<
-    Extract<ColumnFormat, { type: "JSON Summary" }>
-  >,
-  {
-    type: "JSON Diff",
+  },
+  "JSON Diff": {
     tsDataType: ["any"],
     render: renderDiff,
   },
-  {
-    type: "Text Diff",
+  "Text Diff": {
     tsDataType: ["string"],
     render: renderDiff,
   },
-  {
-    type: "NONE",
+  NONE: {
     tsDataType: undefined,
     render: (v) => {
       return v;
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "NONE" }>>,
-  {
-    type: "Email",
+  },
+  Email: {
     tsDataType: ["string"],
     render: HREFRender,
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Email" }>>,
-  {
-    type: "Tel",
+  },
+  Tel: {
     tsDataType: undefined,
     render: HREFRender,
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Tel" }>>,
-  {
-    type: "Metric Prefix",
+  },
+  "Metric Prefix": {
     isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue: any) => {
@@ -350,15 +354,13 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
       return formatter.format(rawValue);
     },
   },
-  {
-    type: "Percentage",
+  Percentage: {
     isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (value) =>
       isNumericValue(value) ? percentageFormatter.format(value) : value,
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Percentage" }>>,
-  {
-    type: "Unit",
+  },
+  Unit: {
     isNumericFormat: true,
     tsDataType: ["number", "string"],
     formatRatio: (value, total, { params: { sourceUnit } }) =>
@@ -369,9 +371,8 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
       if (!isUnitValue(rawValue, sourceUnit)) return rawValue;
       return formatUnit(Number(rawValue), sourceUnit);
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Unit" }>>,
-  {
-    type: "Media",
+  },
+  Media: {
     tsDataType: ["string", "string[]"],
     render: (valueOrValues, row, ctx, f) => {
       const mediaFormat = f;
@@ -418,16 +419,12 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
       }
       return onRender(valueOrValues);
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Media" }>>,
-  {
-    type: "URL",
+  },
+  URL: {
     tsDataType: ["string"],
-    match: (t, columnName) =>
-      t.isFileTable && ["cloud_url", "signed_url"].includes(columnName),
     render: HREFRender,
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "URL" }>>,
-  {
-    type: "QR Code",
+  },
+  "QR Code": {
     tsDataType: ["string"],
     render: (v, r, { column }, p, maxCellChars) => {
       // Using "90px" because default max row height is 100px
@@ -439,27 +436,20 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
             maxLength={maxCellChars}
           />;
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "QR Code" }>>,
-  {
-    type: "Markdown",
+  },
+  Markdown: {
     tsDataType: ["string"],
     render: (v) => {
       return <MarkdownColumn key={v} content={v ?? ""} />;
     },
-  } satisfies FormattedColRender<
-    Extract<ColumnFormat, { type: "Markdown" | "MarkdownPopup" }>
-  >,
-  {
-    type: "MarkdownPopup",
+  },
+  MarkdownPopup: {
     tsDataType: ["string"],
     render: (v) => {
       return <MarkdownWithPluginsPopupBtn content={v} />;
     },
-  } satisfies FormattedColRender<
-    Extract<ColumnFormat, { type: "Markdown" | "MarkdownPopup" }>
-  >,
-  {
-    type: "HTML",
+  },
+  HTML: {
     tsDataType: ["string"],
     render: (value) => {
       return (
@@ -480,9 +470,8 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         />
       );
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "HTML" }>>,
-  {
-    type: "UNIX Timestamp",
+  },
+  "UNIX Timestamp": {
     tsDataType: ["number", "string"],
     render: (v) => {
       if (v && (+v).toString() == v) {
@@ -500,11 +489,8 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
 
       return v;
     },
-  } satisfies FormattedColRender<
-    Extract<ColumnFormat, { type: "UNIX Timestamp" }>
-  >,
-  {
-    type: "Age",
+  },
+  Age: {
     tsDataType: ["string", "number"],
     render: (value, row, context, { params }) => {
       if (value === null || value === undefined || value === "") return value;
@@ -526,9 +512,8 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
           </span>
         : age;
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Age" }>>,
-  {
-    type: "Stopwatch",
+  },
+  Stopwatch: {
     tsDataType: undefined,
     render: (_value, row, _context, { params }) => (
       <StopwatchColumn
@@ -537,9 +522,8 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         showTenths={params.showTenths}
       />
     ),
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Stopwatch" }>>,
-  {
-    type: "Currency",
+  },
+  Currency: {
     isNumericFormat: true,
     tsDataType: ["number", "string"],
     render: (rawValue: any, row, c, { params }) => {
@@ -563,16 +547,12 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
 
       return rawValue;
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Currency" }>>,
-  {
-    type: "DoclingDocument",
+  },
+  DoclingDocument: {
     tsDataType: ["string"],
     render: (document) => <DoclingDocumentViewerPopupBtn document={document} />,
-  } satisfies FormattedColRender<
-    Extract<ColumnFormat, { type: "DoclingDocument" }>
-  >,
-  {
-    type: "Logs",
+  },
+  Logs: {
     tsDataType: ["string", "string[]"],
     render: (rawValue, _row, { column }) => {
       const strValue = Array.isArray(rawValue) ? rawValue.join("\n") : rawValue;
@@ -589,20 +569,21 @@ export const DISPLAY_FORMATS: FormattedColRender[] = [
         />
       );
     },
-  } satisfies FormattedColRender<Extract<ColumnFormat, { type: "Logs" }>>,
-];
+  },
+};
 
-export function getFormatOptions(
+export const getFormatOptions = (
   colInfo?: Partial<Pick<ValidatedColumnInfo, "udt_name" | "tsDataType">>,
-): FormattedColRender[] {
+) => {
   if (!colInfo) return [];
 
-  return DISPLAY_FORMATS.filter(
-    (renderer) =>
-      renderer.type !== "Internal" &&
-      renderer.type !== "Action" &&
-      renderer.type !== "ActionColumns" &&
-      (!renderer.tsDataType ||
-        includes(renderer.tsDataType, colInfo.tsDataType)),
-  );
-}
+  return getKeys(DISPLAY_FORMATS).filter((type) => {
+    const { tsDataType } = DISPLAY_FORMATS[type];
+    return (
+      type !== "Internal" &&
+      type !== "Action" &&
+      type !== "ActionColumns" &&
+      (!tsDataType || includes(tsDataType, colInfo.tsDataType))
+    );
+  });
+};

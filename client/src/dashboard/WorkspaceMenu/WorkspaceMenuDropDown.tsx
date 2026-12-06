@@ -33,6 +33,7 @@ export const WorkspaceMenuDropDown = (props: WorkspaceMenuContentProps) => {
           className="text-0 max-w-full"
           size="default"
           data-command="WorkspaceMenuDropDown"
+          variant="text"
           data-workspace-id={workspace.id}
           children={
             <>

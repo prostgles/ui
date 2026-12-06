@@ -141,6 +141,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
         layoutSections: [],
       },
       columnConfigs: {
+        color: { format: { type: "Color" } },
         text_selections: { show: false },
       },
     });
@@ -167,6 +168,8 @@ test("CLI annotations support PDF uploads without document extraction", async ({
         ],
       },
       columnConfigs: {
+        cloud_url: { show: false, format: { type: "URL" } },
+        signed_url: { show: false, format: { type: "URL" } },
         content_length: {
           label: "Size",
           format: { type: "Unit", params: { sourceUnit: "B" } },
@@ -694,12 +697,14 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
       connection: {
         table_options: {
           revisions: { card: { headerColumn: "original_name" } },
+          conditions: { columns: { accent: { renderAs: { type: "Color" } } } },
         },
       },
       tableConfig: {
         conditions: {
           columns: {
             id: "serial PRIMARY KEY",
+            accent: "text",
             source_annotation_id: "integer REFERENCES file_annotations(id)",
           },
         },
@@ -734,6 +739,7 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
     const original = await db.file_annotations!.insert!(
       {
         file_id: file.id,
+        color: "#123456",
         page: 1,
         start_text: "Beginning",
         end_text: "phrase",
@@ -867,12 +873,15 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
     await page.getByTestId("Popup.close").last().click();
     await page.getByTestId("Popup.close").last().click();
     await openTable(page, "file_annotations", true);
-    await page
+    const originalRow = page
       .locator('[data-table-name="file_annotations"]')
       .getByRole("row")
-      .filter({ hasText: "Beginning phrase" })
-      .getByTestId("dashboard.window.viewEditRow")
-      .click();
+      .filter({ hasText: "Beginning phrase" });
+    await expect(originalRow.getByRole("img", { name: "#123456" })).toHaveCSS(
+      "background-color",
+      "rgb(18, 52, 86)",
+    );
+    await originalRow.getByTestId("dashboard.window.viewEditRow").click();
     await page.getByTestId("SmartForm").getByTitle("application/pdf").click();
     await expect(viewer.locator(".textLayer").first()).toContainText(
       "Beginning phrase",
@@ -888,12 +897,16 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
 
     /* A reference selects its annotation and page from the historical PDF. */
     const condition = await db.conditions!.insert!(
-      { source_annotation_id: historical.id },
+      { source_annotation_id: historical.id, accent: "tomato" },
       { returning: "*" },
     );
     await openTable(page, "conditions", true);
-    await page
-      .locator('[data-table-name="conditions"]')
+    const conditions = page.locator('[data-table-name="conditions"]');
+    await expect(conditions.getByRole("img", { name: "tomato" })).toHaveCSS(
+      "background-color",
+      "rgb(255, 99, 71)",
+    );
+    await conditions
       .getByRole("button", { name: "Ending phrase", exact: true })
       .click();
     await expect(page.getByTestId("SmartForm")).toHaveCount(0);
@@ -1286,20 +1299,21 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       },
       { returning: "*" },
     );
-    await expect(highlights).toHaveCount(2);
-    for (const [index, text] of ["Swept Path", "002"].entries()) {
-      const rect = (await highlights.nth(index).boundingBox())!;
-      const span = (await viewer
-        .locator(".textLayer span")
-        .filter({ hasText: text })
-        .boundingBox())!;
-      expect(rect.x).toBeGreaterThanOrEqual(span.x - 1);
-      expect(rect.y).toBeGreaterThanOrEqual(span.y - 1);
-      expect(rect.x + rect.width).toBeLessThanOrEqual(span.x + span.width + 1);
-      expect(rect.y + rect.height).toBeLessThanOrEqual(
-        span.y + span.height + 1,
-      );
-    }
+    /* One border encloses both lines, including the short final line. */
+    await expect(highlights).toHaveCount(1);
+    const block = await highlights.boundingBox();
+    const textSpans = viewer.locator(".textLayer span");
+    const firstLine = await textSpans
+      .filter({ hasText: "Swept Path" })
+      .boundingBox();
+    const lastLine = await textSpans.filter({ hasText: /^002$/ }).boundingBox();
+    assert.ok(block && firstLine && lastLine);
+    expect(block.x).toBeCloseTo(firstLine.x, 0);
+    expect(block.width).toBeCloseTo(firstLine.width, 0);
+    expect(block.y).toBeLessThan(firstLine.y + firstLine.height / 2);
+    expect(block.y + block.height).toBeGreaterThan(
+      lastLine.y + lastLine.height / 2,
+    );
     // The same typo without element bounds must not trigger page-wide fuzzy matching.
     await sql!(
       "UPDATE file_annotations SET text_selections = $1::jsonb WHERE id = $2",
@@ -1396,7 +1410,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(highlights).toHaveCount(2);
     await expect(highlights.first()).toHaveAttribute(
       "style",
-      expect.stringContaining("background-color: var(--light-green)"),
+      expect.stringContaining("var(--light-green)"),
     );
     await toolbar.getByTestId("Pagination.nextPage").click();
     await expect(viewer.locator(".textLayer")).toContainText("Middle page");
@@ -1816,11 +1830,11 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(savedCard).toContainClass("hovered");
     await expect(savedPdfHighlight).toContainClass("hovered");
     await expect(savedPdfHighlight).toHaveCSS("opacity", "1");
-    await expect(savedPdfHighlight).toHaveCSS("outline-style", "none");
+    await expect(savedPdfHighlight).toHaveCSS("border-top-style", "solid");
     await expect(savedCard).toHaveCSS(
       "background-color",
       await savedPdfHighlight.evaluate(
-        (highlight) => getComputedStyle(highlight).backgroundColor,
+        (highlight) => getComputedStyle(highlight).borderTopColor,
       ),
     );
     await expect(otherCard).toContainClass("selected");
@@ -1928,17 +1942,17 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
         (card) => getComputedStyle(card).backgroundColor,
       ),
     );
-    await expect(
-      viewer.locator(`[data-annotation-id="${other.id}"]`),
-    ).toHaveCSS("opacity", "1");
-    /* Match the card's color and blend with the PDF canvas to preserve its text. */
-    await expect(
-      viewer.locator(`[data-annotation-id="${other.id}"]`),
-    ).toHaveCSS(
-      "background-color",
+    await expect(otherPdfHighlight).toHaveCSS("opacity", "1");
+    /* The border matches the card and the fill lets the PDF text show through. */
+    await expect(otherPdfHighlight).toHaveCSS(
+      "border-top-color",
       await otherCard.evaluate(
         (card) => getComputedStyle(card).backgroundColor,
       ),
+    );
+    await expect(otherPdfHighlight).toHaveCSS(
+      "background-color",
+      /\/ 0\.\d+\)$/,
     );
     await expect(viewer.locator(".pdf-viewer__highlight-layer")).toHaveCSS(
       "mix-blend-mode",
@@ -2019,11 +2033,9 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
         page: other.page,
         text_selections: other.text_selections,
       });
-    await expect(
-      viewer.locator(`[data-annotation-id="${other.id}"]`),
-    ).toHaveAttribute(
+    await expect(otherPdfHighlight).toHaveAttribute(
       "style",
-      expect.stringContaining("background-color: var(--light-purple)"),
+      expect.stringContaining("var(--light-purple)"),
     );
     await expect(otherCard).toHaveAttribute(
       "style",

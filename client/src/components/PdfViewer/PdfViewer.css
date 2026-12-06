@@ -59,8 +59,12 @@
   pointer-events: none;
 }
 
-.pdf-viewer__highlight {
+.PdfViewer .pdfViewer .pdf-viewer__highlight {
   position: absolute;
+  box-sizing: border-box;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  background-color: color-mix(in srgb, currentColor 30%, transparent);
 }
 
 .pdf-viewer__content {

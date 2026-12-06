@@ -19,7 +19,7 @@ export const ActionButton = (
     | {
         state: ReturnType<typeof getActionButtonState>;
         table: DBSchemaTable;
-        cardHeaderIcon?: string;
+        compactJob?: boolean;
       },
 ) => {
   const [triggerButton, setTriggerButton] = useState<HTMLButtonElement>();
@@ -33,10 +33,10 @@ export const ActionButton = (
   const { action, row, queryRow, stored } = state ?? {};
   const values = state?.values ?? functionOptions?.action.defaultValue ?? {};
   const text = state?.text ?? (functionOptions?.title || values.text || "Run");
-  const headerIcon = tableAction?.cardHeaderIcon;
-  const icon = headerIcon ?? values.icon;
+  const compactJob = tableAction?.compactJob;
+  const icon = values.icon || (compactJob ? "CheckCircleOutline" : undefined);
   const isIconOnly =
-    !!headerIcon || (!tableAction && !!icon && values.text === "");
+    !!compactJob || (!tableAction && !!icon && values.text === "");
   const matchesLookup = state?.matchesLookup ?? true;
   const record =
     action && row && queryRow && tableAction ?
@@ -56,7 +56,7 @@ export const ActionButton = (
         <Btn
           size={tableAction ? "small" : undefined}
           color={values.color ?? "action"}
-          variant={headerIcon ? "text" : (values.variant ?? "filled")}
+          variant={compactJob ? "text" : (values.variant ?? "filled")}
           loading={values.isLoading ? "allow-clicking" : false}
           title={text}
           aria-label={isIconOnly ? text : undefined}

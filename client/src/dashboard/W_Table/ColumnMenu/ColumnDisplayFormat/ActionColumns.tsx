@@ -46,18 +46,17 @@ export const getCardActionColumns = (
 
     const bodyButtons: React.ReactElement[] = [];
     for (const { key, state, headerKey } of actions) {
-      const headerIcon =
-        (state.matchesLookup && state.values.cardHeaderIcon?.trim()) ||
-        undefined;
+      const placement = state.values.cardPlacement ?? state.defaultJobPlacement;
+      const inHeader = state.matchesLookup && placement === "header";
       const button = (
         <ActionButton
           key={key}
           state={state}
           table={table}
-          cardHeaderIcon={headerIcon}
+          compactJob={inHeader && !state.values.cardPlacement}
         />
       );
-      if (!headerIcon) {
+      if (!inHeader) {
         bodyButtons.push(button);
       } else if (state.stored || !headerButtons.has(headerKey)) {
         headerButtons.set(headerKey, button);

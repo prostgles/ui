@@ -1,4 +1,5 @@
 import {
+  type annotationsTableColumns,
   getFilePagesTableName,
   type TableOptions,
 } from "@common/managedTableSchema";
@@ -66,9 +67,9 @@ const fileTableOptions: TableOptions = {
     },
     storage_key: { show: false },
     etag: { show: false },
-    cloud_url: { show: false },
+    cloud_url: { show: false, renderAs: { type: "URL" } },
     local_file_path: { show: false },
-    signed_url: { show: false },
+    signed_url: { show: false, renderAs: { type: "URL" } },
     signed_url_expires: { show: false },
     deleted: { show: false },
     deleted_from_storage: { show: false },
@@ -88,11 +89,17 @@ const annotationsTableOptions: TableOptions = {
   managedTableType: "file-annotations",
   sort: undefined,
   columns: {
+    color: { renderAs: { type: "Color" } },
     end_page: { show: false },
     start_text: { show: false },
     end_text: { show: false },
     text_selections: { show: false },
-  },
+  } satisfies Partial<
+    Pick<
+      NonNullable<TableOptions["columns"]>,
+      keyof typeof annotationsTableColumns
+    >
+  >,
   card: {
     headerColumn: "name",
     subHeaderColumn: "text",
