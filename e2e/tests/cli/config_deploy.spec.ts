@@ -1789,9 +1789,9 @@ module.exports.functions = {
       .toBe(42);
     const { connection: sibling } = await state.methods!.createConnection!({
       connection: {
-        ...connection,
-        id: undefined,
         name: "permission-sync-sibling",
+        type: "Connection URI",
+        db_conn: connection.db_conn,
       },
       origin: deployment.endpoint,
     });
