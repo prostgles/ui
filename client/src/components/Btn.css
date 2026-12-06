@@ -196,16 +196,16 @@ button.fade-in,
   background: var(--bg-color-0);
 }
 .btn-outline:hover {
-  background: var(--filled-bg);
-  border-color: var(--filled-bg) !important;
-  color: white;
+  background: var(--faded-bg);
 }
 
-:root {
-  --btn-hover-bg: #dbdbdb;
+.btn-select {
+  background: var(--bg-color-0);
+  border: 1px solid var(--gray-300);
+  color: var(--text-0);
 }
-:root.dark-theme {
-  --btn-hover-bg: var(--li-hover-bg);
+.dark-theme .btn-select {
+  border-color: var(--b-default);
 }
 
 .btn-default,
@@ -213,12 +213,18 @@ button.fade-in,
 .btn-text {
   color: var(--color);
 }
-.btn-default:hover {
-  filter: brightness(1.5);
+.btn-default:hover,
+.btn-icon:hover {
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
-.btn-icon:hover {
-  background: var(--btn-hover-bg);
+.btn-card {
+  border: 1px solid var(--b-color);
+  border-radius: 0.5em;
+  color: inherit;
+}
+.btn-card:hover {
+  border-color: var(--active);
 }
 
 .btn-faded {

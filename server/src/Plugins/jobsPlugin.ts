@@ -1,0 +1,289 @@
+import { CHIP_COLOR_NAMES } from "@common/ColumnConfig/chipColors";
+import {
+  DEFAULT_JOB_ICON,
+  jobQueuedAgoColumn,
+  type JobDisplay,
+  type TableOptions,
+} from "@common/managedTableSchema";
+import type { FunctionOptionsMap } from "@common/functionOptions";
+import type { FunctionDefinitionWithDisplay } from "../cli/overrides/defineFunction";
+import type { SchemaConfig } from "../schemaConfig";
+import type { JobRecord, JobStatus } from "prostgles-server";
+import { mergeDefinitions } from "./mergeDefinitions";
+import type { PluginDefinition } from "./Plugins";
+
+export const getJobsPlugin = ({
+  tableName,
+  jobs,
+  functions,
+  functionOptions,
+  plugins,
+  hasLocalUsersTable,
+}: Pick<SchemaConfig, "jobs" | "functions"> & {
+  tableName: string;
+  functionOptions: FunctionOptionsMap | null | undefined;
+  plugins: PluginDefinition[];
+  hasLocalUsersTable: boolean;
+}):
+  | (PluginDefinition & {
+      jobs: NonNullable<SchemaConfig["jobs"]>;
+      displays: Record<string, JobDisplay>;
+    })
+  | undefined => {
+  let definitions = jobs?.definitions;
+  for (const plugin of plugins) {
+    definitions = mergeDefinitions(definitions, plugin.jobDefinitions, "Job");
+  }
+  if (!definitions) return;
+
+  const startOptions = new Map<string, Partial<JobDisplay>>();
+  for (const source of [
+    ...plugins,
+    { functions, functionOptions: undefined },
+  ]) {
+    const controls = Object.values(source.functions ?? {}).flatMap((group) =>
+      Object.entries<FunctionDefinitionWithDisplay>(group.functions),
+    );
+    for (const [name, { jobControl, display }] of controls) {
+      if (!jobControl || startOptions.has(jobControl.jobName)) continue;
+      const { operation } = jobControl;
+      if (
+        typeof operation === "string" ?
+          operation !== "startOrRetry"
+        : !operation.includes("startOrRetry")
+      )
+        continue;
+      const configured = functionOptions?.[name];
+      const published = source.functionOptions?.[name];
+      const button = {
+        ...display?.action?.defaultValue,
+        ...published?.action?.defaultValue,
+        ...configured?.action?.defaultValue,
+      };
+      const title =
+        configured?.title ?? published?.title ?? display?.title ?? button.text;
+      if (title || button.icon || button.color) {
+        startOptions.set(jobControl.jobName, {
+          title,
+          icon: button.icon,
+          color: button.color,
+        });
+      }
+    }
+  }
+  const displays = Object.fromEntries(
+    Object.entries(definitions).map(([name, job]) => {
+      const options = startOptions.get(name);
+      return [
+        name,
+        {
+          title: job.display?.title ?? options?.title ?? name,
+          icon: job.display?.icon ?? options?.icon ?? DEFAULT_JOB_ICON,
+          color: job.display?.color ?? options?.color,
+        } satisfies JobDisplay,
+      ] as const;
+    }),
+  );
+  return {
+    jobs: { ...jobs, tableName, definitions },
+    displays,
+    tableConfig:
+      hasLocalUsersTable ?
+        {
+          [tableName]: {
+            columns: { user_id: "UUID" },
+            constraints: {
+              [getJobUserForeignKeyName(tableName)]:
+                `FOREIGN KEY (user_id) REFERENCES users(id)${jobs?.userForeignKey ? " NOT VALID" : ""}`,
+            },
+          },
+        }
+      : undefined,
+    tableOptions: {
+      [tableName]: getJobsTableOptions(displays),
+    },
+  };
+};
+
+export const getJobUserForeignKeyName = (tableName: string) =>
+  `${tableName}_user_id_fkey`;
+
+const jobStatusColors = {
+  pending: "yellow",
+  running: "blue",
+  succeeded: "green",
+  failed: "red",
+  cancelled: "gray",
+} satisfies Record<JobStatus, keyof typeof CHIP_COLOR_NAMES>;
+
+const jobAgeFormat = {
+  type: "Age",
+  params: { variant: "short", showAgo: true, showTimestamp: true },
+} as const;
+
+const jobTitleColumn = "job_title";
+
+const getJobsTableOptions = (
+  displays: Record<string, JobDisplay>,
+): TableOptions => ({
+  label: "Jobs",
+  icon: DEFAULT_JOB_ICON,
+  managedTableType: "jobs",
+  rowIconColumn: undefined,
+  defaultColumns: [
+    jobTitleColumn,
+    "status",
+    "progress_message",
+    "progress_numeric",
+    "attempts",
+    "created_at",
+    "duration",
+    "error",
+    "output",
+  ] satisfies (keyof JobRecord | "duration" | typeof jobTitleColumn)[],
+  sort: [{ key: "created_at", asc: false }],
+  referenceDisplay: { columns: [{ name: "status" }] },
+  card: {
+    headerColumn: jobTitleColumn,
+    subHeaderColumn: "status",
+    summaryFields: [
+      "progress_numeric",
+      "attempts",
+      "created_at",
+      "duration",
+      "error",
+      "output",
+      "progress_message",
+    ],
+    layoutSections: [
+      {
+        items: [
+          "id",
+          "started_at",
+          "finished_at",
+          "target_table",
+          "target_row_pkey",
+          "params",
+          "user_id",
+        ],
+      },
+    ],
+  },
+  columns: {
+    id: { label: "Job ID" },
+    job_name: { label: "Job name" },
+    [jobTitleColumn]: {
+      label: "Job",
+      width: 220,
+      renderAs: {
+        type: "Mapped",
+        params: {
+          column: "job_name" satisfies keyof JobRecord,
+          values: displays,
+          defaultIcon: DEFAULT_JOB_ICON,
+        },
+      },
+    },
+    status: {
+      label: "Status",
+      width: 120,
+      style: {
+        type: "Conditional",
+        conditions: Object.entries(jobStatusColors).map(
+          ([condition, color]) => {
+            const style = CHIP_COLOR_NAMES[color];
+            return {
+              operator: "=",
+              condition,
+              chipColor: style.color,
+              textColor: style.textColor,
+              borderColor: style.borderColor,
+            };
+          },
+        ),
+      },
+    },
+    progress_message: { label: "Progress message", width: 260 },
+    progress_numeric: { label: "Progress", width: 180 },
+    attempts: { label: "Attempts", width: 100 },
+    created_at: { label: "Queued", width: 160, renderAs: jobAgeFormat },
+    [jobQueuedAgoColumn.name]: {
+      label: "Queued",
+      computedConfig: {
+        column: jobQueuedAgoColumn.sourceColumn,
+        tsDataType: "string",
+        udt_name: "timestamptz",
+        funcDef: { key: "$column", label: "Queued", subLabel: "" },
+      },
+      renderAs: {
+        ...jobAgeFormat,
+        params: { ...jobAgeFormat.params, showTimestamp: false },
+      },
+    },
+    started_at: { label: "Started", width: 160, renderAs: jobAgeFormat },
+    finished_at: { label: "Finished", width: 160, renderAs: jobAgeFormat },
+    duration: {
+      label: "Duration",
+      width: 140,
+      renderAs: {
+        type: "Stopwatch",
+        params: { startColumn: "started_at", endColumn: "finished_at" },
+      },
+      computedConfig: {
+        column: "finished_at",
+        tsDataType: "any",
+        udt_name: "interval",
+        funcDef: {
+          key: "$duration",
+          label: "Duration",
+          subLabel:
+            "Duration of the latest attempt, excluding queue and retry waits",
+        },
+        args: { $duration: { otherColumn: "started_at" } },
+      },
+    },
+    error: {
+      label: "Error",
+      width: 320,
+      renderAs: { type: "JSON Summary", params: { path: ["message"] } },
+      style: {
+        type: "Fixed",
+        textColor: CHIP_COLOR_NAMES.red.textColor,
+        chipColor: CHIP_COLOR_NAMES.red.color,
+      },
+    },
+    output: {
+      label: "Output",
+      width: 140,
+      renderAs: { type: "JSON Summary", params: { path: [] } },
+    },
+    target_table: { label: "Target table" },
+    target_row_pkey: { label: "Target row" },
+    params: { label: "Parameters" },
+    user_id: { label: "User" },
+    occurrence: { label: "Occurrence", renderAs: jobAgeFormat },
+    reason: { label: "Reason" },
+    max_attempts: { label: "Maximum attempts" },
+    delay_ms: { label: "Retry delay (ms)" },
+    backoff: { label: "Retry backoff" },
+    cancel_requested: { label: "Cancellation requested" },
+    checkpoint: { label: "Checkpoint" },
+    has_checkpoint: { label: "Has checkpoint" },
+    run_at: { label: "Run at", renderAs: jobAgeFormat },
+    lease_token: { label: "Lease token" },
+    locked_until: {
+      label: "Locked until",
+      renderAs: jobAgeFormat,
+    },
+    max_stalled_count: { label: "Maximum stalled attempts" },
+    stalled_count: { label: "Stalled attempts" },
+  } satisfies Partial<
+    Record<
+      | keyof JobRecord
+      | "duration"
+      | typeof jobTitleColumn
+      | typeof jobQueuedAgoColumn.name,
+      NonNullable<NonNullable<TableOptions["columns"]>[string]>
+    >
+  >,
+});

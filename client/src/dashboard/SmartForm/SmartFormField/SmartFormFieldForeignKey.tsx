@@ -2,16 +2,16 @@ import { sliceText } from "@common/utils";
 import Btn from "@components/Btn";
 import { FileInput } from "@components/FileInput/FileInput";
 import { FlexRow, FlexRowWrap } from "@components/Flex";
-import { Select, type FullOption } from "@components/Select/Select";
+import { LookupSelect, useLookupOptions } from "@components/Select/LookupSelect";
+import type { OptionKey } from "@components/Select/Select";
 import { mdiClose } from "@mdi/js";
-import { useMemoDeep } from "prostgles-client/dist/prostgles";
 import {
   isDefined,
   isObject,
   pickKeys,
   type ValidatedColumnInfo,
 } from "prostgles-types";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   type ColumnData,
   NewRowDataHandler,
@@ -20,7 +20,6 @@ import { RenderValue } from "./RenderValue";
 import type { SmartColumnInfo, SmartFormFieldProps } from "./SmartFormField";
 import { type SmartFormFieldLinkedDataInsertState } from "./SmartFormFieldLinkedData";
 import { fetchForeignKeyOptions } from "./fetchForeignKeyOptions";
-import { useIsMounted } from "prostgles-client";
 
 export type SmartFormFieldForeignKeyProps = Pick<
   SmartFormFieldProps,
@@ -31,6 +30,7 @@ export type SmartFormFieldForeignKeyProps = Pick<
       references: NonNullable<ValidatedColumnInfo["references"]>;
     };
     onChange: (newValue: ColumnData) => Promise<void> | void;
+    onAutofill: ((key: NonNullable<OptionKey>) => void) | undefined;
     readOnly: boolean;
     newRowDataHandler: NewRowDataHandler;
     id: string;
@@ -44,6 +44,7 @@ export const SmartFormFieldForeignKey = (
     column,
     db,
     onChange,
+    onAutofill,
     tables,
     value,
     row,
@@ -53,56 +54,39 @@ export const SmartFormFieldForeignKey = (
     setShowNestedInsertForm,
   } = props;
 
-  const [fullOptions, setFullOptions] = useState<FullOption[]>();
-  const getIsMounted = useIsMounted();
+  const [term, setTerm] = useState("");
   const newValue = newRowDataHandler.getNewRow()[column.name];
 
   const isUpsertingFile = column.file && isObject(newValue);
+  const isNestedInsert = newValue?.type === "nested-column";
   const rowWithFKeyVals = useMemo(() => {
     if (!row) return;
     const fkeyColNames = column.references
       .map((ref) => ref.cols)
       .filter(isDefined)
       .flat()
-      .filter((c) => {
+      .filter((refColumn) => {
         /** Exclude file insert data */
-        return !isUpsertingFile || c !== column.name;
+        return (
+          (!isNestedInsert && !isUpsertingFile) || refColumn !== column.name
+        );
       });
     return pickKeys(row, fkeyColNames);
-  }, [row, column, isUpsertingFile]);
+  }, [row, column, isNestedInsert, isUpsertingFile]);
 
-  const rowWithFKeyValsMemo = useMemoDeep(
-    () => rowWithFKeyVals,
-    [rowWithFKeyVals],
+  const { options: fullOptions, canAutofill } = useLookupOptions(
+    fetchForeignKeyOptions,
+    { column, db, table, tables, row: rowWithFKeyVals, term },
   );
-  const onSearchOptions = useCallback(
-    async (term: string) => {
-      const options = await fetchForeignKeyOptions({
-        column,
-        db,
-        table,
-        tables,
-        row: rowWithFKeyValsMemo,
-        term,
-      });
-      if (!getIsMounted()) return;
-      setFullOptions(options);
-    },
-    [column, db, table, tables, rowWithFKeyValsMemo, getIsMounted],
-  );
-
-  useEffect(() => {
-    void onSearchOptions("");
-  }, [value, onSearchOptions]);
 
   const valueStyle = {
     fontSize: "16px",
     fontWeight: 500,
-    paddingLeft: "6px 0",
+    lineHeight: "1em",
   };
 
   const selectedOption = fullOptions?.find((o) => o.key === value);
-
+  const { label, subLabel, leftContent } = selectedOption ?? {};
   const paddingValue = 0;
   const isNullOrEmpty = value === null || value === undefined;
 
@@ -114,17 +98,21 @@ export const SmartFormFieldForeignKey = (
         padding: isNullOrEmpty && !readOnly ? 0 : `${paddingValue} 0`,
       }}
     >
-      {column.file ? null : selectedOption?.leftContent}
+      {column.file ? null : leftContent}
       <div className="text-ellipsis max-w-fit" style={valueStyle}>
         <RenderValue
-          value={value}
-          column={column}
+          value={label ?? value}
+          column={
+            column.udt_name === "uuid" || isDefined(label) ?
+              { ...column, tsDataType: "string", udt_name: "text" }
+            : column
+          }
           showTitle={false}
           maxLength={30}
           getValues={undefined}
         />
       </div>
-      {isDefined(selectedOption?.subLabel) && (
+      {isDefined(subLabel) && (
         <div
           className="SmartFormFieldForeignKey.subLabel ta-left text-ellipsis"
           style={{
@@ -134,7 +122,7 @@ export const SmartFormFieldForeignKey = (
             maxWidth: "300px",
           }}
         >
-          {selectedOption.subLabel}
+          {subLabel}
         </div>
       )}
     </FlexRowWrap>
@@ -184,10 +172,12 @@ export const SmartFormFieldForeignKey = (
     const newDataText = sliceText(
       Object.entries(referencedInsertDataObj ?? {})
         .map(([k, v]) =>
-          isObject(v) ? `{ ${k} }`
+          v === undefined ? undefined
+          : isObject(v) ? `{ ${k} }`
           : Array.isArray(v) ? `[{ ${k} }]`
           : v?.toString(),
         )
+        .filter(isDefined)
         .join(", "),
       60,
     );
@@ -219,24 +209,25 @@ export const SmartFormFieldForeignKey = (
   }
 
   return (
-    <Select
-      className="SmartFormFieldForeignKey FormField_Select noselect formfield-bg-color"
+    <LookupSelect
+      autofill={!!onAutofill && canAutofill && !newValue}
+      onAutofill={onAutofill}
+      className="SmartFormFieldForeignKey FormField_Select noselect"
       variant="div"
       data-command="SmartFormFieldForeignKey"
       fullOptions={fullOptions ?? []}
-      onSearch={onSearchOptions}
+      onSearch={setTerm}
       onChange={(newVal) => onChange({ type: "column", value: newVal })}
       value={value}
       labelAsValue={true}
       btnProps={{
         id,
+        variant: "select",
         children: displayValue,
         style: {
           justifyContent: "space-between",
           flex: 1,
           paddingLeft: "6px",
-          /** Handled by the parent FormField wrapper .focus-border */
-          outline: "unset",
         },
       }}
     />

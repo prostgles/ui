@@ -1,5 +1,7 @@
-import { classOverride, FlexCol } from "@components/Flex";
+import { classOverride, FlexCol, FlexRow } from "@components/Flex";
 import { Label } from "@components/Label";
+import type { FilesTableRow } from "@components/MediaViewer/managedTableUtils";
+import { MediaViewer } from "@components/MediaViewer/MediaViewer";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import {
   getPossibleNestedInsert,
@@ -7,10 +9,12 @@ import {
   type AnyObject,
 } from "prostgles-types";
 import React, { useMemo } from "react";
+import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { DBSchemaTablesWJoins } from "../Dashboard/dashboardUtils";
 import type { SmartFormProps } from "./SmartForm";
 import {
   SmartFormField,
+  SmartFormFieldIcon,
   type SmartColumnInfo,
 } from "./SmartFormField/SmartFormField";
 import { SmartFormFileSection } from "./SmartFormFileSection";
@@ -33,7 +37,7 @@ type P = Pick<
   | "methods"
 > &
   SmartFormModeState &
-  Pick<SmartFormState, "error" | "errors"> & {
+  Pick<SmartFormState, "error" | "errors" | "setForeignKeyDefault"> & {
     newRowDataHandler: NewRowDataHandler;
     newRowData: NewRow | undefined;
     row: AnyObject;
@@ -73,10 +77,37 @@ export const SmartFormFieldList = (props: P) => {
     });
   }, [displayedColumns, tables]);
 
+  const fileSection =
+    (
+      table.isFileTable &&
+      table.fileTableName &&
+      (modeType === "insert" ||
+        (mode.type === "update" && mode.tableHandlerUpdate))
+    ) ?
+      <SmartFormFileSection
+        {...props}
+        key={row.id ?? tableName}
+        table={table}
+        newRowDataHandler={newRowDataHandler}
+        row={row as Required<FilesTableRow>}
+        mode={mode}
+      />
+    : table.isFileTable && typeof row.id === "string" ?
+      <MediaViewer
+        fileId={row.id}
+        style={{ width: "100%", height: "auto", flex: "none" }}
+      />
+    : null;
+
+  const documentViewerButton = table.isFileTable && (
+    <DoclingDocumentViewerPopupBtn fileRow={row} db={db} tables={tables} />
+  );
+
   return (
     <ScrollFade
       className={classOverride(
-        "SmartFormFieldList flex-col f-1 o-auto min-h-0 min-w-0 pb-1 gap-1 pl-1 pr-2",
+        "SmartFormFieldList flex-col f-1 o-auto min-h-0 min-w-0 pb-1 gap-1 pl-1 pr-2" +
+          (props.asPopup ? " pt-1" : ""),
         contentClassname,
       )}
     >
@@ -96,16 +127,18 @@ export const SmartFormFieldList = (props: P) => {
           geoJsonLayersDataFilterSignature=""
         />
       )} */}
-      {table.isFileTable && table.fileTableName && (
-        <SmartFormFileSection
-          {...props}
-          table={table}
-          newRowDataHandler={newRowDataHandler}
-          row={row}
-          mode={mode}
-          mediaTableName={table.fileTableName}
-        />
-      )}
+      {fileSection ?
+        <FlexRow className="gap-0 f-0 min-w-0">
+          <SmartFormFieldIcon
+            icon={undefined}
+            someColumnsHaveIcons={someColumnsHaveIcons}
+          />
+          <FlexCol className="f-1 min-w-0">
+            {fileSection}
+            {documentViewerButton}
+          </FlexCol>
+        </FlexRow>
+      : documentViewerButton}
       {displayedColumns.map((c, i) => {
         const rawValue = row[c.name];
         const newValue = newRowData?.[c.name];
@@ -120,7 +153,11 @@ export const SmartFormFieldList = (props: P) => {
             }),
           );
           return (
-            <FlexCol key={c.name} style={formFieldStyle} className="gap-p25">
+            <FlexCol
+              key={c.name}
+              style={formFieldStyle}
+              className="SmartFormField_CustomRender gap-p25"
+            >
               <Label variant="normal">{c.label}</Label>
               {columnNode}
             </FlexCol>
@@ -157,6 +194,7 @@ export const SmartFormFieldList = (props: P) => {
             style={formFieldStyle}
             enableInsert={enableInsert}
             newRowDataHandler={newRowDataHandler}
+            setForeignKeyDefault={props.setForeignKeyDefault}
             someColumnsHaveIcons={someColumnsHaveIcons}
           />
         );

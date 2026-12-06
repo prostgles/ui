@@ -3,9 +3,9 @@ import { getEntries } from "@common/utils";
 import type { CreateContainerParams } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas";
 import { callMCPServerTool } from "@src/McpHub/callMCPServerTool";
 import { isDocker } from "@src/McpHub/utils";
+import { getDockerRuntime } from "@src/dockerRuntime";
 import { statePrgl } from "@src/init/startProstgles";
 import { isPortFree } from "@src/utils/isPortFree";
-import { execSync } from "child_process";
 import express, {
   json,
   Request,
@@ -28,17 +28,22 @@ import { getDockerGatewayIP } from "./getDockerGatewayIP";
 import { createSessionSecret } from "@src/authConfig/sessionUtils";
 import { tout } from "@src/utils/tout";
 import type { DBSSchemaForInsert } from "@common/publishUtils";
+import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
+import { getMCPFullToolName } from "@common/mcpUtils";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 const PREFERRED_PORT = 3089;
 const DEFAULT_GATEWAY_IP = "0.0.0.0" as const;
 const MCP_PROXY_PREFIX = "/mcp-proxy/:secret" as const;
 
 let dockerMCPServerProxy:
-  | ReturnType<typeof createDockerMCPServerProxy>
-  | undefined;
+  ReturnType<typeof createDockerMCPServerProxy> | undefined;
+
+/* Lazy listeners must inherit startup context, not the first workflow's execution. */
+const runInStartupContext = AsyncLocalStorage.snapshot();
 
 export const getOrCreateDockerMCPServerProxy = async () => {
-  dockerMCPServerProxy ??= createDockerMCPServerProxy();
+  dockerMCPServerProxy ??= runInStartupContext(createDockerMCPServerProxy);
   return dockerMCPServerProxy;
 };
 export const getDockerMCPServerProxy = () => dockerMCPServerProxy;
@@ -47,10 +52,6 @@ export const getDockerMCPServerProxy = () => dockerMCPServerProxy;
  * A separate server is used to improve security
  */
 const createDockerMCPServerProxy = async () => {
-  const dockerVersion = execSync("docker --version").toString();
-  if (!dockerVersion) {
-    throw new Error("Docker not installed");
-  }
   const app = express();
 
   app.use(json({ limit: "1000mb" }));
@@ -59,19 +60,14 @@ const createDockerMCPServerProxy = async () => {
   const scopedProxyRouter = express.Router({ mergeParams: true });
 
   const authContextMiddleware: RequestHandler = (req, res, next) => {
-    const { secret } = req.params as { secret?: string };
-    const ip = req.ip || req.socket.remoteAddress || "";
-
+    const secret = req.params.secret;
     const authContext =
-      secret ?
-        dockerContainerAuthRegistry.getContainerFromSecret(secret.toString())
-      : dockerContainerAuthRegistry.getContainerFromIP(ip);
+      typeof secret === "string" ?
+        dockerContainerAuthRegistry.getContainerFromSecret(secret)
+      : undefined;
     if (!authContext) {
       return res.status(HTTP_FAIL_CODES.UNAUTHORIZED).json({
-        error:
-          secret ?
-            "Container and/or Chat not found for provided MCP secret"
-          : "Container and/or Chat not found for the given IP address: " + ip,
+        error: "No active container for the supplied MCP secret",
       });
     }
     res.locals.authContext = { ...authContext, timestamp: new Date() };
@@ -90,6 +86,7 @@ const createDockerMCPServerProxy = async () => {
       user,
       mcpToolsScope,
       timestamp,
+      jobRunId,
     } = authContext;
 
     const matchedRequestHandler = getEntries(requestHandlers ?? {}).find(
@@ -113,6 +110,7 @@ const createDockerMCPServerProxy = async () => {
           mcpToolsScope,
           user,
           timestamp,
+          jobRunId,
         },
         req,
         res,
@@ -137,13 +135,12 @@ const createDockerMCPServerProxy = async () => {
   const preferredPortIsFree = await isPortFree(PREFERRED_PORT);
 
   await createBridgeInternalDockerNetwork();
-  const bridgeGatewayIP = getDockerGatewayIP("bridge");
-  const bridgeInternalGatewayIP = getDockerGatewayIP("bridge-internal");
+  const bridgeGatewayIP =
+    isDocker ? DEFAULT_GATEWAY_IP : getDockerGatewayIP("bridge");
+  const bridgeInternalGatewayIP =
+    isDocker ? DEFAULT_GATEWAY_IP : getDockerGatewayIP("bridge-internal");
   const gateways =
-    (
-      isDocker ||
-      [bridgeGatewayIP, bridgeInternalGatewayIP].includes(DEFAULT_GATEWAY_IP)
-    ) ?
+    [bridgeGatewayIP, bridgeInternalGatewayIP].includes(DEFAULT_GATEWAY_IP) ?
       [
         {
           network: "all" as const,
@@ -226,7 +223,7 @@ const createDockerMCPServerProxy = async () => {
         : bridgeGatewayIP;
       const baseUrl =
         isDocker ?
-          `http://prostgles-ui-docker-mcp:${port}`
+          `http://${getDockerRuntime().mcpHostname}:${port}`
         : `http://${gateway}:${port}`;
       return baseUrl;
     },
@@ -244,7 +241,7 @@ const mcpRequestHandler: RequestHandler = async (
 ) => {
   const { server_name = "", tool_name } = req.params;
   try {
-    const { user, sid_token, mcpToolsScope, timestamp } = res.locals
+    const { user, sid_token, mcpToolsScope, timestamp, jobRunId } = res.locals
       .authContext as ContainerProxyContext;
     const called_at = timestamp;
     if (!mcpToolsScope) {
@@ -286,9 +283,13 @@ const mcpRequestHandler: RequestHandler = async (
       });
     }
     if (server_name === "prostgles-ui") {
-      return res.status(HTTP_FAIL_CODES.BAD_REQUEST).json({
-        error: `Tool server "prostgles-ui" is reserved for internal use and cannot be called directly.`,
-      });
+      const uiToolName =
+        tool_name as keyof (typeof PROSTGLES_MCP_SERVERS_AND_TOOLS)["prostgles-ui"];
+      if (uiToolName === "create_agentic_workflow") {
+        return res.status(HTTP_FAIL_CODES.BAD_REQUEST).json({
+          error: `Tool server ${JSON.stringify(getMCPFullToolName(server_name, tool_name))} cannot be called from a container.`,
+        });
+      }
     }
     const timeoutMinutes = 5;
     const waitForApprovalTimeout = timeoutMinutes * 60 * 1000;
@@ -308,7 +309,7 @@ const mcpRequestHandler: RequestHandler = async (
           input: req.body,
           source: {
             type: "proxy",
-            parentToolUseMessageId: String(messageId),
+            parentToolUseMessageId: messageId ?? null,
           },
         } satisfies DBSSchemaForInsert["mcp_tool_approval_requests"],
         { returning: "*" },
@@ -356,6 +357,7 @@ const mcpRequestHandler: RequestHandler = async (
       mcp_tool_approval_requests_id: approvalRequestId,
       messageId,
       called_at,
+      jobRunId,
     })
       .then((result) => {
         res.status(result.isError ? HTTP_FAIL_CODES.BAD_REQUEST : 200).json(

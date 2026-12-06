@@ -2,6 +2,13 @@ import type { GeneratedFunctionSchema } from "@common/DBGeneratedSchema";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import type { DBS } from "@src/index";
+import {
+  getAgentErrorMessage,
+  getChatStopMessage,
+  getLastAgentToolCalls,
+  setAgentFailureIfRunning,
+} from "@src/serverFunctions/askLLM/agentFailure";
+import { stopAskLLM } from "@src/serverFunctions/askLLM/askLLM";
 import { tout } from "@src/utils/tout";
 import type { getValidatedMcpServerToolsAllowed } from "./agenticWorkflow/definitionValidation/getValidatedMcpServerToolsAllowed";
 import type { getAgentConfigWithDefaults } from "./agenticWorkflow/proxyHandlers/getAgentConfigWithDefaults";
@@ -15,14 +22,15 @@ export const startAgent = async (
     configWithDefaults,
     autoApproveAllTools,
     requestTimestamp,
+    databaseAccess,
   }: {
     name: string;
     toolsWithInfo:
-      | undefined
-      | Awaited<ReturnType<typeof getValidatedMcpServerToolsAllowed>>;
+      undefined | Awaited<ReturnType<typeof getValidatedMcpServerToolsAllowed>>;
     configWithDefaults: Awaited<ReturnType<typeof getAgentConfigWithDefaults>>;
     autoApproveAllTools: boolean;
     requestTimestamp: Date;
+    databaseAccess?: DBSSchema["llm_chats"]["db_data_permissions"];
   },
   {
     dbs,
@@ -34,16 +42,23 @@ export const startAgent = async (
     started,
     timeout,
     messageId,
+    workflowRunId,
   }: {
     dbs: DBS;
     userId: string;
-    chatId: number;
+    chatId?: number;
+    workflowRunId?: number;
     connectionId: string;
     askLLM: GeneratedFunctionSchema["askLLM"];
     signal: AbortSignal | undefined;
     timeout: number;
     started: number;
-    messageId: string | number;
+    messageId?: string | number;
+  },
+  relatedRecord?: {
+    tableName: string;
+    rowParts: Record<string, any>[];
+    functionName?: string;
   },
 ) => {
   const {
@@ -60,8 +75,10 @@ export const startAgent = async (
       name,
       user_id: userId,
       parent_chat_id: chatId,
+      parent_agentic_workflow_run_id: workflowRunId,
       parent_chat_message_id: messageId,
       connection_id: connectionId,
+      db_data_permissions: databaseAccess,
       agent_info: {
         type: "agent",
         name,
@@ -76,17 +93,18 @@ export const startAgent = async (
           `\n`,
           `You must use the ${Object.values(AGENT_GOAL_TOOL_NAMES)} tools to return your final answer or bail out, and the output of that tool must match the expected output schema.`,
           "",
-          "Below is your prompt:",
+          "Below is your prompt:\n\n",
           prompt /* provided as first message */,
         ].join("\n"),
         outputSchema,
         maxIterations,
+        relatedRecord,
       },
       model: model.id,
       max_total_cost_usd: maxCostUSD.toString(),
       extra_body: {
         max_tokens: maxTokens,
-        temperature,
+        ...(temperature !== undefined && { temperature }),
       },
       created: requestTimestamp.toISOString(),
       /**
@@ -96,65 +114,93 @@ export const startAgent = async (
     } satisfies DBSSchemaForInsert["llm_chats"],
     { returning: "*" },
   );
-  if (toolsWithInfo?.length) {
-    await dbs.llm_chats_allowed_mcp_tools.insertMany(
-      toolsWithInfo.map(({ id, server_name, configId }) => {
-        return {
-          chat_id: agentChat.id,
-          tool_id: id,
-          server_name,
-          auto_approve: autoApproveAllTools,
-          server_config_id: configId,
-        } satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"];
-      }),
-    );
-  }
-
-  await askLLM({
-    chatId: agentChat.id,
-    type: "new-message",
-    userMessage: [
-      {
-        type: "text",
-        text: agentInput || "continue",
-      },
-    ],
-    connectionId,
-    schema: "",
-  });
-
-  let chatStatus = null as DBSSchema["llm_chats"]["status"];
-  do {
-    if (Date.now() - started > timeout) {
-      throw new Error(
-        [
-          `Agent ${name} timed out after ${(timeout / 1000).toFixed(2)} seconds.`,
-          `chat id: ${agentChat.id}`,
-          `chat status: ${JSON.stringify(chatStatus)}`,
-        ].join("\n"),
+  let agentError: Error;
+  try {
+    if (toolsWithInfo?.length) {
+      await dbs.llm_chats_allowed_mcp_tools.insertMany(
+        toolsWithInfo.map(({ id, server_name, configId }) => {
+          return {
+            chat_id: agentChat.id,
+            tool_id: id,
+            server_name,
+            auto_approve: autoApproveAllTools,
+            server_config_id: configId ?? null,
+          } satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"];
+        }),
+        { onConflict: "DoUpdate" },
       );
     }
-    if (signal?.aborted) {
-      throw new Error(
-        `Agent ${name} stopped due to workflow execution being aborted.`,
-      );
+
+    /* The initial turn can still be waiting on a provider when the deadline expires. */
+    let initialTurnFailure: { error: unknown } | undefined;
+    void askLLM({
+      chatId: agentChat.id,
+      type: "new-message",
+      userMessage: [
+        {
+          type: "text",
+          text: agentInput || "continue",
+        },
+      ],
+      connectionId,
+      schema: "",
+    }).catch((error: unknown) => {
+      initialTurnFailure = { error };
+    });
+
+    while (true) {
+      const failure =
+        initialTurnFailure ? getAgentErrorMessage(initialTurnFailure.error)
+        : signal?.aborted ? "workflow execution was aborted."
+        : Date.now() - started > timeout ?
+          `timed out after ${timeout / 1000} seconds.`
+        : undefined;
+      const failedChat =
+        failure === undefined ? undefined : (
+          await setAgentFailureIfRunning(dbs, agentChat, failure)
+        );
+      const chat =
+        failedChat ??
+        (await dbs.llm_chats.findOne(
+          { id: agentChat.id },
+          { select: { status: 1 } },
+        ));
+      if (!chat) throw new Error(`Agent ${name} chat no longer exists`);
+      const { status } = chat;
+      if (status?.state === "goal-reached") return status.data;
+      if (status?.state === "stopped") {
+        agentError = Object.assign(
+          new Error(
+            `Agent ${name} stopped: ${getChatStopMessage(agentChat, status.reason)}`,
+          ),
+          { reason: status.reason },
+        );
+        break;
+      }
+      if (status && status.state !== "loading") {
+        const details =
+          status.data == null ? "" : ` Data: ${JSON.stringify(status.data)}`;
+        agentError = new Error(
+          `Agent ${name} failed: ${status.error}${details}`,
+        );
+        break;
+      }
+      await tout(500);
     }
-    await tout(500);
-    const chat = await dbs.llm_chats.findOne(
-      { id: agentChat.id },
-      { select: { status: 1 } },
-    );
-    chatStatus = chat?.status ?? null;
-  } while (!chatStatus || chatStatus.state === "loading");
-
-  if (chatStatus.state === "stopped") {
-    throw new Error(`Agent ${name} failed with error: ${chatStatus.reason}`);
+  } catch (error) {
+    agentError =
+      error instanceof Error ? error : new Error(getAgentErrorMessage(error));
+    await setAgentFailureIfRunning(dbs, agentChat, agentError.message);
   }
-
-  if (chatStatus.state === "goal-data-validation-failure") {
-    throw new Error(
-      `Agent ${name} failed because the output did not match the expected schema. Error details: ${chatStatus.error}, Output data: ${JSON.stringify(chatStatus.data)}`,
-    );
-  }
-  return chatStatus.data;
+  stopAskLLM(agentChat.id);
+  await dbs.mcp_tool_approval_requests.update(
+    {
+      chat_id: agentChat.id,
+      response: null,
+      source: { "@>": { type: "chat" } },
+    },
+    { response: "timed-out", updated: new Date() },
+  );
+  const lastToolCalls = await getLastAgentToolCalls(dbs, agentChat.id);
+  throw Object.assign(agentError, { chatId: agentChat.id, lastToolCalls });
 };

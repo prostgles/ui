@@ -1,4 +1,4 @@
-import { ROUTES } from "@common/utils";
+import { getConnectionPaths } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexRow } from "@components/Flex";
 import PopupMenu from "@components/PopupMenu";
@@ -89,7 +89,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
 
       {isAdmin && (
         <Btn
-          href={ROUTES.CONFIG + "/" + connection.id}
+          href={getConnectionPaths(connection).config}
           title={t.common["Configure"]}
           data-command="Connection.configure"
           titleAsLabel={isMobile}
@@ -103,7 +103,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
       {isAdmin && (
         <Btn
           data-command="Connection.edit"
-          href={ROUTES.EDIT_CONNECTION + "/" + connection.id}
+          href={getConnectionPaths(connection).edit}
           title={t.ConnectionActionBar["Edit connection"]}
           titleAsLabel={isMobile}
           className="  "

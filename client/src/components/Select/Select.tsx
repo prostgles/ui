@@ -1,9 +1,9 @@
-import React, { useMemo } from "react";
-import "./Select.css";
 import { sliceText } from "@common/utils";
+import React from "react";
 import type { TestSelectors } from "../../Testing";
 import RTComp from "../../dashboard/RTComp";
 import type { BtnProps } from "../Btn";
+import Btn, { getButtonFontSize } from "../Btn";
 import Chip from "../Chip";
 import { generateUniqueID } from "../FileInput/FileInput";
 import { FlexCol, FlexRow } from "../Flex";
@@ -17,8 +17,10 @@ import type {
   SearchListProps,
 } from "../SearchList/SearchList";
 import { SearchList } from "../SearchList/SearchList";
+import "./Select.css";
 import { SelectTriggerButton } from "./SelectTriggerButton";
-import Btn from "../Btn";
+
+export const SELECT_SEARCH_THRESHOLD = 15;
 
 export type OptionKey = string | number | boolean | Date | null | undefined;
 export type FullOption<O extends OptionKey = string> = Pick<
@@ -133,8 +135,7 @@ export type SelectState = {
   defaultSearch?: string;
 
   /**
-   * To prevent things moving around during multi selection
-   *    we will fire onChange after the popup is closed
+   * With static options, defer onChange until close to keep items from moving.
    */
   multiSelection?: unknown[];
   fixedBtnWidth?: number;
@@ -164,7 +165,7 @@ export class Select<
       label,
       variant = "div",
       onSearch,
-      noSearchLimit = 15,
+      noSearchLimit = SELECT_SEARCH_THRESHOLD,
       endOfResultsContent,
       multiSelect,
       asRow,
@@ -223,6 +224,9 @@ export class Select<
         label: o.label ?? ((o.label as any) === null ? "NULL" : ""),
       }))
       .toSorted((a, b) => {
+        if (!onSearch && fullOptions.length < noSearchLimit) {
+          return 0;
+        }
         /** Bring selected first */
         if (multiSelect) {
           if (a.checked && !b.checked) return -1;
@@ -266,7 +270,8 @@ export class Select<
           return;
         }
 
-        if (Array.isArray(newValue) && this.state.popupAnchor) {
+        /* Remote searches need current selections to retain them in new results. */
+        if (Array.isArray(newValue) && this.state.popupAnchor && !onSearch) {
           this.setState({ multiSelection: newValue });
         } else {
           onChangeFromProps(
@@ -274,8 +279,7 @@ export class Select<
             e,
             Array.isArray(newValue) ? undefined : (
               (fullOptions.find((fo) => fo.key === newValue) as
-                | FullOption<O>
-                | undefined)
+                FullOption<O> | undefined)
             ),
           );
         }
@@ -284,9 +288,12 @@ export class Select<
       onChange &&
       ((key: string, e: E) => {
         if (multiSelect) {
-          const selected = fullOptions
-            .filter((d) => d.checked)
-            .map((d) => d.key);
+          const selected =
+            Array.isArray(value) ? value : (
+              fullOptions
+                .filter((option) => option.checked)
+                .map((option) => option.key)
+            );
           if (selected.includes(key)) {
             onChange(
               selected.filter((k) => k !== key) as OptionType,
@@ -301,8 +308,7 @@ export class Select<
             key as OptionType,
             e,
             fullOptions.find((fo) => fo.key === key) as
-              | FullOption<O>
-              | undefined,
+              FullOption<O> | undefined,
           );
         }
       });
@@ -392,7 +398,10 @@ export class Select<
       const chipValues =
         multiSelect && popupAnchor ?
           fullOptions.filter((v) => {
-            return this.props.value.includes(v.key);
+            return (
+              Array.isArray(this.props.value) &&
+              this.props.value.includes(v.key)
+            );
           })
         : selectedFullOptions;
       chips = (
@@ -405,7 +414,12 @@ export class Select<
               key={key}
               color="blue"
               style={{
-                fontSize: "18px",
+                fontSize: this.props.size === "small" ? "14px" : "18px",
+                ...(this.props.size === "small" && {
+                  padding: "4px 8px",
+                  minHeight: "32px",
+                  boxSizing: "border-box",
+                }),
               }}
               onDelete={
                 toggleOne &&
@@ -425,6 +439,8 @@ export class Select<
     const searchList = (
       <SearchList
         id={id}
+        checkboxVariant={multiSelect ? "micro" : undefined}
+        roundedItems={variant === "search-list-only"}
         style={{
           maxHeight: "500px",
           ...(variant === "button-group-vertical" && {
@@ -522,6 +538,12 @@ export class Select<
         {...labelProps}
         // htmlFor={id}
         variant="normal"
+        style={{
+          fontSize: getButtonFontSize(
+            this.props.btnProps?.size ?? this.props.size,
+          ),
+          lineHeight: "1em",
+        }}
       />
     );
     if (variant === "button-group-vertical") {

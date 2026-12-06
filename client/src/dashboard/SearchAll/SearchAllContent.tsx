@@ -1,11 +1,15 @@
 import { FlexCol } from "@components/Flex";
 import Loading from "@components/Loader/Loading";
 import { SearchList } from "@components/SearchList/SearchList";
-import React from "react";
+import React, { useState } from "react";
 import type { SearchAllProps } from "./SearchAll";
 import type { SearchAllState } from "./hooks/useSearchAllState";
 import { useSearchAllListProps } from "./hooks/useSearchListProps";
 import { useSearchTables } from "./hooks/useSearchTables";
+import {
+  SearchAllResultPopup,
+  type SearchAllResult,
+} from "./SearchAllResultPopup";
 
 export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
   const {
@@ -17,19 +21,21 @@ export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
     currentSearchedTable,
   } = props;
   const searchRowState = useSearchTables(props);
+  const [selectedResult, setSelectedResult] = useState<SearchAllResult>();
   const searchListProps = useSearchAllListProps({
     ...props,
     ...searchRowState,
+    onOpenResult: setSelectedResult,
   });
 
   return (
-    <div
-      className="flex-row aai-start w-full min-h-0"
-      style={{ width: "hh550px", maxWidth: "88vw", alignSelf: "center" }}
-    >
+    <div className="flex-row f-1 w-full min-h-0">
       <FlexCol className="min-w-0 min-h-0 f-1">
         <SearchList
-          key="search-all-db"
+          key={props.mode}
+          autoFocus={true}
+          leftContent={props.leftContent}
+          onType={props.onType}
           inputProps={{
             "data-command": "SearchAll",
           }}
@@ -40,6 +46,7 @@ export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
           belowSearchBoxContent={
             !loading ? null : (
               <div
+                style={{ display: "none" }}
                 className={
                   "flex-row w-fit f-0 min-h-0 ai-center h-fit text-1 mx-p5 my-p25 skeleton font-12 gap-p5"
                 }
@@ -51,13 +58,19 @@ export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
           }
           id="search-all-db"
           className={"f-1 min-w-0 flex-col "}
-          searchStyle={{ maxWidth: "500px" }}
           defaultSearch={defaultTerm}
           limit={1000}
           noSearchLimit={0}
           {...searchListProps}
         />
       </FlexCol>
+      {selectedResult && (
+        <SearchAllResultPopup
+          result={selectedResult}
+          prgl={props}
+          onClose={() => setSelectedResult(undefined)}
+        />
+      )}
     </div>
   );
 };

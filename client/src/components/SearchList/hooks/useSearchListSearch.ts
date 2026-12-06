@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SearchListItem, SearchListProps } from "../SearchList";
+import type {
+  SearchListItem,
+  SearchListProps,
+  SearchListSearchOptions,
+} from "../SearchList";
 import { getValueAsText } from "../SearchListContent";
-import { useIsMounted } from "prostgles-client";
 
 export const useSearchListSearch = (
   props: Pick<
@@ -18,7 +21,6 @@ export const useSearchListSearch = (
   >,
 ) => {
   const [searchTerm, setSearchTerm] = useState("");
-  const getIsMounted = useIsMounted();
   const {
     onSearchItems,
     searchEmpty,
@@ -31,22 +33,26 @@ export const useSearchListSearch = (
   } = props;
   const isSearch = variant?.startsWith("search");
 
-  const searching = useRef<{
-    term: string;
-    dataSignature?: string;
-    timeout: NodeJS.Timeout;
-    cancelCurrentSearch: VoidFunction | undefined;
-  }>();
+  const searching = useRef<
+    SearchListSearchOptions & {
+      term: string;
+      dataSignature?: string;
+      cancelCurrentSearch: VoidFunction;
+    }
+  >();
+  useEffect(() => () => searching.current?.cancelCurrentSearch(), []);
 
   const [searchState, setSearchState] = useState<{
     searchItems: SearchListItem[];
     searchingItems: boolean;
     searchClosed: boolean;
+    searchAll: boolean;
     error?: unknown;
     dataSignature?: string;
     term?: string;
   }>({
     searchClosed: true,
+    searchAll: false,
     searchingItems: false,
     searchItems: [],
   });
@@ -73,89 +79,82 @@ export const useSearchListSearch = (
   const endSearch = useCallback(
     (force = false) => {
       if (force || (isSearch && !searchClosed)) {
-        searching.current?.cancelCurrentSearch?.();
-        setSearchTerm("");
+        searching.current?.cancelCurrentSearch();
+        setSearchTerm(getValueAsText(defaultValue) ?? "");
         setSearchClosed(true);
       }
     },
-    [isSearch, searchClosed, setSearchClosed],
+    [defaultValue, isSearch, searchClosed, setSearchClosed],
   );
 
   const onStartSearch = useCallback(
-    (term: string) => {
+    (term: string, searchMatchCase = matchCase, searchAll = false) => {
       if (!onSearchItems) return;
 
       if (searching.current) {
-        if (searching.current.term === term) {
+        if (
+          searching.current.term === term &&
+          searching.current.matchCase === searchMatchCase &&
+          searching.current.searchAll === searchAll
+        ) {
           return;
-        } else {
-          clearTimeout(searching.current.timeout);
         }
+        searching.current.cancelCurrentSearch();
       }
 
       if (typeof term !== "string" || (!searchEmpty && !term)) {
-        updateSearchState({ searchItems: [], searchingItems: false });
+        updateSearchState({
+          searchItems: [],
+          searchingItems: false,
+          searchAll,
+        });
 
         void onSearchItems(term);
       } else {
-        updateSearchState({ searchingItems: true });
-
+        updateSearchState({ searchItems: [], searchingItems: true, searchAll });
+        const controller = new AbortController();
+        const options = {
+          matchCase: searchMatchCase,
+          searchAll,
+          signal: controller.signal,
+        };
+        const timeout = setTimeout(async () => {
+          try {
+            await onSearchItems(term, options, (searchItems) => {
+              if (controller.signal.aborted) return;
+              updateSearchState({
+                searchItems,
+                searchClosed: false,
+                error: undefined,
+                dataSignature,
+                term,
+              });
+            });
+          } catch (error) {
+            if (!controller.signal.aborted) {
+              updateSearchState({ error, searchClosed: true });
+            }
+          } finally {
+            if (!controller.signal.aborted) {
+              searching.current = undefined;
+              updateSearchState({ searchingItems: false });
+            }
+          }
+        }, 400);
         searching.current = {
+          ...options,
           dataSignature,
           term,
-          cancelCurrentSearch: undefined,
-          timeout: setTimeout(() => {
-            if (!getIsMounted()) return;
-
-            updateSearchState({ searchingItems: true });
-            try {
-              void onSearchItems(
-                term,
-                { matchCase },
-                (searchItems, finished, cancel) => {
-                  if (!searching.current) return;
-                  searching.current.cancelCurrentSearch = () => {
-                    updateSearchState({
-                      searchingItems: false,
-                      error: undefined,
-                    });
-                    cancel();
-                    searching.current = undefined;
-                  };
-
-                  if (term === searching.current.term) {
-                    updateSearchState({
-                      searchItems,
-                      searchClosed: false,
-                      error: undefined,
-                      dataSignature,
-                      term,
-                    });
-                    if (finished) {
-                      searching.current.cancelCurrentSearch();
-                    }
-                  }
-                },
-              );
-            } catch (error) {
-              updateSearchState({
-                searchingItems: false,
-                error,
-                searchClosed: true,
-              });
-            }
-          }, 400),
+          cancelCurrentSearch: () => {
+            clearTimeout(timeout);
+            controller.abort();
+            searching.current = undefined;
+            updateSearchState({ searchingItems: false, error: undefined });
+          },
         };
       }
     },
-    [
-      dataSignature,
-      getIsMounted,
-      matchCase,
-      onSearchItems,
-      searchEmpty,
-      updateSearchState,
-    ],
+    [dataSignature, matchCase, onSearchItems, searchEmpty, updateSearchState],
   );
 
   const onSetTerm = useCallback(
@@ -189,10 +188,10 @@ export const useSearchListSearch = (
       setMatchCaseValue(value);
       updateSearchState({ searchClosed: false });
       if (searchTerm) {
-        onStartSearch(searchTerm);
+        onStartSearch(searchTerm, value, searchState.searchAll);
       }
     },
-    [onStartSearch, searchTerm, updateSearchState],
+    [onStartSearch, searchTerm, searchState.searchAll, updateSearchState],
   );
 
   return {

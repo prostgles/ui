@@ -1,3 +1,4 @@
+import type { ProstglesOnMount } from "@prostgles/app";
 const SECOND = 1e3;
 import { WebSocket } from "ws";
 
@@ -14,22 +15,35 @@ let loadGasPrices = false;
 let realtimeFutures = false;
 
 export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
-  const getMarketCaps = async () => {
-    const marketCaps = await fetch(
-      "https://prostgles.com/static/market_caps.json",
-      // "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250",
-    ).then((d) => d.json());
-    const batchUpdate = marketCaps.map(({ id, ...otherData }) => [
-      { id },
-      otherData,
-    ]);
-    console.log(`marketCaps ${marketCaps.length} items`);
-    console.log(`batchUpdate ${batchUpdate.length} items`);
-    await db.market_caps.updateBatch(batchUpdate);
-    await db.market_caps.insertMany(marketCaps, { onConflict: "DoUpdate" });
+  const refreshMarketCaps = async () => {
+    try {
+      const response = await fetch(
+        "https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250",
+        { signal: AbortSignal.timeout(10 * SECOND) },
+      );
+      if (!response.ok) {
+        await response.text();
+        throw new Error(`CoinGecko returned HTTP ${response.status}`);
+      }
+      const marketCaps: unknown = await response.json();
+      if (!Array.isArray(marketCaps)) {
+        throw new Error("Expected an array of CoinGecko market data");
+      }
+      if (marketCaps.length) {
+        const marketColumns = new Set(marketCaps.flatMap(Object.keys));
+        const emptyMarket = Object.fromEntries(
+          Array.from(marketColumns, (column) => [column, null]),
+        );
+        await db.market_caps.insertMany(
+          marketCaps.map((market) => ({ ...emptyMarket, ...market })),
+          { onConflict: "DoUpdate" },
+        );
+      }
+    } catch (error) {
+      console.warn("Could not refresh crypto market caps", error);
+    }
   };
-  setInterval(getMarketCaps, 30 * SECOND);
-  getMarketCaps();
+  void refreshMarketCaps();
 
   await db.symbols.insertMany([...FUNDING_SYMBOLS.map((pair) => ({ pair }))], {
     onConflict: "DoNothing",
@@ -39,10 +53,9 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
     await loadHistoricalFundingRates(db);
   }
 
+  let socket: WebSocket | undefined;
   if (realtimeFutures) {
-    const socket = new WebSocket(
-      "wss://fstream.binance.com/ws/!markPrice@arr@1s",
-    );
+    socket = new WebSocket("wss://fstream.binance.com/ws/!markPrice@arr@1s");
     socket.onmessage = async (rawData) => {
       const dataItems = JSON.parse(rawData.data as string) as any[];
       const data = dataItems.map((data) => ({
@@ -80,8 +93,9 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
     await db.markets.insertMany(markets);
   }
 
+  let gasPricesInterval: ReturnType<typeof setInterval> | undefined;
   if (loadGasPrices) {
-    setInterval(async () => {
+    gasPricesInterval = setInterval(async () => {
       const markets = await db.markets.find();
       markets.forEach(async (market) => {
         const { id, rpcNode } = market;
@@ -138,7 +152,7 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
     }, frequency);
   }
 
-  setInterval(
+  const maintenanceInterval = setInterval(
     async () => {
       if (!loadGasPrices && !realtimeFutures) return;
       if (loadGasPrices) {
@@ -173,6 +187,16 @@ export const onMount: ProstglesOnMount = async ({ dbo: db, sql }) => {
     },
     60 * 60 * SECOND,
   );
+
+  const marketCapsInterval = setInterval(() => {
+    void refreshMarketCaps();
+  }, 30 * SECOND);
+  return () => {
+    clearInterval(marketCapsInterval);
+    if (gasPricesInterval) clearInterval(gasPricesInterval);
+    clearInterval(maintenanceInterval);
+    socket?.close();
+  };
 };
 const HISTORICAL_DATA_START = Date.now() - 7 * 24 * 60 * 60 * 1000; // 7 days ago
 const loadHistorcalFutures = async (db) => {

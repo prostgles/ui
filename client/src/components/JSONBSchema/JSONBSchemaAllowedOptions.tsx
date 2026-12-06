@@ -22,6 +22,7 @@ export const JSONBSchemaAllowedOptions = ({
   onChange,
   showErrors,
   noLabels,
+  labelStyle,
 }: P) => {
   const o = getFullOptions(schema);
   if (!o) {
@@ -39,6 +40,7 @@ export const JSONBSchemaAllowedOptions = ({
   return (
     <FormField
       name={schema.title}
+      labelStyle={labelStyle}
       label={
         noLabels ? undefined : (
           { children: schema.title, info: schema.description }

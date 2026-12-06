@@ -1,0 +1,42 @@
+.SmartCardSections {
+  container-type: inline-size;
+  text-align: left;
+}
+
+.SmartCardSection:not(:first-child) {
+  border-top: 1px solid var(--b-color-0);
+  padding-top: 1em;
+}
+
+.SmartCardSectionFields {
+  display: grid;
+  grid-template-columns: repeat(var(--card-section-columns), minmax(0, 1fr));
+  align-items: start;
+}
+
+.SmartCardSectionFields > * {
+  grid-column: span var(--card-field-span, 1);
+}
+
+.SmartCardSectionFields:not(.SmartCardSectionFields--inline) > .SmartCardCol {
+  align-items: stretch;
+}
+
+.SmartCardSectionFields > .CardActions {
+  grid-column: 1 / -1;
+}
+
+.SmartCardSectionFields--inline {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+@container (max-width: 480px) {
+  .SmartCardSectionFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .SmartCardSectionFields > * {
+    grid-column: 1 / -1;
+  }
+}

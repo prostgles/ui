@@ -1,3 +1,4 @@
+import { getConnectionPaths } from "@common/utils";
 import { FormFieldDebounced } from "@components/FormField/FormFieldDebounced";
 import { InfoRow } from "@components/InfoRow";
 import Popup from "@components/Popup/Popup";
@@ -9,7 +10,7 @@ import React, { useState } from "react";
 import { Link } from "react-router";
 import { usePrgl } from "src/pages/ProjectConnection/PrglContextProvider";
 import { FileColumnConfigEditor } from "./FileColumnConfigEditor";
-import { useFileTableConfigControls } from "./useFileTableConfigControls";
+import { useFileTableConfigControls } from "./hooks/useFileTableConfigControls";
 
 type CreateReferencedColumnProps = {
   fileTable: string | undefined;
@@ -22,7 +23,7 @@ export const CreateFileColumn = ({
   tableName: _tableName,
   onClose,
 }: CreateReferencedColumnProps) => {
-  const { connectionId, tables } = usePrgl();
+  const { connection, tables } = usePrgl();
   const [tableName, setTableName] = useState(_tableName);
   if (!fileTable) {
     return (
@@ -36,7 +37,7 @@ export const CreateFileColumn = ({
       >
         <InfoRow variant="naked">
           Must enable{" "}
-          <Link to={`/connection-config/${connectionId}?section=file_storage`}>
+          <Link to={getConnectionPaths(connection, "file_storage").config}>
             file storage
           </Link>{" "}
           first

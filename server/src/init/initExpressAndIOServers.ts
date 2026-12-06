@@ -2,16 +2,16 @@ import { logOutgoingHttpRequests } from "./logOutgoingHttpRequests";
 logOutgoingHttpRequests(false);
 
 import { sidKeyName } from "@common/authTypesAndConstants";
-import { API_ENDPOINTS } from "@common/utils";
+import { API_ENDPOINTS, ROUTES } from "@common/utils";
 import { getAuthSetupData } from "@src/authConfig/subscribeToAuthSetupChanges";
 import cookieParser from "cookie-parser";
 import express, { json, urlencoded } from "express";
 import _http from "http";
-import path from "path";
 import { Server } from "socket.io";
-import { actualRootDir } from "../electronConfig";
+import { DIRECTORIES } from "../electronConfig";
 import { includes } from "prostgles-types";
 import { isTesting } from "./utils";
+import { addDevImageProxyRoute } from "./addDevImageProxyRoute";
 
 export const initExpressAndIOServers = () => {
   const app = express();
@@ -42,21 +42,17 @@ export const initExpressAndIOServers = () => {
   app.use(json({ limit: "100mb" }));
   app.use(urlencoded({ extended: true, limit: "100mb" }));
 
-  process.on("unhandledRejection", (reason, p) => {
-    console.trace("Unhandled Rejection at: Promise", p, "reason:", reason);
-  });
-
   const http = _http.createServer(app);
 
   app.use(
-    express.static(path.resolve(actualRootDir + "/../client/build"), {
+    express.static(DIRECTORIES.CLIENT_BUILD, {
       index: false,
       cacheControl: false,
     }),
   );
   app.use(
     "/icons",
-    express.static(path.resolve(actualRootDir + "/../client/static/icons"), {
+    express.static(DIRECTORIES.CLIENT_ICONS, {
       cacheControl: true,
       maxAge: "1y",
       index: false,
@@ -64,7 +60,7 @@ export const initExpressAndIOServers = () => {
     }),
   );
   app.use(
-    express.static(path.resolve(actualRootDir + "/../client/static"), {
+    express.static(DIRECTORIES.CLIENT_STATIC, {
       cacheControl: true,
       maxAge: "1y",
       index: false,
@@ -72,24 +68,21 @@ export const initExpressAndIOServers = () => {
   );
   app.use(
     "/screenshots",
-    express.static(path.resolve(actualRootDir + "/../docs/screenshots"), {
+    express.static(DIRECTORIES.DOCS_SCREENSHOTS, {
       index: false,
       cacheControl: false,
       fallthrough: false,
     }),
   );
 
-  /** Needed to load MVT tiles worker */
-  app.use(
-    express.static(
-      path.resolve(
-        actualRootDir + "/../client/node_modules/@loaders.gl/mvt/dist/",
-      ),
-      { index: false, extensions: ["js"] },
-    ),
-  );
-
   app.use(cookieParser());
+
+  /* Bookmarks saved before the move to /auth/login may still use /login with a returnURL. */
+  app.get("/login", (req, res) => {
+    res.redirect(ROUTES.LOGIN + req.url.slice(req.path.length));
+  });
+
+  addDevImageProxyRoute(app);
 
   const io = new Server(http, {
     path: API_ENDPOINTS.WS_DBS,

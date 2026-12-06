@@ -4,10 +4,11 @@ import type { ToolResultMessage, ToolUseMessage } from "./runApprovedTools";
 import type { DBSSchema } from "@common/publishUtils";
 import type { DBS } from "@src/index";
 import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
+import { getActiveChatFilter } from "../agentFailure";
 
 export const runAgentGoalTool = async ({
   chat,
-  agetGoalTool,
+  agentGoalTool,
   aborter,
   args,
   dbs,
@@ -15,7 +16,7 @@ export const runAgentGoalTool = async ({
 }: {
   chat: DBSSchema["llm_chats"];
   args: Omit<AskLLMArgs, "userMessage" | "type" | "aborter">;
-  agetGoalTool: ToolUseMessage;
+  agentGoalTool: ToolUseMessage;
   aborter: AbortController | undefined;
   dbs: DBS;
   toolUseRequestMessages: ToolUseMessage[];
@@ -37,22 +38,22 @@ export const runAgentGoalTool = async ({
     );
   }
 
-  const goalFailed = agetGoalTool.name === AGENT_GOAL_TOOL_NAMES.FAILED;
+  const goalFailed = agentGoalTool.name === AGENT_GOAL_TOOL_NAMES.FAILED;
   const validationResult =
     goalFailed ? undefined : (
       getJSONBSchemaValidationError(
         { type: agent_info.outputSchema },
-        agetGoalTool.input,
+        agentGoalTool.input,
       )
     );
   const toolResultContent = {
     type: "tool_result",
-    tool_name: agetGoalTool.name,
-    tool_use_id: agetGoalTool.id,
+    tool_name: agentGoalTool.name,
+    tool_use_id: agentGoalTool.id,
     is_error: validationResult?.error !== undefined,
     content:
       goalFailed ?
-        JSON.stringify({ agent_error: "goal-failed", ...agetGoalTool.input })
+        JSON.stringify({ agent_error: "goal-failed", ...agentGoalTool.input })
       : validationResult?.error !== undefined ?
         JSON.stringify({
           message: "goal-data-validation-failure",
@@ -74,43 +75,29 @@ export const runAgentGoalTool = async ({
     return;
   }
 
-  await dbs.llm_messages.insert({
-    chat_id: chat.id,
-    message: [toolResultContent],
-    total_tokens: 0,
-  });
-  const timestamp = new Date().toISOString();
-  await dbs.llm_chats.update(
-    {
-      id: chat.id,
-    },
-    {
-      status:
-        goalFailed ?
-          {
-            state: "goal-failure",
-            data: agetGoalTool.input,
-            error: "Agent indicated goal failure",
-            timestamp,
-          }
-        : validationResult?.error !== undefined ?
-          {
-            state: "goal-data-validation-failure",
-            data: agetGoalTool.input,
-            timestamp,
-            error: validationResult.error,
-          }
-        : {
-            state: "goal-reached",
-            timestamp,
-            data: agetGoalTool.input,
-          },
-    },
-  );
-  if (validationResult?.error !== undefined) {
-    throw new Error(
-      `Agent goal tool input validation failed: ${validationResult.error} ${JSON.stringify(agetGoalTool.input)}`,
+  await dbs.tx(async (tx) => {
+    const timestamp = new Date().toISOString();
+    const finishedChat = await tx.llm_chats.update(
+      getActiveChatFilter(chat),
+      {
+        status:
+          goalFailed ?
+            {
+              state: "goal-failure",
+              data: agentGoalTool.input,
+              error: "Agent indicated goal failure",
+              timestamp,
+            }
+          : { state: "goal-reached", data: agentGoalTool.input, timestamp },
+      },
+      { multi: false, returning: { id: 1 } },
     );
-  }
-  return;
+    if (finishedChat) {
+      await tx.llm_messages.insert({
+        chat_id: chat.id,
+        message: [toolResultContent],
+        total_tokens: 0,
+      });
+    }
+  });
 };

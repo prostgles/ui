@@ -6,7 +6,7 @@ import {
 } from "prostgles-types";
 import React from "react";
 import { getInputType } from "../../dashboard/SmartForm/SmartFormField/fieldUtils";
-import type { FormFieldProps } from "../FormField/FormField";
+import FormField, { type FormFieldProps } from "../FormField/FormField";
 import type { FullOption } from "../Select/Select";
 import type { JSONBSchemaCommonProps } from "./JSONBSchema";
 import { isCompleteJSONB } from "./isCompleteJSONB";
@@ -22,7 +22,7 @@ type P = JSONBSchemaCommonProps & {
 export const JSONBSchemaPrimitiveMatch = (
   s: JSONB.JSONBSchema,
 ): s is JSONB.BasicType | JSONB.EnumType =>
-  !s.lookup &&
+  !(typeof s.type === "string" && s.type.includes("Lookup")) &&
   (!!s.enum?.length ||
     (!s.allowedValues?.length && typeof s.type === "string"));
 
@@ -32,7 +32,10 @@ export const JSONBSchemaPrimitive = ({
   onChange,
   showErrors,
   noLabels,
+  debounceInputs,
+  labelStyle,
 }: P) => {
+  const Field = debounceInputs === false ? FormField : FormFieldDebounced;
   let fullOptions: FullOption[] | undefined = undefined;
   if (schema.enum?.length || schema.allowedValues?.length) {
     fullOptions = (schema.enum || schema.allowedValues!).map((key) => ({
@@ -67,20 +70,21 @@ export const JSONBSchemaPrimitive = ({
     showErrors && !isCompleteJSONB(value, schema) ? "Required" : undefined;
 
   return (
-    <FormFieldDebounced
+    <Field
       name={schema.title}
+      labelStyle={labelStyle}
       label={
         /**
-         * Hacky. TODO: find a better approach showing JSONB controls within a form with existing top label and bottom hint.
+         * Hacky. TODO: find a better approach for showing JSONB controls within a form with existing top label and bottom hint.
          * Should the main column label be removed?!
          */
         noLabels && schema.type !== "boolean" ?
           undefined
         : { children: schema.title, info: schema.description }
       }
-      value={value}
+      value={value === undefined ? schema.defaultValue : value}
       placeholder={noLabels ? schema.title : undefined}
-      className={"JSONBSchemaPrimitive f-0"}
+      className="JSONBSchemaPrimitive"
       //@ts-ignore
       type={inputType}
       nullable={schema.nullable}
@@ -88,17 +92,18 @@ export const JSONBSchemaPrimitive = ({
       arrayType={arrayType}
       inputProps={schema.type === "integer" ? { step: 1 } : undefined}
       fullOptions={fullOptions}
+      hintWrapperStyle={{ gap: 0 }}
       multiSelect={!!schema.allowedValues?.length && schema.type.endsWith("[]")}
       onChange={(newVal) => {
         if (schema.type === "number[]" || schema.type === "integer[]") {
-          if (Array.isArray(newVal) && newVal.every(parseNumber)) {
-            onChange(newVal.map(parseNumber));
+          if (Array.isArray(newVal) && newVal.every(canConvertToNumber)) {
+            onChange(newVal.map(Number));
             return;
           }
         }
         if (
           (schema.type === "number" || schema.type === "integer") &&
-          parseNumber(newVal)
+          canConvertToNumber(newVal)
         ) {
           onChange(+newVal);
           return;
@@ -194,6 +199,14 @@ const schemaTypeToColType: Record<
     tsDataType: "any",
     udt_name: "bytea",
   },
+  Uint8Array: {
+    tsDataType: "any",
+    udt_name: "bytea",
+  },
+  "Uint8Array[]": {
+    tsDataType: "any",
+    udt_name: "bytea",
+  },
   FileLike: {
     tsDataType: "any",
     udt_name: "bytea",
@@ -204,5 +217,9 @@ const schemaTypeToColType: Record<
   },
 };
 
-const parseNumber = (str: string) =>
-  str && Number.isFinite(+str) && (+str.trim()).toString() === str.trim();
+const canConvertToNumber = (value: unknown) => {
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "string") return false;
+  const trimmedValue = value.trim();
+  return trimmedValue !== "" && Number.isFinite(Number(trimmedValue));
+};

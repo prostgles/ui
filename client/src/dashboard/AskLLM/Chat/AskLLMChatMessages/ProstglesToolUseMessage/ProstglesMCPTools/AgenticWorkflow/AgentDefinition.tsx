@@ -1,5 +1,4 @@
 import { FlexCol, FlexRow } from "@components/Flex";
-import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useMemo, useState } from "react";
 
 import { isDefined } from "@common/filterUtils";
@@ -21,6 +20,7 @@ export const AgentDefinition = ({
   config,
   agentName,
   onChange,
+  readOnly = false,
 }: {
   config: NonNullable<
     DBSSchema["agentic_workflows"]["definition_data"]["agentDefinitions"]
@@ -32,9 +32,9 @@ export const AgentDefinition = ({
     >[string];
 
   agentName: string;
+  readOnly?: boolean;
   onChange: (updatedFields: Partial<typeof config>) => void | Promise<void>;
 }) => {
-  const prgl = usePrgl();
   const [expanded, setExpanded] = useState(false);
   const {
     prompt,
@@ -81,12 +81,23 @@ export const AgentDefinition = ({
           modelName={modelName}
           forAgent={true}
           value={null}
+          btnProps={{
+            disabledInfo:
+              readOnly ?
+                "Edit the workflow definition to change configuration"
+              : undefined,
+          }}
           onChange={(_, { name }) => {
             void onChange({ modelName: name });
           }}
         />
         <Btn
           size="small"
+          disabledInfo={
+            readOnly ?
+              "Edit the workflow definition to change configuration"
+            : undefined
+          }
           onClick={() => setExpanded((e) => !e)}
           iconPath={mdiCogOutline}
           variant="faded"
@@ -132,14 +143,18 @@ export const AgentDefinition = ({
           title="Agent tools"
           value={agentTools}
           configs={config.mcpServerConfigs}
-          onConfigChange={(serverName, configId) => {
-            void onChange({
-              mcpServerConfigs: {
-                ...(config.mcpServerConfigs ?? {}),
-                [serverName]: { configId },
-              },
-            });
-          }}
+          onConfigChange={
+            readOnly ? undefined : (
+              (serverName, configId) => {
+                void onChange({
+                  mcpServerConfigs: {
+                    ...(config.mcpServerConfigs ?? {}),
+                    [serverName]: { configId },
+                  },
+                });
+              }
+            )
+          }
         />
       : null}
       <ScrollFade
@@ -160,7 +175,6 @@ export const AgentDefinition = ({
             codeHeader={undefined}
             content={slicePrompt(prompt)}
             loadedSuggestions={undefined}
-            prgl={prgl}
             sqlHandler={undefined}
           />
         }
