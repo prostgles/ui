@@ -39,7 +39,10 @@ import type { LLMProviderName } from "./serverFunctions/askLLM/setupLLMProviders
 import type { AppJobsOptions } from "./cli/overrides/createJobDefiner";
 import type { ServerFunctionDefinitions } from "./cli/overrides/defineFunction";
 export { createJobDefiner } from "./cli/overrides/createJobDefiner";
-export { createWorkflowJobDefiner } from "./cli/overrides/createWorkflowJobDefiner";
+export {
+  createWorkflowJobDefiner,
+  type WorkflowJobRunner,
+} from "./cli/overrides/createWorkflowJobDefiner";
 export { createJobControlFunctionDefiner } from "./cli/overrides/createJobControlFunctionDefiner";
 export {
   defineFunction,

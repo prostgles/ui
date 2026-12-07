@@ -63,7 +63,8 @@ export const DetailedCardPopup = ({
         border: 0,
         boxShadow: "none",
         background: "transparent",
-        width:
+        width: "max-content",
+        maxWidth:
           hasCardFieldLists(table.card) ? "min(900px, 100vw)" : (
             "min(700px, 100vw)"
           ),

@@ -1,7 +1,8 @@
-import { getFunctionLabel } from "@common/functionOptions";
+import { getFunctionLabel, getFunctionOptions } from "@common/functionOptions";
 import Btn from "@components/Btn";
 import { SearchList } from "@components/SearchList/SearchList";
-import { mdiFunction, mdiPlus } from "@mdi/js";
+import { SvgIcon } from "@components/SvgIcon";
+import { mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useState } from "react";
 import { NewMethod } from "../W_Method/NewMethod";
@@ -56,8 +57,11 @@ export const ServerFunctionList = ({ onPressFunction }: P) => {
           placeholder={"Search " + detailedMethods.length + " functions"}
           items={detailedMethods.map(([name, method]) => {
             const label = getFunctionLabel(method) ?? name;
+            const icon = getFunctionOptions(method)?.action.defaultValue?.icon;
             return {
-              iconLeft: { type: "Icon", path: mdiFunction },
+              contentLeft: (
+                <SvgIcon icon={icon || "Function"} fallbackIcon="Function" />
+              ),
               key: name,
               label,
               subLabel:

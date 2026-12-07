@@ -3,7 +3,7 @@ import React from "react";
 import type { Prgl } from "../../../App";
 import type { DBSchemaTableWJoins } from "../../Dashboard/dashboardUtils";
 import type { FieldConfig } from "../../SmartCard/SmartCard";
-import { getTableCardColumns } from "../../SmartCard/getTableCardColumns";
+import { getCardLayoutFieldConfigs } from "../../SmartCard/getCardLayoutFieldConfigs";
 import { RenderColumn } from "../../W_Table/RenderColumn/RenderColumn";
 import { getColumnsWithInfo } from "../../W_Table/tableUtils/getColumnsWithInfo";
 import { getTableSelect } from "../../W_Table/tableUtils/getTableSelect";
@@ -45,25 +45,8 @@ export const getTableCardFieldConfigs = async ({
           name === column.defaultConfig?.nested?.fallbackColumn,
       ),
   );
-  const {
-    avatarColumn,
-    headerColumn,
-    headerColumns,
-    bodyColumns,
-    headerActionColumns,
-  } = getTableCardColumns(table, visibleColumns, cardMode);
-  const displayedColumns = [
-    ...[...headerColumns, ...headerActionColumns].map((column) => ({
-      column,
-      hideLabel: true,
-      style: {},
-      cardSection: undefined,
-    })),
-    ...bodyColumns,
-  ];
-  const displayedNames = new Set(
-    displayedColumns.map(({ column }) => column.name),
-  );
+  const fields = getCardLayoutFieldConfigs(table, visibleColumns, cardMode);
+  const displayedNames = new Set(fields.map(({ name }) => name));
   const { select, barchartVals } = await getTableSelect(
     { table_name: table.name, columns: columnConfig },
     tables,
@@ -80,34 +63,21 @@ export const getTableCardFieldConfigs = async ({
     },
   );
   return [
-    ...displayedColumns.map(({ column: config, ...field }): FieldConfig => ({
-      name: config.name,
-      columnConfig: config,
-      select: select[config.name],
+    ...fields.map((field): FieldConfig => ({
+      ...field,
+      select: select[field.name],
       hideIf:
         cardMode === "summary" ?
-          (_value, row) => isEmptyColumnValue(config, row)
+          (_value, row) => isEmptyColumnValue(field.columnConfig, row)
         : undefined,
-      label: field.hideLabel ? "" : config.label,
-      cardSection: field.cardSection,
-      cardHeaderActionOnly: headerActionColumns.includes(config),
-      cardHeader:
-        headerColumns.includes(config) ?
-          {
-            column: config,
-            isAvatar: config === avatarColumn,
-            isTitle: config === headerColumn,
-          }
-        : undefined,
-      style: field.style,
       render: (value, row) => (
         <RenderColumn
-          column={config}
+          column={field.columnConfig}
           row={row}
           table={table}
           tables={tables}
           barchartVals={barchartVals}
-          maxCellChars={config === headerColumn ? Infinity : undefined}
+          maxCellChars={field.cardHeader?.isTitle ? Infinity : undefined}
           getValues={() => [value]}
         />
       ),

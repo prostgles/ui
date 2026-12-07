@@ -26,14 +26,15 @@ export const CustomTableAccessSummary = ({
       .map(({ label }) => label);
     if (!labels.length) return [];
 
-    const summary = `${rule.toUpperCase()}: ${labels.join(", ")}`;
+    const tableLabels = labels.join(", ");
     return (
       <Chip
         key={rule}
         className="max-w-full ws-nowrap"
+        style={{ fontSize: "0.75rem", padding: "0 6px" }}
         color={color}
-        value={summary}
-        title={summary}
+        value={tableLabels}
+        title={`${rule.toUpperCase()}: ${tableLabels}`}
       />
     );
   });

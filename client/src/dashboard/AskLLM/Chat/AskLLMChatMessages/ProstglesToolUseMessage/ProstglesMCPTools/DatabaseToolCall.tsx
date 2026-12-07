@@ -1,3 +1,4 @@
+import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import { MonacoCodeInMarkdown } from "@components/Chat/MonacoCodeInMarkdown/MonacoCodeInMarkdown";
 import ErrorComponent from "@components/ErrorComponent";
@@ -9,7 +10,13 @@ import { Pagination, usePagination } from "@components/Table/Pagination";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { isObject, tryCatchV2 } from "prostgles-types";
 import React, { useMemo, useEffect } from "react";
-import { SmartCard } from "src/dashboard/SmartCard/SmartCard";
+import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
+import { getCardLayoutFieldConfigs } from "src/dashboard/SmartCard/getCardLayoutFieldConfigs";
+import {
+  SmartCard,
+  type ParsedFieldConfig,
+} from "src/dashboard/SmartCard/SmartCard";
+import { isEmptyColumnValue } from "src/dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 import type { ProstglesMCPToolsProps } from "../ProstglesToolUseMessage";
 import { useToolUseResultString } from "./common/useToolUseResultString";
 
@@ -105,27 +112,57 @@ export const DatabaseToolCall = ({
             defaultData={row}
             fullData={{ rows, index: pagination.offset + index }}
             showViewEditBtn={false}
-            fieldConfigs={Object.keys(row).map((name) => ({
-              name,
-              label:
-                table?.columns.find((column) => column.name === name)?.label ??
-                name,
-              style: {
-                width: "100%",
-                maxHeight: "none",
-                whiteSpace: "pre-wrap",
-                overflowWrap: "anywhere",
-              },
-              renderMode: "valueNode",
-              render: (value: unknown) => (
-                <DatabaseToolCallValue value={value} />
-              ),
-            }))}
+            cardMode="expanded"
+            fieldConfigs={getResultFieldConfigs(table, row)}
           />
         ))}
       <Pagination {...pagination} totalRows={rows.length} />
     </FlexCol>
   );
+};
+
+const getResultFieldConfigs = (
+  table: DBSchemaTableWJoins | undefined,
+  row: Record<string, unknown>,
+): ParsedFieldConfig[] => {
+  const columns = Object.keys(row).map((name): ColumnConfigWithInfo => {
+    const info = table?.columns.find((column) => column.name === name);
+    const config = table?.columnConfigs?.[name];
+    return {
+      name,
+      info,
+      label: config?.label ?? info?.label ?? name,
+      format: config?.format ?? info?.renderAs,
+      tsDataType: info?.tsDataType ?? "any",
+      udt_name: info?.udt_name ?? "jsonb",
+    };
+  });
+  const fields: ParsedFieldConfig[] =
+    table?.card ?
+      getCardLayoutFieldConfigs(table, columns, "expanded")
+    : columns;
+  return fields.map(({ name, label, cardHeader, cardSection, style }) => ({
+    name,
+    label,
+    cardHeader:
+      (
+        cardHeader?.isAvatar &&
+        cardHeader.column.format?.type === "Avatar" &&
+        isEmptyColumnValue(cardHeader.column, row)
+      ) ?
+        { ...cardHeader, isAvatar: false }
+      : cardHeader,
+    cardSection,
+    style: {
+      width: table?.card ? undefined : "100%",
+      ...style,
+      maxHeight: "none",
+      whiteSpace: "pre-wrap",
+      overflowWrap: "anywhere",
+    },
+    renderMode: "valueNode",
+    render: (value: unknown) => <DatabaseToolCallValue value={value} />,
+  }));
 };
 
 const DatabaseToolCallValue = ({ value }: { value: unknown }) => {

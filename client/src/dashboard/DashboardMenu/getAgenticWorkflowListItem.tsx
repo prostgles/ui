@@ -45,8 +45,7 @@ export const getAgenticWorkflowListItem = (
       label: { whiteSpace: "nowrap" },
       subLabel: { whiteSpace: "nowrap" },
     },
-    contentLeft:
-      isRunning ? <Loading sizePx={16} /> : <Icon path={mdiCubeOutline} />,
+    contentRight: isRunning ? <Loading sizePx={16} /> : null,
     contentBottom: access?.mode === "custom" && (
       <CustomTableAccessSummary tablePermissions={access.tablePermissions} />
     ),

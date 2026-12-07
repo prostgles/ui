@@ -6838,7 +6838,7 @@ test("unconfigured job columns show status and group job controls before other a
     ).toBeVisible();
     await expect(popup.getByText("Job has not started")).toBeVisible();
     await expect(
-      popup.getByRole("region", { name: "Related workflows", exact: true }),
+      popup.getByRole("region", { name: "Agentic workflows", exact: true }),
     ).toHaveCount(0);
     await expect(
       popup.getByRole("region", { name: "Related agent chats", exact: true }),
@@ -6852,7 +6852,7 @@ test("unconfigured job columns show status and group job controls before other a
         .getByTitle("Status", { exact: true }),
     ).toHaveText("succeeded");
     await expect(
-      popup.getByRole("region", { name: "Related workflows", exact: true }),
+      popup.getByRole("region", { name: "Agentic workflows", exact: true }),
     ).toHaveCount(0);
     await expect(
       popup.getByRole("region", { name: "Related agent chats", exact: true }),

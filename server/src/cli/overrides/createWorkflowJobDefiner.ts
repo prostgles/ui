@@ -8,6 +8,11 @@ import type {
 import type { DBSchema } from "prostgles-types";
 import type { ProstglesContext } from "../../schemaConfig";
 
+/* Config projects can load a separate copy of the SDK. */
+export const workflowJobRunner = Symbol.for("@prostgles/app/workflowJobRunner");
+export type WorkflowJobRunner = { readonly [workflowJobRunner]: true };
+const workflowJobMarker: WorkflowJobRunner = { [workflowJobRunner]: true };
+
 /** Bind to the database schema and the keys of the configured workflow registry. */
 export const createWorkflowJobDefiner =
   <Schema extends DBSchema, WorkflowKey extends string>() =>
@@ -36,22 +41,21 @@ export const createWorkflowJobDefiner =
     }) => {
     const runAs: JobDefinition["runAs"] =
       job.trigger.type === "schedule" ? "system" : "user";
-    return {
-      ...job,
-      workflowKey: workflow.key,
-      runAs,
-      run: async (
+    const workflowKey = workflow.key;
+    const run = Object.assign(
+      async (
         ctx: JobContext<
           Schema,
           WorkflowTable<Schema, Trigger>,
           Params,
           Pick<ProstglesContext, "startAgenticWorkflow">
         >,
-      ) => {
+      ): Promise<void> => {
         await ctx.context.startAgenticWorkflow(
-          workflow.key,
+          workflowKey,
           workflow.getInput(ctx),
           {
+            [workflowJobRunner]: run,
             signal: ctx.signal,
             autoApproveAllTools: workflow.autoApproveAllTools,
             onProgress: (percent, message) =>
@@ -59,7 +63,9 @@ export const createWorkflowJobDefiner =
           },
         );
       },
-    };
+      workflowJobMarker,
+    );
+    return { ...job, workflowKey, runAs, run };
   };
 
 type WorkflowTable<Schema, Trigger> =

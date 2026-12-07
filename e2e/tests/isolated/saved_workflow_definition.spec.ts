@@ -27,11 +27,21 @@ test("Saved workflow definition edits persist and report validation errors", asy
             icon: "ClipboardListOutline",
             sort: [{ key: "id", asc: false }],
             card: {
+              avatarColumn: "avatar",
               headerColumn: "label",
+              subHeaderColumns: ["subtitle"],
               summaryFields: ["group_id"],
-              layoutSections: [{ items: ["id", "pages"] }],
+              layoutSections: [
+                { header: "Record details", items: ["id", "pages"] },
+              ],
             },
             columns: {
+              avatar: {
+                format: {
+                  type: "Avatar",
+                  params: { firstNameColumn: "subtitle" },
+                },
+              },
               group_id: { label: "Group" },
             },
           },
@@ -43,9 +53,11 @@ test("Saved workflow definition edits persist and report validation errors", asy
       tableConfig: {
         workflow_items: {
           columns: {
+            avatar: "text",
             group_id: "integer NOT NULL",
             id: "integer NOT NULL",
             label: "text",
+            subtitle: "text",
             pages: "text[]",
           },
           constraints: { workflow_items_pkey: "PRIMARY KEY (group_id, id)" },
@@ -521,7 +533,7 @@ void defineAgenticWorkflow(
       const tableLabel =
         connection.table_options?.[tableName]?.label ?? tableName;
       if (expectedCount !== undefined) {
-        await expect(cardList.getByRole("heading")).toHaveText(
+        await expect(cardList.getByRole("heading", { level: 4 })).toHaveText(
           `${tableLabel} (${expectedCount})`,
         );
         await expect(cardList.locator(".SmartCard")).toHaveCount(expectedCount);
@@ -561,6 +573,7 @@ void defineAgenticWorkflow(
     await expect(filteredTable).not.toContainText("same group");
     const recordFields = filteredTable.locator(".SmartCard .SmartCardCol");
     await expect(recordFields).toHaveCount(3);
+    await expect(filteredTable.locator(".SmartCardHeader")).toHaveCount(0);
     await expect(recordFields.filter({ hasText: "Group" })).toHaveCount(1);
     /* Tool calls toggle between record cards and their raw input/output. */
     await filteredTable
@@ -662,7 +675,7 @@ void defineAgenticWorkflow(
       await expect(activityRows).toHaveCount(1);
     });
 
-    /* Selected and computed fields appear without adding table summary fields. */
+    /* A custom select keeps the recorded card header, summary and detail fields alongside its computed output. */
     await updateActivity(
       {
         tableName: "workflow_items",
@@ -670,25 +683,54 @@ void defineAgenticWorkflow(
         select: {
           group_id: 1,
           id: 1,
+          avatar: 1,
+          label: 1,
+          subtitle: 1,
           text: { $array_element: ["pages", 2] },
         },
       },
-      { structuredContent: [{ group_id: 0, id: 0, text: selectedPageText }] },
+      {
+        structuredContent: [
+          {
+            group_id: 0,
+            id: 0,
+            avatar: "Recorded avatar",
+            label: "Recorded title",
+            subtitle: "Recorded subtitle",
+            text: selectedPageText,
+          },
+        ],
+      },
       "find",
     );
     const selectedFieldsTable = await openActivityToolCall("workflow_items", 1);
     await expect(selectedFieldsTable).not.toContainText("inserted row");
     await expect(selectedFieldsTable).not.toContainText("First page");
+    const selectedHeader = selectedFieldsTable.locator(".SmartCardHeader");
+    await expect(
+      selectedHeader.getByRole("img", { name: "Recorded subtitle" }),
+    ).toHaveText("RS");
+    await expect(selectedHeader).toContainText("Recorded title");
+    await expect(selectedHeader.locator(".RecordSummary_subHeader")).toHaveText(
+      "Recorded subtitle",
+    );
+    await expect(
+      selectedFieldsTable.locator(".SmartCardSummaryFields"),
+    ).toContainText("Group");
+    await expect(
+      selectedFieldsTable
+        .locator("section")
+        .filter({ has: page.getByRole("heading", { name: "Record details" }) })
+        .locator(".SmartCardCol"),
+    ).toHaveText(/id\s*0/i);
     await expect(selectedFieldsTable.locator(".SmartCardCol")).toHaveCount(3);
     const selectedTextField = selectedFieldsTable
-      .locator(".SmartCardCol")
-      .filter({ hasText: "Second page" });
+      .locator("section")
+      .filter({ has: page.getByRole("heading", { name: "Additional fields" }) })
+      .locator(".SmartCardCol");
     await expect(selectedTextField).toContainText(selectedPageText);
     await expect(selectedTextField).toHaveCSS("white-space", "pre-wrap");
     await expect(selectedTextField).toHaveCSS("max-height", "none");
-    expect(await selectedTextField.evaluate((field) => field.style.width)).toBe(
-      "100%",
-    );
     await selectedFieldsTable.getByTestId("Popup.close").click();
 
     await test.step("Database details preserve insert inputs, query results and row order", async () => {
@@ -708,8 +750,16 @@ void defineAgenticWorkflow(
         {
           tableName: "workflow_items",
           toolName: "find",
-          input: { select: { pages: 0 }, filter: { group_id: 0 } },
-          rows: [{ group_id: 0, id: 0, label: "original label" }],
+          /* The avatar keeps its recorded value when its name source is missing. */
+          input: { select: { pages: 0, subtitle: 0 }, filter: { group_id: 0 } },
+          rows: [
+            {
+              group_id: 0,
+              id: 0,
+              label: "original label",
+              avatar: "Recorded avatar",
+            },
+          ],
         },
         {
           tableName: "workflow_items",
@@ -789,20 +839,18 @@ void defineAgenticWorkflow(
         );
         const resultPopup = await openActivityToolCall(tableName, rows.length);
         for (const [index, row] of rows.entries()) {
-          const fields = resultPopup
-            .locator(".SmartCard")
-            .nth(index)
-            .locator(".SmartCardCol");
-          await expect(fields).toHaveCount(Object.keys(row).length);
+          const card = resultPopup.locator(".SmartCard").nth(index);
+          const header = card.locator(".SmartCardHeader");
+          const fields = card.locator(".SmartCardCol");
           for (const [name, value] of Object.entries(row)) {
             const label =
               connection.table_options?.[tableName]?.columns?.[name]?.label ??
               name;
-            await expect(
-              fields.filter({
-                has: page.getByText(new RegExp(`^${label}$`, "i")),
-              }),
-            ).toContainText(
+            const labelPattern = new RegExp(`^${label}$`, "i");
+            const field = fields
+              .filter({ has: page.getByText(labelPattern) })
+              .or(header.getByTitle(labelPattern));
+            await expect(field).toContainText(
               typeof value === "string" ? value : (
                 JSON.stringify(value, null, 2)
               ),

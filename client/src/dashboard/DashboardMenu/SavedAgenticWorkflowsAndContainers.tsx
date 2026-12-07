@@ -40,8 +40,8 @@ export const SavedAgenticWorkflowsAndContainers = ({
     type: "workflow" | "run";
     id: number;
   }>();
-  const workflowKey =
-    filter && "jobId" in filter ? filter.workflowKey : undefined;
+  const isJobAction = !!filter && "jobId" in filter;
+  const workflowKey = isJobAction ? filter.workflowKey : undefined;
   const runFilter = filter && getWorkflowRunFilter(filter);
   const { data: filteredRuns, error } = dbs.agentic_workflow_runs.useSubscribe(
     runFilter && {
@@ -111,7 +111,7 @@ export const SavedAgenticWorkflowsAndContainers = ({
       .map((workflow) => ({
         ...getAgenticWorkflowListItem(
           workflow,
-          !workflowKey && !!workflow.agentic_workflow_runs.length,
+          !!workflow.agentic_workflow_runs.length,
         ),
         onPress: () => setSelection({ type: "workflow", id: workflow.id }),
       }));
@@ -122,7 +122,7 @@ export const SavedAgenticWorkflowsAndContainers = ({
     showDefinition &&
     agenticWorkflows?.find(({ id }) => id === selection.id);
 
-  const title = filter ? "Related workflows" : "Agentic workflows";
+  const title = "Agentic workflows";
   const workflowSection = (
     <DashboardMenuSection
       title={title}

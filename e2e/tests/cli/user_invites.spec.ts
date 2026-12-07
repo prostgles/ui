@@ -822,7 +822,12 @@ test("user invitations confirm email, enforce roles independently of connection 
             .toBeCloseTo(detailsWidth, 0);
           await expect(detailsButton).toHaveCSS("anchor-name", "none");
           await userDetails.getByTestId("Popup.close").click();
-          /* When neither side fits, keep the full-width card near its trigger. */
+          /* Leave too little room on either side of the trigger for the card. */
+          const viewport = page.viewportSize()!;
+          await page.setViewportSize({
+            ...viewport,
+            width: Math.ceil(detailsWidth),
+          });
           await detailsButton.evaluate((button) => {
             button.style.right = "auto";
             button.style.left = "calc(50vw - 40px)";
@@ -844,6 +849,7 @@ test("user invitations confirm email, enforce roles independently of connection 
             )
             .toBeCloseTo(triggerCenter, 0);
           await userDetails.getByTestId("Popup.close").click();
+          await page.setViewportSize(viewport);
           await detailsButton.evaluate((button, previousStyle) => {
             if (previousStyle === null) {
               button.removeAttribute("style");
@@ -872,6 +878,7 @@ test("user invitations confirm email, enforce roles independently of connection 
           : "No access rules",
         );
         await expect(userTypeDetails.locator("label")).toHaveCount(0);
+        expect((await userTypeDetails.boundingBox())!.width).toBeLessThan(700);
         await userTypeDetails.getByTestId("Popup.close").click();
         const registrationButton = userCard.getByTitle(
           "View Registration JSON",

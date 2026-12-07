@@ -1,4 +1,8 @@
 import { getConnectionUser } from "@src/ConnectionManager/getConnectionUser";
+import {
+  workflowJobRunner,
+  type WorkflowJobRunner,
+} from "@src/cli/overrides/createWorkflowJobDefiner";
 import type { Connections, DBS } from "@src/index";
 import type { SchemaConfig } from "@src/schemaConfig";
 import type { ExecutionContext } from "prostgles-server";
@@ -31,15 +35,21 @@ export const getStartAgenticWorkflow = ({
       executionMode?: "series" | "parallel";
       autoApproveAllTools?: boolean;
       onProgress?: WorkflowProgressHandler;
+      [workflowJobRunner]?: WorkflowJobRunner;
     } = {},
   ): Promise<{ runId: number }> => {
     const execution = getExecution();
     let userId = execution?.user?.id;
     if (execution?.job) {
+      const job = jobs?.definitions[execution.job.name];
+      if (job?.workflowKey !== name || job.run !== options[workflowJobRunner]) {
+        throw new Error(
+          `Job "${execution.job.name}" can only start workflow "${name}" from its createWorkflowJobDefiner handler`,
+        );
+      }
       /* The runner can claim queued jobs before workflow registration finishes. */
       await connectionReady;
-      const job = jobs?.definitions[execution.job.name];
-      if (job?.trigger.type === "schedule" && job.workflowKey === name) {
+      if (job.trigger.type === "schedule") {
         const owner = await dbs.users.findOne({
           $existsJoined: {
             agentic_workflows: {

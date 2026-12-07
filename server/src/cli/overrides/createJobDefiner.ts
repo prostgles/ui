@@ -10,6 +10,7 @@ import {
   type ScheduleTrigger,
 } from "prostgles-server";
 import type { DBSchema } from "prostgles-types";
+import type { WorkflowJobRunner } from "./createWorkflowJobDefiner";
 
 /** CLI jobs use the server definer with an optional UI display override. */
 export const createJobDefiner = createServerJobDefiner as <
@@ -67,7 +68,7 @@ export type AppJobsOptions<S, Context> = Omit<
         | (AppJob<S, JobContextWithoutWorkflows<Context>> & {
             workflowKey?: never;
           })
-        | (AppJob<S, Context> & { workflowKey: string })
+        | (AppJob<S, Context> & { workflowKey: string; run: WorkflowJobRunner })
       )
   >;
 };

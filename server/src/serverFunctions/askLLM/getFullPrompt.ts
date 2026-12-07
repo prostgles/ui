@@ -94,6 +94,7 @@ export const getFullPrompt = async ({
   return [
     promptWithContext,
     `Record citations let users click a link in your answer to inspect the database rows that support a claim. Each successful ${recordReferenceTool} call supplies one ${recordHrefKey}. Clicking it opens a preview of all the rows returned by that call.`,
+    `For a ${recordHrefKey}, select the unique key and the fields that support the claim. Include directly selectable card fields that help identify the record. If you need the configured header, subheader, avatar or summary field names, look them up with ${getProstglesMCPFullToolName("prostgles-ui", "get_tables_metadata")} when available.`,
     `If you look up a list of IDs in one call, use its link only when citing the group as a whole.`,
     `To link records individually, make a separate ${recordReferenceTool} call filtered by each record's unique key. These calls can run in parallel. Verify that each result contains exactly the intended row, then copy its exact ${recordHrefKey}, including the leading #, into that record's Markdown link. Never reuse one href for different records.`,
     `For example, if the individual lookups for Acme and Beacon return #call_A and #call_B respectively, write [Acme](#call_A) and [Beacon](#call_B).`,

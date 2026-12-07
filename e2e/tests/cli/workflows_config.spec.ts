@@ -99,6 +99,9 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   type NoticeSchema = {
     notices: { columns: { id: number; job_id: string | null } };
   };
+  type NoticeJobs = NonNullable<
+    SchemaConfig<NoticeSchema>["jobs"]
+  >["definitions"];
   const defineJob = createWorkflowJobDefiner<
     NoticeSchema,
     keyof typeof noticeWorkflows
@@ -130,7 +133,10 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
       retention: "forever",
       workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
     }),
-  } satisfies NonNullable<SchemaConfig<NoticeSchema>["jobs"]>["definitions"];
+  } satisfies NoticeJobs;
+  const handwritten = { ...definitions.ordinary, workflowKey: "updateNotice" };
+  /* @ts-expect-error A workflow key alone cannot register an ordinary handler as a workflow job. */
+  void (handwritten satisfies NoticeJobs[string]);
   const control = createJobControlFunctionDefiner<
     NoticeSchema,
     ProstglesContext
@@ -140,7 +146,7 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   ).toMatchObject({ jobName: "preview" });
 });
 
-test("the first scheduled workflow runs as its registered owner and reports job progress", async () => {
+test("declared scheduled workflows run as their owner and ordinary jobs cannot start workflows indirectly", async () => {
   test.setTimeout(180_000);
   const config = {
     id: "scheduled-workflow-test",
@@ -164,7 +170,18 @@ void defineAgenticWorkflow({ name: "Heartbeat", containerConfiguration: { timeou
   appendFileSync(
     join(configPath, "index.js"),
     `const { createWorkflowJobDefiner } = require(${JSON.stringify(sdk)});
+let startHeartbeat;
+module.exports.functions = { admin: { userFilter: { type: "admin" }, functions: {
+  startIndirectJob: { run: (_input, { context, jobs }) => {
+    startHeartbeat = () => context.startAgenticWorkflow("heartbeat", {});
+    return jobs.start("indirect");
+  } },
+} } };
 module.exports.jobs = { definitions: {
+  indirect: {
+    trigger: { type: "manual" }, retention: "forever", runAs: "user",
+    run: () => startHeartbeat(),
+  },
   check: createWorkflowJobDefiner()({
     trigger: { type: "schedule", cron: "* * * * *" }, retention: "forever",
     workflow: { key: "heartbeat", getInput: () => ({}) },
@@ -198,6 +215,17 @@ module.exports.jobs = { definitions: {
     },
   });
   try {
+    const project = await deployment.connectProjectAs("admin");
+    await project.methods!.startIndirectJob!();
+    await expect
+      .poll(() => project.db.prostgles_jobs!.findOne!({ job_name: "indirect" }))
+      .toMatchObject({
+        status: "failed",
+        error: {
+          message:
+            'Job "indirect" can only start workflow "heartbeat" from its createWorkflowJobDefiner handler',
+        },
+      });
     /* Removing a workflow still referenced by a job must fail config sync. */
     appendFileSync(
       join(configPath, "index.js"),
@@ -416,6 +444,10 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     module.exports.functions.admin.functions.previewNotice = defineControl({
       jobName: "previewNotice", operation: ["startOrRetry", "cancel"],
     });
+    module.exports.functions.admin.functions.startDuringPreparation = defineControl({
+      jobName: "previewNotice", operation: "startOrRetry",
+      run: async ({ context }) => { await context.startAgenticWorkflow("updateNotice", {}); },
+    });
   `,
   );
   let deployment: Awaited<ReturnType<typeof createTestDeployment>> | undefined;
@@ -482,6 +514,12 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     });
     const project = await deployment.connectProjectAs("admin");
     const { db, methods } = await deployment.connectStateAs("admin");
+    await expect(
+      project.methods!.startDuringPreparation!({}),
+    ).rejects.toMatchObject({
+      message:
+        'Job "previewNotice" can only start workflow "updateNotice" from its createWorkflowJobDefiner handler',
+    });
     const configuredWorkflows = await db.agentic_workflows!.find({
       source_key: "updateNotice",
     });
@@ -531,11 +569,16 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     const savedWorkflow = page
       .getByTestId("SavedAgenticWorkflowsAndContainers")
       .getByRole("option", { name: /Update notice/ });
-    await expect(savedWorkflow.locator(".chip")).toHaveText([
-      /^UPDATE: notices$/i,
-      "INSERT: Agent results",
-      /^SELECT: Agent results, Notice tags, notices$/i,
+    const accessChips = savedWorkflow.locator(".chip");
+    await expect(accessChips).toHaveText([
+      /^notices$/i,
+      "Agent results",
+      /^Agent results, Notice tags, notices$/i,
     ]);
+    await expect(accessChips.last()).toHaveAttribute(
+      "title",
+      /^SELECT: Agent results, Notice tags, notices$/i,
+    );
     await savedWorkflow.click();
     await expect(
       page.getByRole("button", { name: "No runs yet", exact: true }),
@@ -765,6 +808,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     });
     await expect(jobDetails).toHaveText(/Update notice.*Job has not started/);
     await expect(jobDetails.getByRole("textbox")).toHaveCount(0);
+    await expect(configuredWorkflow.locator("svg")).toHaveCount(0);
     await configuredWorkflow.click();
     await expect(page.getByTestId("AgenticWorkflow")).toBeVisible();
     const runSelector = page.getByTitle("Select workflow run", { exact: true });
@@ -786,7 +830,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       .getByRole("button", { name: "Action details", exact: true })
       .click();
     const relatedWorkflows = page.getByRole("region", {
-      name: "Related workflows",
+      name: "Agentic workflows",
       exact: true,
     });
     const relatedRun = relatedWorkflows.getByRole("option");
