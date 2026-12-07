@@ -816,6 +816,7 @@
 }
 
 :root {
+  --small-control-size: 32px;
   --rounded: 0.5em;
 }
 

@@ -417,7 +417,7 @@ export class Select<
                 fontSize: this.props.size === "small" ? "14px" : "18px",
                 ...(this.props.size === "small" && {
                   padding: "4px 8px",
-                  minHeight: "32px",
+                  minHeight: "var(--small-control-size)",
                   boxSizing: "border-box",
                 }),
               }}

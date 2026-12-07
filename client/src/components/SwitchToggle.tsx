@@ -1,6 +1,7 @@
 import { omitKeys, pickKeys } from "prostgles-types";
 import React, { useState } from "react";
 import type { TestSelectors } from "../Testing";
+import { getButtonFontSize } from "./Btn";
 import { generateUniqueID } from "./FileInput/FileInput";
 import { classOverride } from "./Flex";
 import type { LabelProps } from "./Label";
@@ -55,7 +56,15 @@ export const SwitchToggle: React.FC<SwitchToggleProps> = ({
           labelP.className,
         ),
         ...omitKeys(labelP, ["style", "className"]),
-        style: { ...cursorStyle, ...labelP.style },
+        style: {
+          ...cursorStyle,
+          ...(!labelP.size &&
+            labelP.variant !== "header" && {
+              fontSize: getButtonFontSize(),
+              lineHeight: "1em",
+            }),
+          ...labelP.style,
+        },
         htmlFor: disabledInfo ? undefined : id,
         ...testSelectors,
       } as LabelProps)
@@ -72,7 +81,6 @@ export const SwitchToggle: React.FC<SwitchToggleProps> = ({
         ...cursorStyle,
         ...style,
         ...(disabledInfo && { opacity: 0.7 }),
-        padding: "1px" /** to ensure active border stays visible */,
       }}
       role="switch"
       title={(disabledInfo ? disabledInfo : undefined) ?? title}
@@ -124,13 +132,7 @@ export const SwitchToggle: React.FC<SwitchToggleProps> = ({
             }
           >
             {isLoading && (
-              <Loading
-                sizePx={21}
-                style={{
-                  transform: `scale(0.8)`,
-                  color: "var(--blue)",
-                }}
-              />
+              <Loading sizePx={14} style={{ color: "var(--blue)" }} />
             )}
           </span>
         </span>

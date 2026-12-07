@@ -2076,17 +2076,6 @@ const getPackedPaths = (output: string) => {
   });
 };
 
-const captureProcessOutput = (process: ChildProcess) => {
-  let output = "";
-  const append = (chunk: Buffer | string) => {
-    output = (output + chunk.toString()).slice(-10_000);
-    console.log(chunk.toString());
-  };
-  process.stdout?.on("data", append);
-  process.stderr?.on("data", append);
-  return () => output;
-};
-
 const stopProcess = async (child: ChildProcess) => {
   if (child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", resolve));
@@ -2109,7 +2098,7 @@ const stopProcess = async (child: ChildProcess) => {
   }
 };
 
-const startConfigScript = async (
+const startConfigScript = (
   script: "dev" | "start",
   cwd: string,
   env: NodeJS.ProcessEnv,
@@ -2120,23 +2109,25 @@ const startConfigScript = async (
     stdio: "pipe",
     detached: process.platform !== "win32",
   });
-  const getLogs = captureProcessOutput(child);
-  for (;;) {
-    if (child.exitCode !== null) {
-      throw new Error(
-        `npm run ${script} exited with code ${child.exitCode}\n${getLogs()}`,
-      );
+  let output = "";
+  const append = (chunk: Buffer) => {
+    output += chunk.toString();
+  };
+  child.stdout.on("data", append);
+  child.stderr.on("data", append);
+  const getOutput = () => {
+    const exit = child.exitCode ?? child.signalCode;
+    if (exit !== null) {
+      throw new Error(`npm run ${script} exited (${exit})\n${output}`);
     }
-    const output = getLogs();
-    if (
-      output.includes("Prostgles UI accessible at") &&
-      output.includes("Server started {")
-    ) {
-      return { child, getLogs };
-    }
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
-  }
+    return output;
+  };
+  const waitForOutput = (message: string) =>
+    expect.poll(getOutput, { timeout: 60_000 }).toContain(message);
+  return { child, waitForOutput };
 };
+
+const serverStartedMessage = "Server started {";
 
 test.describe("Published config CLI", () => {
   test.setTimeout(30_000);
@@ -2157,8 +2148,7 @@ test.describe("Published config CLI", () => {
       join(tmpdir(), "prostgles-config-e2e-"),
     );
     const configDirectory = join(temporaryDirectory, "config");
-    let configProcess:
-      Awaited<ReturnType<typeof startConfigScript>> | undefined;
+    let configProcess: ReturnType<typeof startConfigScript> | undefined;
 
     try {
       run(
@@ -2391,7 +2381,7 @@ export default prostgles({
         existsSync(join(configDirectory, "build", "src", "index.js")),
       ).toBe(true);
 
-      configProcess = await startConfigScript(
+      configProcess = startConfigScript(
         "dev",
         configDirectory,
         getCliEnvironment({
@@ -2402,6 +2392,7 @@ export default prostgles({
         }),
       );
 
+      await configProcess.waitForOutput(serverStartedMessage);
       const generatedSchema = readFileSync(
         join(configDirectory, "generated", "DBGeneratedSchema.ts"),
         "utf8",
@@ -2422,10 +2413,7 @@ export default prostgles({
       expect(defaultSchema).toContain(
         '"client_schema_items": DBGeneratedSchema["client_schema_items"]',
       );
-      await new Promise((resolve) => setTimeout(resolve, 10_000));
-      expect(configProcess.getLogs()).toContain(
-        "response-is-Hello from myService",
-      );
+      await configProcess.waitForOutput("response-is-Hello from myService!");
     } finally {
       if (configProcess) await stopProcess(configProcess.child);
       rmSync(temporaryDirectory, { recursive: true, force: true });
@@ -2531,8 +2519,7 @@ export default prostgles({
     connection.on("error", console.error);
     await connection.end();
 
-    let configProcess:
-      Awaited<ReturnType<typeof startConfigScript>> | undefined;
+    let configProcess: ReturnType<typeof startConfigScript> | undefined;
 
     try {
       rmSync(join(configTestDirectory, "node_modules", "@prostgles", "app"), {
@@ -2550,12 +2537,12 @@ export default prostgles({
         PROSTGLES_APP_DB_NAME: applicationDatabaseName,
         PROSTGLES_UI_PORT: String(port),
       });
-      configProcess = await startConfigScript(
+      configProcess = startConfigScript(
         "start",
         configTestDirectory,
         configEnvironment,
       );
-      await new Promise((resolve) => setTimeout(resolve, 3_000));
+      await configProcess.waitForOutput(serverStartedMessage);
 
       const url = `http://localhost:${port}`;
       await goTo(page, url);

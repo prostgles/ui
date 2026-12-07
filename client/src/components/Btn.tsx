@@ -456,8 +456,8 @@ class Button<HREF extends string | void = void> extends RTComp<
     }
 
     if (size === "small") {
-      extraStyle.minHeight = "32px";
-      extraStyle.minWidth = "32px";
+      extraStyle.minHeight = "var(--small-control-size)";
+      extraStyle.minWidth = "var(--small-control-size)";
     }
 
     const finalProps: PropsOf<HTMLAnchorElement> | PropsOf<HTMLButtonElement> =
