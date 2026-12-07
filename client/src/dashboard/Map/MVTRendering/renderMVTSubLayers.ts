@@ -37,7 +37,8 @@ export const renderMVTSubLayers = (
       data: id === "labels" ? getLabelFeatures(groupFeatures) : groupFeatures,
       ...(id === "buildings" && {
         stroked: true,
-        getLineColor: MVT_BUILDING_OUTLINE,
+        /* Color and width accessors let building outlines reuse the street vertex layout. */
+        getLineColor: () => MVT_BUILDING_OUTLINE,
       }),
       ...(id === "labels" && {
         textCharacterSet: "auto",
@@ -60,7 +61,7 @@ export const renderMVTSubLayers = (
         "polygons-stroke": {
           widthUnits: "pixels",
           widthMinPixels: 0,
-          getWidth: 0.8,
+          getWidth: () => 0.8,
         },
         ...(id === "ferries" && {
           linestrings: {
