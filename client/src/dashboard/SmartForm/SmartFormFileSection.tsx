@@ -1,116 +1,95 @@
 import Btn from "@components/Btn";
+import {
+  FileInput,
+  getLocalMedia,
+  type LocalMedia,
+} from "@components/FileInput/FileInput";
+import { FlexRowWrap } from "@components/Flex";
+import type { FilesTableRow } from "@components/MediaViewer/managedTableUtils";
 import { MediaViewer } from "@components/MediaViewer/MediaViewer";
-import { mdiClose } from "@mdi/js";
-import type { LocalMedia, Media } from "@components/FileInput/FileInput";
-import { FileInput } from "@components/FileInput/FileInput";
-import type { DBSchemaTable } from "prostgles-types";
-import { isEmpty } from "prostgles-types";
-import React, { useMemo, useState } from "react";
+import { mdiFileReplaceOutline } from "@mdi/js";
+import { getKeys, getObjectEntries, omitKeys } from "prostgles-types";
+import React, { useRef } from "react";
+import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { SmartFormProps } from "./SmartForm";
-import type { NewRow, NewRowDataHandler } from "./SmartFormNewRowDataHandler";
-import type { SmartFormState } from "./useSmartForm";
+import type { NewRowDataHandler } from "./SmartFormNewRowDataHandler";
 
-type P = {
-  row: Media | Record<string, never> | undefined;
+type P = Pick<SmartFormProps, "db" | "tables"> & {
+  savedRow: Partial<FilesTableRow> | undefined;
+  selectedFile: LocalMedia | undefined;
   newRowDataHandler: NewRowDataHandler | undefined;
-  table: DBSchemaTable;
-  newRowData: NewRow | undefined;
-} & Pick<SmartFormProps, "defaultData"> &
-  Pick<SmartFormState, "mode">;
+};
 
-/**
- * Appears at the bottom of the form when the table is a file table.
- */
 export const SmartFormFileSection = ({
-  table,
-  newRowData,
-  defaultData,
-  mode: action,
-  row,
+  savedRow,
+  selectedFile,
   newRowDataHandler,
+  db,
+  tables,
 }: P) => {
-  const [removed, setRemoved] = useState(false);
-  const { isFileTable } = table;
-  const tableName = table.name;
-  const media: Media[] | undefined = useMemo(() => {
-    const data = newRowData?.data?.value;
-    if (data instanceof File) {
-      return [
-        {
-          data,
-          original_name: newRowData?.original_name?.value,
-          original_last_modified: newRowData?.original_last_modified?.value,
-        },
-      ];
-    }
-    if (removed) return [];
-    if (!isEmpty(row) && row?.original_name !== undefined) {
-      return [row as Media];
-    }
-    if (defaultData && !isEmpty(defaultData)) return [defaultData as Media];
-    return [];
-  }, [row, defaultData, newRowData, removed]);
-
-  if ("loading" in action && action.loading) return null;
-  if (!newRowDataHandler) return null;
-  if (!isFileTable) {
-    return "Unexpected: Must be a file table";
-  }
-
-  const onRemove = () => {
-    setRemoved(true);
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const setFile = (file: LocalMedia) => {
+    if (!newRowDataHandler) return;
     const pendingRow = newRowDataHandler.getNewRow();
-    delete pendingRow.data;
-    delete pendingRow.original_name;
-    delete pendingRow.original_last_modified;
+    for (const [column, value] of getObjectEntries(file)) {
+      pendingRow[column] = { type: "column", value };
+    }
     newRowDataHandler.setNewRow(pendingRow);
   };
-  const savedMedia = media[0];
-  if (savedMedia && "url" in savedMedia) {
+
+  if (savedRow?.id && !selectedFile) {
     return (
-      <>
+      <FlexRowWrap className="gap-p5">
         <MediaViewer
-          fileId={savedMedia.id}
-          style={{ width: "100%", height: "auto", flex: "none" }}
+          variant="button"
+          style={{ flex: "none" }}
+          fileId={savedRow.id}
+          name={savedRow.original_name}
+          content_type={savedRow.content_type}
         />
-        <Btn iconPath={mdiClose} onClick={onRemove} variant="faded">
-          Remove file
-        </Btn>
-      </>
+        <DoclingDocumentViewerPopupBtn
+          fileRow={savedRow}
+          db={db}
+          tables={tables}
+        />
+        {newRowDataHandler && (
+          <>
+            <Btn
+              iconPath={mdiFileReplaceOutline}
+              variant="faded"
+              onClick={() => replaceInput.current?.click()}
+            >
+              Replace
+            </Btn>
+            <input
+              hidden
+              type="file"
+              ref={replaceInput}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) setFile(getLocalMedia(file));
+              }}
+            />
+          </>
+        )}
+      </FlexRowWrap>
     );
   }
 
+  if (!newRowDataHandler) return null;
   return (
-    <>
-      <FileInput
-        key={tableName}
-        className={"mt-p5 f-0  min-w-300"}
-        media={media}
-        // minSize={isFileTable ? 470 : 450}
-        maxFileCount={1}
-        onAdd={([file]) => {
-          if (!file) return;
-          const newFileRow: {
-            [K in keyof Required<LocalMedia>]: {
-              type: "column";
-              value: LocalMedia[K];
-            };
-          } = {
-            original_name: { type: "column", value: file.original_name },
-            original_last_modified: {
-              type: "column",
-              value: file.original_last_modified,
-            },
-            data: { type: "column", value: file.data },
-          };
-
-          newRowDataHandler.setNewRow({
-            ...newRowDataHandler.getNewRow(),
-            ...newFileRow,
-          });
-        }}
-        onDelete={onRemove}
-      />
-    </>
+    <FileInput
+      className="mt-p5 f-0 min-w-0"
+      maxFileCount={1}
+      media={selectedFile ? [selectedFile] : []}
+      onAdd={([file]) => {
+        if (file) setFile(file);
+      }}
+      onDelete={(file) => {
+        newRowDataHandler.setNewRow(
+          omitKeys(newRowDataHandler.getNewRow(), getKeys(file)),
+        );
+      }}
+    />
   );
 };

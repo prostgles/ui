@@ -17,7 +17,10 @@ import { useLocalSettings } from "../localSettings";
 import type { DashboardMenuProps, DashboardMenuState } from "./DashboardMenu";
 import { DashboardMenuFooter } from "./DashboardMenuFooter";
 import { DashboardMenuResizer } from "./DashboardMenuResizer";
-import { DashboardMenuSection } from "./DashboardMenuSection";
+import {
+  DashboardMenuSection,
+  FixedLayoutMenuWorkspaceId,
+} from "./DashboardMenuSection";
 import { NewTableMenu } from "./NewTableMenu";
 import { SavedAgenticWorkflowsAndContainers } from "./SavedAgenticWorkflowsAndContainers";
 import { ServerFunctionList } from "./ServerFunctionList";
@@ -108,7 +111,9 @@ export const DashboardMenuContent = (props: P) => {
         )}
 
         {canOpenViews && (
-          <>
+          <FixedLayoutMenuWorkspaceId.Provider
+            value={workspace.layout_mode === "fixed" ? workspace.id : undefined}
+          >
             <DashboardMenuSection
               title="Tables/views"
               itemCount={tables.length}
@@ -210,7 +215,7 @@ export const DashboardMenuContent = (props: P) => {
                 </InfoRow>
               </FlexRowWrap>
             )}
-          </>
+          </FixedLayoutMenuWorkspaceId.Provider>
         )}
       </FlexCol>
       {pinnedMenu && <DashboardMenuResizer dashboardMenuRef={ref.current} />}

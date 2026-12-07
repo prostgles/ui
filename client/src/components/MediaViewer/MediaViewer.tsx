@@ -33,7 +33,7 @@ export type MediaViewerProps = MediaFileSource & {
 
   isLoading?: boolean;
 
-  variant?: "thumbnail";
+  variant?: "thumbnail" | "button";
 
   context?: {
     table: DBSchemaTableWithOptions;

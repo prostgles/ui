@@ -1867,6 +1867,13 @@ module.exports.functions = {
     revoked.disconnect();
     member.disconnect();
     await checkDashboard("admin");
+    /* Fixed workspaces start with collapsed sections that can be opened manually. */
+    const dashboardMenu = page.getByTestId("DashboardMenuContent");
+    const collapsedSections = dashboardMenu
+      .locator(".Section__Header")
+      .getByRole("button", { expanded: false });
+    await expect(collapsedSections).toHaveCount(4);
+    await dashboardMenu.getByRole("button", { name: "Tables/views" }).click();
     await expect(
       page.getByTestId("dashboard.menu.tablesSearchList"),
     ).toBeVisible();
@@ -1876,6 +1883,7 @@ module.exports.functions = {
         connection_id: connection.id,
         user_id: admin.id,
         name: "Menu navigation",
+        layout_mode: "fixed",
       },
       { returning: "*" },
     );
@@ -1915,6 +1923,7 @@ module.exports.functions = {
       .getByText(otherWorkspace.name, { exact: true })
       .click();
     await expect(page).toHaveURL(new RegExp(otherWorkspace.id));
+    await expect(collapsedSections).toHaveCount(4);
     await expect(workspaceList).toBeVisible();
     await expect(otherWorkspaceRow).toBeVisible();
     await currentWorkspaceRow

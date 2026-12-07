@@ -283,6 +283,9 @@
 .text-3 {
   color: var(--text-3);
 }
+.text-muted {
+  color: color-mix(in srgb, var(--text-1) 80%, transparent);
+}
 
 .text-warning {
   color: var(--text-warning);

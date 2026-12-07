@@ -47,7 +47,7 @@ export const WorkspaceMenu = (props: P) => {
   return (
     <FlexCol className="WorkspaceMenu min-h-0 gap-p5 f-0">
       <FlexRow className="gap-p5">
-        <span className="font-14 ta-start text-1p5 f-1 p-p5 bold">
+        <span className="font-14 ta-start text-muted f-1 p-p5">
           Workspaces
         </span>
         {titleRightContent}

@@ -22,6 +22,12 @@ export type LocalMedia = Pick<
 
 export type Media = SavedMedia | LocalMedia;
 
+export const getLocalMedia = (file: File): LocalMedia => ({
+  data: file,
+  original_name: file.name,
+  original_last_modified: new Date(file.lastModified).toISOString(),
+});
+
 export const generateUniqueID = (prefix = "generated") => {
   let result = "generated1";
   do {
@@ -178,11 +184,7 @@ export class FileInput extends RTComp<
     }
 
     const setFiles = (files: FileList | File[]) => {
-      const newFiles: LocalMedia[] = Array.from(files).map((file) => ({
-        data: file,
-        original_name: file.name,
-        original_last_modified: new Date(file.lastModified).toISOString(),
-      }));
+      const newFiles = Array.from(files, getLocalMedia);
       this.props.onAdd?.(newFiles);
     };
 

@@ -19,7 +19,7 @@ export type UrlInfo = {
   type?: ValidContentType;
 };
 
-type P = Pick<MediaViewerProps, "context"> & {
+type P = Pick<MediaViewerProps, "context" | "variant"> & {
   title: string | undefined;
   subTitle: string | undefined;
   contentOnly: boolean;
@@ -28,7 +28,6 @@ type P = Pick<MediaViewerProps, "context"> & {
   isFocused: boolean;
   style: React.CSSProperties | undefined;
   setIsFocused: (isFocused: boolean) => void;
-  variant?: "thumbnail";
   isLoading?: boolean;
 };
 
@@ -54,6 +53,7 @@ export const MediaViewerContent = ({
   if (!urlInfo) return null;
 
   const { validated: url, type = "", content_type } = urlInfo;
+  const inlineType = variant === "button" ? undefined : type;
   let mediaContent: React.ReactNode = null;
   if (url) {
     const commonProps = {
@@ -85,7 +85,7 @@ export const MediaViewerContent = ({
         }),
       } satisfies React.CSSProperties,
     } as const;
-    if (type === "image") {
+    if (inlineType === "image") {
       mediaContent = (
         <img
           onClick={(e) => {
@@ -99,11 +99,11 @@ export const MediaViewerContent = ({
           {...commonProps}
         />
       );
-    } else if (type === "video") {
+    } else if (inlineType === "video") {
       mediaContent = (
         <video {...commonProps} controls src={url} preload="metadata"></video>
       );
-    } else if (type === "audio") {
+    } else if (inlineType === "audio") {
       mediaContent = <audio {...commonProps} controls src={url} />;
     } else if (!isFocused && url) {
       const isPdf = content_type === "application/pdf";
@@ -124,7 +124,9 @@ export const MediaViewerContent = ({
             onClickPromise={async (e) => {
               e.stopPropagation();
               e.preventDefault();
-              if (
+              if (type) {
+                setIsFocused(true);
+              } else if (
                 content_type &&
                 renderableContentTypes.includes(content_type)
               ) {
@@ -135,7 +137,8 @@ export const MediaViewerContent = ({
               }
             }}
             children={
-              variant === "thumbnail" ? undefined : (
+              variant === "button" ? "Preview"
+              : variant === "thumbnail" ? undefined : (
                 title ||
                 (urlInfo.content_type ? content_type : (
                   urlInfo.forDisplay.slice(0, 100)
@@ -184,7 +187,6 @@ export const MediaViewerContent = ({
   }
 
   if (!contentOnly) {
-    const fullscreenTypes = ["video"];
     return (
       <div
         className={`MediaViewer relative f-1 noselect flex-row min-h-0 ai-center`}
@@ -192,7 +194,7 @@ export const MediaViewerContent = ({
         style={style}
       >
         {mediaContent}
-        {type !== "image" && fullscreenTypes.includes(type) && (
+        {inlineType === "video" && (
           <div
             className={"absolute w-full h-full pointer"}
             style={{ zIndex: 1, inset: 0 }}

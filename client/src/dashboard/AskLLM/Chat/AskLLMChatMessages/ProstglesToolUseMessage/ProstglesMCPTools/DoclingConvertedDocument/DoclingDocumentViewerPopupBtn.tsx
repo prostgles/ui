@@ -66,7 +66,7 @@ export const DoclingDocumentViewerPopupBtn = (props: PopupProps) => {
           color="action"
           variant="faded"
         >
-          Show parsed document
+          {"fileRow" in props ? "Show parsed text" : "Show parsed document"}
         </Btn>
       }
     >

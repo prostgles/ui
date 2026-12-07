@@ -3216,12 +3216,10 @@ test.describe("Main test", () => {
       .getByTestId("dashboard.window.viewEditRow")
       .first()
       .click();
-    await page
-      .getByRole("button", { name: "Remove file", exact: true })
-      .click();
     await selectAndUpsertFile(
       page,
-      (page) => page.getByTestId("FileBtn").click(),
+      (page) =>
+        page.getByRole("button", { name: "Replace", exact: true }).click(),
       async () => {
         await expect(page.locator(".FileInputMedia img")).toBeVisible();
       },

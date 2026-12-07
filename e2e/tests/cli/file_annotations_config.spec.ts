@@ -655,23 +655,33 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       .filter({ hasText: "replacement.txt" })
       .getByTestId("dashboard.window.viewEditRow")
       .click();
-    /* File previews and removal controls align with icon-bearing form fields. */
-    const savedFilePreview = fileForm.getByTestId("MediaViewer");
-    const removeFileButton = fileForm.getByRole("button", {
-      name: "Remove file",
+    /* File actions share a row aligned with the form fields. */
+    const savedFilePreview = fileForm.getByRole("button", {
+      name: "Preview",
+      exact: true,
+    });
+    const replaceFileButton = fileForm.getByRole("button", {
+      name: "Replace",
       exact: true,
     });
     await expect(savedFilePreview).toBeVisible();
-    await expect(removeFileButton).toBeVisible();
+    await expect(replaceFileButton).toBeVisible();
     const captionBounds = await fileForm
       .locator('[data-key="caption"] .form-field__hint-wrapper')
       .boundingBox();
     const previewBounds = await savedFilePreview.boundingBox();
-    const removeButtonBounds = await removeFileButton.boundingBox();
-    assert.ok(captionBounds && previewBounds && removeButtonBounds);
+    const replaceButtonBounds = await replaceFileButton.boundingBox();
+    assert.ok(captionBounds && previewBounds && replaceButtonBounds);
     expect(previewBounds.x).toBeCloseTo(captionBounds.x, 0);
-    expect(removeButtonBounds.x).toBeCloseTo(captionBounds.x, 0);
+    expect(replaceButtonBounds.y).toBeCloseTo(previewBounds.y, 0);
+    expect(replaceButtonBounds.x).toBeGreaterThan(previewBounds.x);
     await captionInput.fill("Updated caption");
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      replaceFileButton.click(),
+    ]);
+    await chooser.setFiles([]);
+    await expect(savedFilePreview).toBeVisible();
     await fileForm.getByTestId("SmartForm.update").click();
     await page.getByTestId("SmartForm.update.confirm").click();
     await expect

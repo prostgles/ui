@@ -1,3 +1,4 @@
+import { getLocalMedia } from "@components/FileInput/FileInput";
 import { CONTENT_TYPE_TO_EXT, getKeys } from "prostgles-types";
 import { useMemo } from "react";
 import type { NewRowDataHandler } from "../../SmartFormNewRowDataHandler";
@@ -62,11 +63,7 @@ export const useSmartFormFieldLinkedDataInsert = ({
       const file = e.currentTarget.files?.[0];
       newRowDataHandler.setNestedFileColumn(
         column.name,
-        file && {
-          original_name: file.name,
-          original_last_modified: new Date(file.lastModified).toISOString(),
-          data: file,
-        },
+        file && getLocalMedia(file),
       );
     };
 

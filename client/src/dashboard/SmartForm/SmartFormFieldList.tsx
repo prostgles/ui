@@ -1,7 +1,5 @@
 import { classOverride, FlexCol, FlexRow } from "@components/Flex";
 import { Label } from "@components/Label";
-import type { FilesTableRow } from "@components/MediaViewer/managedTableUtils";
-import { MediaViewer } from "@components/MediaViewer/MediaViewer";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import {
   getPossibleNestedInsert,
@@ -9,7 +7,6 @@ import {
   type AnyObject,
 } from "prostgles-types";
 import React, { useMemo } from "react";
-import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { DBSchemaTablesWJoins } from "../Dashboard/dashboardUtils";
 import type { SmartFormProps } from "./SmartForm";
 import {
@@ -28,6 +25,7 @@ type P = Pick<
   | "tableName"
   | "tables"
   | "db"
+  | "defaultData"
   | "label"
   | "contentClassname"
   | "asPopup"
@@ -77,31 +75,10 @@ export const SmartFormFieldList = (props: P) => {
     });
   }, [displayedColumns, tables]);
 
-  const fileSection =
-    (
-      table.isFileTable &&
-      table.fileTableName &&
-      (modeType === "insert" ||
-        (mode.type === "update" && mode.tableHandlerUpdate))
-    ) ?
-      <SmartFormFileSection
-        {...props}
-        key={row.id ?? tableName}
-        table={table}
-        newRowDataHandler={newRowDataHandler}
-        row={row as Required<FilesTableRow>}
-        mode={mode}
-      />
-    : table.isFileTable && typeof row.id === "string" ?
-      <MediaViewer
-        fileId={row.id}
-        style={{ width: "100%", height: "auto", flex: "none" }}
-      />
-    : null;
-
-  const documentViewerButton = table.isFileTable && (
-    <DoclingDocumentViewerPopupBtn fileRow={row} db={db} tables={tables} />
-  );
+  const canChooseFile =
+    table.fileTableName &&
+    (modeType === "insert" ||
+      (mode.type === "update" && mode.tableHandlerUpdate));
 
   return (
     <ScrollFade
@@ -127,18 +104,36 @@ export const SmartFormFieldList = (props: P) => {
           geoJsonLayersDataFilterSignature=""
         />
       )} */}
-      {fileSection ?
+      {table.isFileTable && !("loading" in mode && mode.loading) && (
         <FlexRow className="gap-0 f-0 min-w-0">
           <SmartFormFieldIcon
             icon={undefined}
             someColumnsHaveIcons={someColumnsHaveIcons}
           />
           <FlexCol className="f-1 min-w-0">
-            {fileSection}
-            {documentViewerButton}
+            <SmartFormFileSection
+              key={row.id ?? tableName}
+              db={db}
+              tables={tables}
+              savedRow={
+                mode.type === "view" || mode.type === "update" ?
+                  mode.currentRow
+                : props.defaultData
+              }
+              selectedFile={
+                row.data instanceof File ?
+                  {
+                    data: row.data,
+                    original_name: row.original_name ?? row.data.name,
+                    original_last_modified: row.original_last_modified,
+                  }
+                : undefined
+              }
+              newRowDataHandler={canChooseFile ? newRowDataHandler : undefined}
+            />
           </FlexCol>
         </FlexRow>
-      : documentViewerButton}
+      )}
       {displayedColumns.map((c, i) => {
         const rawValue = row[c.name];
         const newValue = newRowData?.[c.name];
