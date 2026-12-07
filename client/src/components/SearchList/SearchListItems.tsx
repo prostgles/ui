@@ -37,6 +37,7 @@ export type SearchListItemsProps = Pick<
   | "autoScrollToBottom"
 > & {
   renderedItems: ParsedListItem[];
+  tabbableIndex: number;
   isSearch: boolean | undefined;
   searchTerm: string | undefined;
   inputWrapperRef: React.RefObject<HTMLDivElement>;
@@ -202,7 +203,7 @@ export const SearchListItems = forwardRef<
                         }
                       : {}),
                     }}
-                    tabIndex={-1}
+                    tabIndex={index === props.tabbableIndex ? 0 : -1}
                     idx={index}
                     items={items.slice(0)}
                     onReorder={onReorder}

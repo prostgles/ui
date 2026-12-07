@@ -54,6 +54,7 @@ export type AppJobsOptions<S, Context> = Omit<
   userForeignKey?: "NOT VALID";
   definitions: Record<
     string,
-    JobsOptions<S, Context>["definitions"][string] & WithDisplay
+    JobsOptions<S, Context>["definitions"][string] &
+      WithDisplay & { workflowKey?: string }
   >;
 };

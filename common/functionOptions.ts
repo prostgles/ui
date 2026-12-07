@@ -47,13 +47,18 @@ export const functionOptionsJsonbSchema = {
 } as const;
 
 export type FunctionOptions = JSONB.GetObjectType<typeof functionOptionsSchema>;
+/** Includes workflow metadata resolved for the published job control. */
+export type PublishedFunctionOptions = FunctionOptions & {
+  workflowName?: string;
+};
 export type FunctionOptionsMap = Partial<Record<string, FunctionOptions>>;
 
 export const getFunctionOptions = (
   method: ClientServerFunction | undefined,
 ) => {
   if (!method) return;
-  const options = method.function_options as FunctionOptions | undefined;
+  const options = method.function_options as
+    PublishedFunctionOptions | undefined;
   const binding = method.jobControl;
   const { job, ...action } = options?.action ?? {};
   return {

@@ -1,6 +1,7 @@
 import type {
   FunctionOptions,
   FunctionOptionsMap,
+  PublishedFunctionOptions,
 } from "@common/functionOptions";
 import type { JobDisplay } from "@common/managedTableSchema";
 import type { ClientServerFunctionSchema } from "prostgles-types";
@@ -11,6 +12,7 @@ export const modifyClientFunctionSchema =
     configuredOptions: FunctionOptionsMap | null | undefined,
     publishedOptions: FunctionOptionsMap,
     jobDisplays?: Record<string, JobDisplay>,
+    jobWorkflowNames?: ReadonlyMap<string, string>,
   ) =>
   ({
     display: functionDisplay,
@@ -22,8 +24,8 @@ export const modifyClientFunctionSchema =
     const published = publishedOptions[method.name];
     const configured = configuredOptions?.[method.name];
     const options = { ...inherited, ...published, ...configured };
-    const display =
-      method.jobControl && jobDisplays?.[method.jobControl.jobName];
+    const jobName = method.jobControl?.jobName;
+    const display = jobName && jobDisplays?.[jobName];
     if (!display) return { ...method, function_options: options };
 
     return {
@@ -31,6 +33,7 @@ export const modifyClientFunctionSchema =
       function_options: {
         title: display.title,
         ...options,
+        workflowName: jobWorkflowNames?.get(jobName),
         action: {
           ...inherited?.action,
           ...published?.action,
@@ -44,6 +47,6 @@ export const modifyClientFunctionSchema =
             ...configured?.action?.defaultValue,
           },
         },
-      } satisfies FunctionOptions,
+      } satisfies PublishedFunctionOptions,
     };
   };

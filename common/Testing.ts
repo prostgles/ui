@@ -626,6 +626,7 @@ export const COMMANDS = {
   MCPServers: "",
   W_MethodControls: "",
   ActionPopup: "",
+  TableAccessDetails: "",
 } as const satisfies Record<
   string,
   | string

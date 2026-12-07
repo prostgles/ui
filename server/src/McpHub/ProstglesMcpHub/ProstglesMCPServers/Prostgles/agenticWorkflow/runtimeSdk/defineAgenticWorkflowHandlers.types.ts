@@ -60,10 +60,17 @@ export type ProxyCallData =
     }
   | ProxyDbCallData;
 
-const { DOCKER_MCP_ENDPOINT, MODE, USER_INPUT, EXECUTION_MODE } = process.env;
+const {
+  DOCKER_MCP_ENDPOINT,
+  MODE,
+  USER_INPUT,
+  EXECUTION_MODE,
+  REQUIRE_PROGRESS,
+} = process.env;
 export const WORKFLOW_ENV_VARS = {
   DOCKER_MCP_ENDPOINT,
   MODE,
   USER_INPUT,
   EXECUTION_MODE,
+  REQUIRE_PROGRESS,
 };

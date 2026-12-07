@@ -87,16 +87,6 @@ export const defineAgenticWorkflow: DefineAgenticWorkflow = async (
 
   const accessMode = definitions.databaseAccessDefinitions?.mode;
 
-  const setProgress = (percent: number, message = "") => {
-    return callWorkflowProxy({
-      type: "progress",
-      percent,
-      message,
-    }).catch((err) => {
-      console.error("Failed to set progress:", err);
-    });
-  };
-
   return handler({
     agentHandlers: agentHandlersProxy,
     tableHandlers: tableHandlers as ArgsObject["tableHandlers"],
@@ -122,6 +112,13 @@ export const defineAgenticWorkflow: DefineAgenticWorkflow = async (
       definitions,
     ) as ArgsObject["orchestratorToolHandlers"],
     userInputValues,
-    setProgress,
+    setProgress: async (percent, message = "") => {
+      try {
+        await callWorkflowProxy({ type: "progress", percent, message });
+      } catch (error) {
+        if (WORKFLOW_ENV_VARS.REQUIRE_PROGRESS) throw error;
+        console.error("Failed to set progress:", error);
+      }
+    },
   });
 };

@@ -63,7 +63,7 @@
     "pidusage": "^4.1.0",
     "prettier": "^3.10.2",
     "prostgles-client": "^4.0.453",
-    "prostgles-server": "^4.2.745",
+    "prostgles-server": "^4.2.746",
     "qrcode": "^1.5.4",
     "smtp-server": "^3.21.9",
     "socket.io": "^4.8.4",

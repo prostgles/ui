@@ -10,7 +10,7 @@ import React, { useState } from "react";
 import { ActionPopup } from "../../../ActionPopup/ActionPopup";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { RowActionPopup } from "../../../ActionPopup/RowActionPopup";
-import { ActionColumnWorkflows } from "./ActionColumnWorkflows";
+import { SavedAgenticWorkflowsAndContainers } from "../../../DashboardMenu/SavedAgenticWorkflowsAndContainers";
 import type { getActionButtonState } from "./getActionButtonState";
 
 export const ActionButton = (
@@ -123,10 +123,9 @@ export const ActionButton = (
         <Popup title="Action details" onClose={() => setShowDetails(false)}>
           {stored.details && <MarkdownWithPlugins content={stored.details} />}
           {row && tableAction && (
-            <ActionColumnWorkflows
-              row={row}
-              table={tableAction.table}
-              onOpen={() => setShowDetails(false)}
+            <SavedAgenticWorkflowsAndContainers
+              filter={{ table: tableAction.table, row }}
+              onOpenChat={() => setShowDetails(false)}
             />
           )}
         </Popup>

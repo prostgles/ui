@@ -2,6 +2,9 @@ import { expect, test } from "../utils/fixtures";
 import { monacoType, openTable } from "../utils/utils";
 import {
   createActionColumn,
+  createWorkflowJobDefiner,
+  createJobControlFunctionDefiner,
+  type ProstglesContext,
   type SchemaConfig,
 } from "../../../server/dist/server/src/schemaConfig";
 import {
@@ -15,6 +18,8 @@ import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { join, resolve } from "node:path";
 import ts from "../../../server/node_modules/typescript";
+import { isObject } from "prostgles-types";
+import type { JobRecord } from "../../../server/node_modules/prostgles-server";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import {
   createConfigTestProject,
@@ -83,6 +88,116 @@ test("MCP proxy starts lazily without retaining the initiating execution", async
       wasStarted: true,
       requestExecution: null,
       callerExecution: "second",
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
+
+test("workflow jobs accept every job trigger and preserve typed controls", () => {
+  type NoticeSchema = {
+    notices: { columns: { id: number; job_id: string | null } };
+  };
+  const defineJob = createWorkflowJobDefiner<
+    NoticeSchema,
+    keyof typeof noticeWorkflows
+  >();
+  const definitions = {
+    update: defineJob({
+      trigger: { type: "row", table: "notices", on: [], jobIdColumn: "job_id" },
+      params: { title: { jsonbSchema: { type: "string" }, default: "" } },
+      workflow: {
+        key: "updateNotice",
+        getInput: ({ row, params }) => ({ id: row.id, title: params.title }),
+      },
+    }),
+    preview: defineJob({
+      trigger: { type: "manual" },
+      retention: "forever",
+      workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
+    }),
+    scheduled: defineJob({
+      trigger: { type: "schedule", cron: "0 8 * * *" },
+      retention: "forever",
+      workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
+    }),
+  } satisfies NonNullable<SchemaConfig<NoticeSchema>["jobs"]>["definitions"];
+  const control = createJobControlFunctionDefiner<
+    NoticeSchema,
+    ProstglesContext
+  >()(definitions);
+  expect(
+    control({ jobName: "preview", operation: "startOrRetry" }).jobControl,
+  ).toMatchObject({ jobName: "preview" });
+});
+
+test("the first scheduled workflow runs as its registered owner and reports job progress", async () => {
+  test.setTimeout(180_000);
+  const config = {
+    id: "scheduled-workflow-test",
+    workflows: { heartbeat: { source: "heartbeat.ts" } },
+  } satisfies SchemaConfig;
+  const configPath = createConfigTestProject(
+    config,
+    test.info().outputPath("config"),
+  );
+  writeFileSync(
+    join(configPath, config.workflows.heartbeat.source),
+    `import { defineAgenticWorkflow } from "#prostgles/workflow";
+void defineAgenticWorkflow({ name: "Heartbeat", containerConfiguration: { timeout: 60_000 } },
+  async ({ setProgress }) => { await setProgress(100, "Checked"); });
+`,
+  );
+  const sdk = resolve(
+    __dirname,
+    "../../../server/dist/server/src/schemaConfig",
+  );
+  appendFileSync(
+    join(configPath, "index.js"),
+    `const { createWorkflowJobDefiner } = require(${JSON.stringify(sdk)});
+module.exports.jobs = { definitions: {
+  check: createWorkflowJobDefiner()({
+    trigger: { type: "schedule", cron: "* * * * *" }, retention: "forever",
+    workflow: { key: "heartbeat", getInput: () => ({}) },
+  }),
+} };`,
+  );
+  const deployment = await createTestDeployment({
+    configId: config.id,
+    configPath,
+    logPath: test.info().outputPath("deployment.log"),
+    seed: async ({ stateDatabase, projectDatabase }) => {
+      const firstJob = async () => {
+        const { rows } = await projectDatabase.query<JobRecord>(
+          "SELECT * FROM prostgles_jobs WHERE job_name = 'check' ORDER BY created_at LIMIT 1",
+        );
+        return rows[0];
+      };
+      await expect.poll(firstJob, { timeout: 60_000 }).toMatchObject({
+        status: "succeeded",
+        user_id: null,
+        progress_numeric: { done: 100, total: 100 },
+        progress_message: "Checked",
+      });
+      const { rows } = await stateDatabase.query(
+        `SELECT r.user_id = w.user_id AS owner
+         FROM agentic_workflow_runs r JOIN agentic_workflows w ON w.id = r.workflow_id
+         WHERE r.invocation_id = $1 AND w.source_key = 'heartbeat'`,
+        [(await firstJob())?.id],
+      );
+      expect(rows).toEqual([{ owner: true }]);
+    },
+  });
+  try {
+    /* Removing a workflow still referenced by a job must fail config sync. */
+    appendFileSync(
+      join(configPath, "index.js"),
+      "\nmodule.exports.workflows = {};",
+    );
+    await expect(deployment.syncSchema()).rejects.toMatchObject({
+      message: expect.stringContaining(
+        'Job "check" references unknown workflow "heartbeat"',
+      ),
     });
   } finally {
     await deployment.dispose();
@@ -187,6 +302,8 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     databaseConfig: { sync_users: true },
     connection: {
       table_options: {
+        agent_results: { label: "Agent results" },
+        tags: { label: "Notice tags" },
         prostgles_jobs: {
           referenceDisplay: { columns: [{ name: "id" }] },
         },
@@ -206,14 +323,13 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         },
       },
     ],
-    workflows: {
-      updateNotice: { source: "src/workflows/updateNotice/src/index.ts" },
-    },
+    workflows: noticeWorkflows,
     audit: {
       tableName: "audit_history",
       tables: { notices: 1, agent_results: 1 } as const,
     },
     tableConfig: {
+      tags: { columns: { id: "serial PRIMARY KEY" } },
       agent_results: {
         columns: { id: "serial PRIMARY KEY", value: "text NOT NULL" },
       },
@@ -268,20 +384,29 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         },
       } },
     };
+    const { createWorkflowJobDefiner, createJobControlFunctionDefiner } = require(${JSON.stringify(join(runtimePath, "schemaConfig"))});
+    const defineWorkflowJob = createWorkflowJobDefiner();
     module.exports.jobs = { definitions: {
-      updateNotice: {
-        display: { title: "Update notice" },
+      processNotice: defineWorkflowJob({
+        display: { title: "Process notice" },
         trigger: { type: "row", table: "notices", on: ["update"], columns: ["requested_title"], jobIdColumn: "job_id" },
-        runAs: "user",
-        run: ({ row, context, signal }) => context.startAgenticWorkflow("updateNotice", {
-          id: row.id, title: row.requested_title, delay: 0,
-        }, { signal, autoApproveAllTools: false }),
-      },
+        workflow: {
+          key: "updateNotice",
+          getInput: ({ row }) => ({ id: row.id, title: row.requested_title, delay: 0 }),
+        },
+      }),
+      previewNotice: defineWorkflowJob({
+        trigger: { type: "manual" }, retention: "forever",
+        workflow: { key: "updateNotice", getInput: () => ({ id: 1, title: "preview", delay: 30_000 }) },
+      }),
     } };
-    module.exports.functions.admin.functions.manageNotice =
-      require("prostgles-server").createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
-        jobName: "updateNotice", operation: ["startOrRetry", "rerun"],
-      });
+    const defineControl = createJobControlFunctionDefiner()(module.exports.jobs.definitions);
+    module.exports.functions.admin.functions.manageNotice = defineControl({
+      jobName: "processNotice", operation: ["startOrRetry", "rerun"],
+    });
+    module.exports.functions.admin.functions.previewNotice = defineControl({
+      jobName: "previewNotice", operation: ["startOrRetry", "cancel"],
+    });
   `,
   );
   let deployment: Awaited<ReturnType<typeof createTestDeployment>> | undefined;
@@ -388,11 +513,19 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     ).rejects.toBeTruthy();
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
     await page.goto(deployment.dashboardUrl);
+    const savedWorkflow = page
+      .getByTestId("SavedAgenticWorkflowsAndContainers")
+      .getByRole("option", { name: /Update notice/ });
+    await expect(savedWorkflow.locator(".chip")).toHaveText([
+      /^UPDATE: notices$/i,
+      "INSERT: Agent results",
+      /^SELECT: Agent results, Notice tags, notices$/i,
+    ]);
+    await savedWorkflow.click();
     await expect(
-      page
-        .getByTestId("SavedAgenticWorkflowsAndContainers")
-        .getByText("Update notice", { exact: true }),
-    ).toBeVisible();
+      page.getByRole("button", { name: "No runs yet", exact: true }),
+    ).toBeDisabled();
+    await page.getByTestId("Popup.close").last().click();
     /* Workflow prompts must expose the public SDK without runtime-relative imports. */
     const workflowToolSchema = (await project.methods!
       .refreshWorkflowTypes!()) as {
@@ -605,24 +738,50 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       .getByRole("row")
       .filter({ hasText: "first" });
     await firstRow
+      .getByRole("button", { name: "Process notice", exact: true })
+      .click();
+    const jobDetails = page.getByRole("region", {
+      name: "Job details",
+      exact: true,
+    });
+    await expect(jobDetails).toContainText("Job has not started");
+    const configuredWorkflow = jobDetails.getByRole("option", {
+      name: /Update notice/,
+    });
+    await expect(jobDetails).toHaveText(/Update notice.*Job has not started/);
+    await expect(jobDetails.getByRole("textbox")).toHaveCount(0);
+    await configuredWorkflow.click();
+    await expect(page.getByTestId("AgenticWorkflow")).toBeVisible();
+    const runSelector = page.getByTitle("Select workflow run", { exact: true });
+    await runSelector.click();
+    const runOptions = page.getByRole("option");
+    await expect(
+      runOptions.getByText(`Run ${second.runId}`, { exact: true }),
+    ).toBeVisible();
+    await runOptions.getByText(`Run ${first.runId}`, { exact: true }).click();
+    await expect(runSelector).toHaveText(`Run ${first.runId}`);
+    const startWorkflow = page.getByTestId("AgenticWorkflow.start");
+    await expect(startWorkflow).toBeDisabled();
+    await page.getByTitle("Reset selection", { exact: true }).click();
+    await expect(runSelector).toContainText("Latest run");
+    await expect(startWorkflow).toBeEnabled();
+    await page.getByTestId("Popup.close").last().click();
+    await page.getByTestId("Popup.close").last().click();
+    await firstRow
       .getByRole("button", { name: "Action details", exact: true })
       .click();
     const relatedWorkflows = page.getByRole("region", {
       name: "Related workflows",
       exact: true,
     });
-    await expect(relatedWorkflows.getByRole("button")).toHaveCount(1);
+    const relatedRun = relatedWorkflows.getByRole("option");
+    await expect(relatedRun).toHaveCount(1);
+    await expect(relatedRun).toContainText("Update notice");
+    await expect(relatedRun).toContainText(`Run ${first.runId} ·`);
     await expect(
-      relatedWorkflows.getByText(`Run ${first.runId} · completed ·`, {
-        exact: false,
-      }),
+      relatedRun.getByText("completed", { exact: true }),
     ).toBeVisible();
-    const relatedRunButton = relatedWorkflows.getByRole("button", {
-      name: "updateNotice · completed",
-      exact: true,
-    });
-    await expect(relatedRunButton).toHaveAttribute("data-color", "green");
-    await relatedRunButton.click();
+    await relatedRun.click();
     const workflowView = page.getByTestId("AgenticWorkflow");
     await workflowView
       .getByRole("button", { name: "Activity", exact: true })
@@ -786,6 +945,38 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       "from disk",
     );
 
+    /* A manual workflow job publishes its name before its first run and propagates cancellation. */
+    expect(project.methodSchema!.previewNotice!.function_options).toMatchObject(
+      {
+        workflowName: "Update notice",
+      },
+    );
+    const started = await project.methods!.previewNotice!({
+      operation: "startOrRetry",
+    });
+    if (!isObject(started) || typeof started.jobId !== "string")
+      throw new Error("Expected previewNotice to return the job ID");
+    const previewId = started.jobId;
+    await expect
+      .poll(() => project.db.prostgles_jobs!.findOne!({ id: previewId }), {
+        timeout: 60_000,
+      })
+      .toMatchObject({
+        status: "running",
+        progress_numeric: { done: 10, total: 100 },
+        progress_message: "Started",
+      });
+    await project.methods!.previewNotice!({
+      operation: "cancel",
+      jobId: previewId,
+    });
+    await expect
+      .poll(() => project.db.prostgles_jobs!.findOne!({ id: previewId }))
+      .toMatchObject({ status: "cancelled" });
+    expect(
+      await db.agentic_workflow_runs!.findOne({ invocation_id: previewId }),
+    ).toMatchObject({ state: { status: "stopped" } });
+
     /* Job-triggered workflows attribute both container writes and agent tool calls to the job. */
     await db.llm_models!.update(modelFilter, {
       supported_parameters: ["tools"],
@@ -798,6 +989,15 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     const jobRow = await project.db.notices!.findOne!({ id: 1 });
     const jobId = jobRow!.job_id;
     expect(jobId).toEqual(expect.any(String));
+    await expect
+      .poll(() => project.db.prostgles_jobs!.findOne!({ id: jobId }), {
+        timeout: 60_000,
+      })
+      .toMatchObject({
+        status: "running",
+        progress_numeric: { done: 10, total: 100 },
+        progress_message: "Started",
+      });
     let approvedAgentTool = false;
     await expect
       .poll(
@@ -819,6 +1019,12 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         { timeout: 60_000 },
       )
       .toBe("succeeded");
+    expect(
+      await project.db.prostgles_jobs!.findOne!({ id: jobId }),
+    ).toMatchObject({
+      progress_numeric: { done: 100, total: 100 },
+      progress_message: "Saved",
+    });
     expect(approvedAgentTool).toBe(true);
     expect(requests.at(-1)).not.toHaveProperty("temperature");
     const jobHistory = await project.db.audit_history!.find!({
@@ -850,8 +1056,8 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     await expect(jobReference).toHaveText("Process notice");
     await jobReference.click();
     const jobCard = page.locator(".DetailedCardPopup");
-    await expect(jobCard).toContainText(jobId.slice(0, 8));
     await expect(jobCard).toContainText("succeeded");
+    await expect(jobCard).toContainText(jobId.slice(0, 8));
     await page.getByTestId("Popup.close").last().click();
 
     /* Audit rejects write-capable SQL workflows while read-only SQL remains a valid definition. */
@@ -862,12 +1068,15 @@ void defineAgenticWorkflow({ name: "SQL access", containerConfiguration: { timeo
     await save(sqlWorkflow("execute_readonly_sql"));
     await save(workflowSource, sqlWorkflow("execute_readonly_sql"));
 
-    /* Preserve the workflow error in the calling function's failure. */
+    /* A failed standalone progress report preserves the workflow’s own error. */
     writeFileSync(
       sourcePath,
       workflowSource.replace(
         'await setProgress(10, "Started");',
-        'if (userInputValues.title === "failed") throw new Error("Notice extraction failed: source page is unavailable");',
+        `if (userInputValues.title === "failed") {
+          await setProgress(101, "Invalid progress");
+          throw new Error("Notice extraction failed: source page is unavailable");
+        }`,
       ),
     );
     await expect(runWorkflow(1, "failed")).rejects.toMatchObject({
@@ -970,12 +1179,16 @@ void defineAgenticWorkflow({
   }
 });
 
+const noticeWorkflows = {
+  updateNotice: { source: "src/workflows/updateNotice/src/index.ts" },
+} satisfies NonNullable<SchemaConfig["workflows"]>;
+
 const workflowModelName = "workflow-test-model";
 const workflowSource = `import { defineAgenticWorkflow } from "#prostgles/workflow";
 void defineAgenticWorkflow({
   name: "Update notice",
   containerConfiguration: { timeout: 60_000 },
-  databaseAccessDefinitions: { mode: "custom", tablePermissions: { notices: { select: true, update: true }, agent_results: { select: true, insert: true } } },
+  databaseAccessDefinitions: { mode: "custom", tablePermissions: { tags: { select: true }, notices: { select: true, update: true }, agent_results: { select: true, insert: true } } },
   agentDefinitions: { reviewer: { modelName: "${workflowModelName}", prompt: "Record the task and confirm it is done", tools: { db: { insert: 1 } }, outputSchema: { done: { type: "boolean" } } } },
   userInput: {
     id: { type: "number", title: "Notice ID" },

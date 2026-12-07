@@ -245,8 +245,8 @@ export const ActionPopup = ({
           <JobActionDetails
             tableName={method.jobControl.jobsTableName}
             jobId={typeof jobId === "string" ? jobId : undefined}
+            workflowName={functionOptions?.workflowName}
             emptyMessage={manual?.emptyMessage}
-            onClose={onClose}
           />
         )}
         {!showMarkdownResult && !!editableArgNames.length && (

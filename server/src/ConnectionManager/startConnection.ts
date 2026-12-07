@@ -130,7 +130,8 @@ export const startConnection = async function (
   }
   log(creatingPref);
 
-  const result = new Promise<{
+  let prgl: InitResult<void, SUser, ProstglesContext> | undefined;
+  const connectionReady = new Promise<{
     socketPath: string;
     socketUrl: string | undefined;
   }>((resolve, reject) => {
@@ -147,18 +148,20 @@ export const startConnection = async function (
         }
       };
 
-      let prgl: InitResult<void, SUser, ProstglesContext> | undefined;
       try {
         if (restartIfExists && prglInstance?.state === "started") {
           await this.cleanupOnMount(prglInstance);
           await prglInstance.prgl.destroy();
         }
+        const jobWorkflowNames = new Map<string, string>();
         const {
           config: hotReloadConfig,
           connectionServers: { ioConnection, app },
           schemaConfig,
+          jobNamesByWorkflowKey,
         } = await getHotReloadConfigs({
           connectionManager: this,
+          jobWorkflowNames,
           connection,
           databaseConfig,
           stateDatabaseConfig,
@@ -247,7 +250,8 @@ export const startConnection = async function (
                   rules: schemaConfig.accessControl,
                   userTypes: schemaConfig.userTypes,
                   workspaces: schemaConfig.workspaces,
-                  workflows: schemaConfig.workflows,
+                  jobNamesByWorkflowKey,
+                  jobWorkflowNames,
                   llmCredentials: schemaConfig.llmCredentials,
                 });
               }
@@ -272,11 +276,13 @@ export const startConnection = async function (
                 getExecution,
               }),
               startAgent: getStartAgent(dbs, connectionId, getExecution),
-              startAgenticWorkflow: getStartAgenticWorkflow(
+              startAgenticWorkflow: getStartAgenticWorkflow({
                 dbs,
-                connectionId,
+                connection,
                 getExecution,
-              ),
+                jobs: hotReloadConfig.jobs,
+                connectionReady,
+              }),
             };
           },
           publish: connectionPublish,
@@ -344,6 +350,7 @@ export const startConnection = async function (
         finishDatabaseSetup();
         this.prglConnections.set(connection.id, {
           state: "started",
+          jobWorkflowNames,
           io: ioConnection,
           app,
           prgl,
@@ -372,17 +379,20 @@ export const startConnection = async function (
         void this.setSyncUserSub();
         setInitState({ prglReady: true });
       } catch (e) {
-        await prgl?.destroy();
         reject(e);
-        this.prglConnections.set(connection.id, {
-          state: "error",
-          error: e,
-          socketPath,
-          socketUrl,
-          con: connection,
-        });
       }
     });
+  });
+  const result = connectionReady.catch(async (error: unknown) => {
+    await prgl?.destroy();
+    this.prglConnections.set(connection.id, {
+      state: "error",
+      error,
+      socketPath,
+      socketUrl,
+      con: connection,
+    });
+    throw error;
   });
 
   this.prglConnections.set(connection.id, {

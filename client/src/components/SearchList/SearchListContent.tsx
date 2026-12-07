@@ -154,6 +154,13 @@ export const SearchListContent = <M extends boolean = false>(
         {...props}
         ref={refList}
         renderedItems={renderedItems}
+        tabbableIndex={
+          noSearch ?
+            renderedItems.findIndex(
+              (item) => item.onPress && !item.disabledInfo,
+            )
+          : -1
+        }
         isSearch={isSearch}
         searchTerm={searchTerm}
         inputWrapperRef={inputWrapperRef}

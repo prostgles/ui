@@ -13,7 +13,7 @@ export const ActionColumnChats = ({
 }: {
   row: AnyObject;
   table: DBSchemaTable;
-  onOpen: VoidFunction;
+  onOpen: VoidFunction | undefined;
 }) => {
   const { dbs, connectionId } = usePrgl();
   const { setShowChat } = useLLMSetup();
@@ -65,7 +65,7 @@ export const ActionColumnChats = ({
           variant="faded"
           title={new Date(chat.created).toLocaleString()}
           onClick={() => {
-            onOpen();
+            onOpen?.();
             setShowChat({ selectedChatId: chat.id });
           }}
         >

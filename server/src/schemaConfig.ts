@@ -39,6 +39,7 @@ import type { LLMProviderName } from "./serverFunctions/askLLM/setupLLMProviders
 import type { AppJobsOptions } from "./cli/overrides/createJobDefiner";
 import type { ServerFunctionDefinitions } from "./cli/overrides/defineFunction";
 export { createJobDefiner } from "./cli/overrides/createJobDefiner";
+export { createWorkflowJobDefiner } from "./cli/overrides/createWorkflowJobDefiner";
 export { createJobControlFunctionDefiner } from "./cli/overrides/createJobControlFunctionDefiner";
 export {
   defineFunction,
@@ -111,7 +112,7 @@ export type ProstglesContext<
   resetSharedWorkspaces: () => Promise<{ id: string; name: string }[]>;
   /** Run an agent as the caller using the existing Prostgles LLM configuration. */
   startAgent: ReturnType<typeof getStartAgent>;
-  /** Run a registered workflow in Docker as the caller. Resolves after completion. */
+  /** Run a registered workflow in Docker as the caller, or as its owner for a scheduled workflow job. Resolves after completion. */
   startAgenticWorkflow: ReturnType<typeof getStartAgenticWorkflow>;
 };
 

@@ -7,18 +7,18 @@ import {
   SmartCardList,
   type SmartCardListProps,
 } from "../SmartCardList/SmartCardList";
-import { ActionColumnWorkflows } from "../W_Table/ColumnMenu/ColumnDisplayFormat/ActionColumnWorkflows";
+import { SavedAgenticWorkflowsAndContainers } from "../DashboardMenu/SavedAgenticWorkflowsAndContainers";
 
 export const JobActionDetails = ({
   tableName,
   jobId,
   emptyMessage,
-  onClose,
+  workflowName,
 }: {
   tableName: string;
   jobId: string | undefined;
   emptyMessage: string | undefined;
-  onClose: VoidFunction;
+  workflowName: string | undefined;
 }) => {
   const prgl = usePrgl();
   const jobTableHandler = prgl.db[tableName];
@@ -29,6 +29,12 @@ export const JobActionDetails = ({
   return (
     <section aria-label="Job details" className="min-w-0">
       <FlexCol className="gap-p5">
+        {(workflowName || jobId) && (
+          <SavedAgenticWorkflowsAndContainers
+            key={jobId}
+            filter={{ jobId, workflowName }}
+          />
+        )}
         {!jobId ?
           <InfoRow variant="filled" color="info">
             {emptyMessage ?? "Job has not started"}
@@ -49,9 +55,6 @@ export const JobActionDetails = ({
             noDataComponentMode="hide-all"
           />
         : <div>Job details unavailable</div>}
-        {jobId && (
-          <ActionColumnWorkflows invocationId={jobId} onOpen={onClose} />
-        )}
       </FlexCol>
     </section>
   );
