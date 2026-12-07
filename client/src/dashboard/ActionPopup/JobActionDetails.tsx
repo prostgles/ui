@@ -13,12 +13,12 @@ export const JobActionDetails = ({
   tableName,
   jobId,
   emptyMessage,
-  workflowName,
+  workflowKey,
 }: {
   tableName: string;
   jobId: string | undefined;
   emptyMessage: string | undefined;
-  workflowName: string | undefined;
+  workflowKey: string | undefined;
 }) => {
   const prgl = usePrgl();
   const jobTableHandler = prgl.db[tableName];
@@ -29,10 +29,10 @@ export const JobActionDetails = ({
   return (
     <section aria-label="Job details" className="min-w-0">
       <FlexCol className="gap-p5">
-        {(workflowName || jobId) && (
+        {(workflowKey || jobId) && (
           <SavedAgenticWorkflowsAndContainers
             key={jobId}
-            filter={{ jobId, workflowName }}
+            filter={{ jobId, workflowKey }}
           />
         )}
         {!jobId ?

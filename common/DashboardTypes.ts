@@ -511,12 +511,7 @@ export type TableColumn = {
     | {
         /** Render a URL with optional fixed link text or a separate destination column. */
         type: "URL";
-        params?: {
-          /** Column containing the destination URL. Defaults to this column. */
-          urlColumn?: string;
-          /** Fixed link text. Empty or unset uses this column's value. */
-          linkText?: string;
-        };
+        params?: URLFormatParams;
       }
     | {
         /**
@@ -619,6 +614,15 @@ export type TableColumn = {
         type: "JSON Diff" | "Text Diff";
         params: { oldColumn: string; newColumn: string };
       };
+};
+
+export type URLFormatParams = {
+  /** Column supplying the URL or template value. Defaults to this column. */
+  urlColumn?: string;
+  /** Replace each {value} with the URL-encoded value of urlColumn or this column. */
+  urlTemplate?: string;
+  /** Fixed link text. Empty or unset uses this column's value. */
+  linkText?: string;
 };
 
 type ActionColumnParams = {

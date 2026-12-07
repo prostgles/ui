@@ -37,7 +37,6 @@ type ParsedPlugins = {
   tableHooks: TableHooks<void, ProstglesContext> | undefined;
   jobs: SchemaConfig["jobs"];
   jobDisplays: Record<string, JobDisplay> | undefined;
-  jobNamesByWorkflowKey: ReadonlyMap<string, readonly string[]>;
 };
 
 export const parsePlugins = async (
@@ -91,20 +90,17 @@ export const parsePlugins = async (
   });
   if (jobsPlugin) plugins.unshift(jobsPlugin);
 
-  const jobNamesByWorkflowKey = new Map<string, string[]>(
-    Object.keys(userOptions.workflows ?? {}).map((key) => [key, []]),
-  );
   for (const [jobName, { workflowKey }] of Object.entries(
     jobsPlugin?.jobs.definitions ?? {},
   )) {
-    if (workflowKey === undefined) continue;
-    const jobNames = jobNamesByWorkflowKey.get(workflowKey);
-    if (!jobNames) {
+    if (
+      workflowKey !== undefined &&
+      !Object.hasOwn(userOptions.workflows ?? {}, workflowKey)
+    ) {
       throw new Error(
         `Job "${jobName}" references unknown workflow "${workflowKey}"`,
       );
     }
-    jobNames.push(jobName);
   }
 
   /* Create the users table before managed tables that reference it. */
@@ -204,7 +200,6 @@ export const parsePlugins = async (
     ),
     jobs: jobsPlugin?.jobs,
     jobDisplays: jobsPlugin?.displays,
-    jobNamesByWorkflowKey,
   };
 };
 

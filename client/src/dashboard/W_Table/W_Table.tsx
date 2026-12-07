@@ -237,9 +237,7 @@ const W_Table = (props: W_TableProps) => {
       barchartVals,
       suggestions: props.suggestions,
       columnMenuState,
-      opts: {
-        noRightBorder: isFixedLayout,
-      },
+      isFixedLayout,
     });
 
     let activeRowIndex = -1;

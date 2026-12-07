@@ -40,7 +40,7 @@ type GetTableColsArgs = Pick<
     allowMediaSkip?: boolean;
     hideEditRow?: boolean;
     columnMenuState?: ColumnMenuState;
-    opts?: Pick<Partial<ProstglesTableColumn>, "noRightBorder">;
+    isFixedLayout: boolean;
   };
 export const getTableCols = ({
   w,
@@ -54,7 +54,7 @@ export const getTableCols = ({
   suggestions,
   hideEditRow,
   columnMenuState,
-  opts,
+  isFixedLayout,
   sql,
 }: GetTableColsArgs): ProstglesTableColumn[] => {
   if (!w) return [];
@@ -137,6 +137,7 @@ export const getTableCols = ({
       labelIcon = mdiFunction;
       labelText = `${c.computedConfig.funcDef.label}(${c.name})`;
     } else if (
+      !isFixedLayout &&
       (c.info?.references || c.nested) &&
       w.options.viewAs?.type !== "card"
     ) {
@@ -182,7 +183,7 @@ export const getTableCols = ({
       title,
       hidden: c.name === "$rowhash",
       width: c.width ?? 100,
-      noRightBorder: opts?.noRightBorder ?? false,
+      noRightBorder: isFixedLayout,
       onRender: onRenderColumn({
         column: renderColumn,
         table,

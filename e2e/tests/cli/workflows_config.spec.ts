@@ -2,6 +2,7 @@ import { expect, test } from "../utils/fixtures";
 import { monacoType, openTable } from "../utils/utils";
 import {
   createActionColumn,
+  createJobDefiner,
   createWorkflowJobDefiner,
   createJobControlFunctionDefiner,
   type ProstglesContext,
@@ -103,6 +104,14 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
     keyof typeof noticeWorkflows
   >();
   const definitions = {
+    ordinary: createJobDefiner<NoticeSchema, ProstglesContext>()({
+      trigger: { type: "manual" },
+      retention: "forever",
+      run: async ({ context }) => {
+        /* @ts-expect-error Ordinary job handlers must declare workflows through createWorkflowJobDefiner. */
+        await context.startAgenticWorkflow("updateNotice", {});
+      },
+    }),
     update: defineJob({
       trigger: { type: "row", table: "notices", on: [], jobIdColumn: "job_id" },
       params: { title: { jsonbSchema: { type: "string" }, default: "" } },
@@ -433,6 +442,12 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
             saved: true,
           },
         ]);
+        /* A second workflow with the same title must not affect the job's pre-run link. */
+        await stateDatabase.query(`
+          INSERT INTO agentic_workflows (connection_id, user_id, source_key, name, definition, definition_data)
+          SELECT connection_id, user_id, 'anotherNotice', name, definition, definition_data
+          FROM agentic_workflows WHERE source_key = 'updateNotice'
+        `);
         expect(
           (await stateDatabase.query("SELECT id FROM agentic_workflow_runs"))
             .rowCount,
@@ -945,10 +960,10 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       "from disk",
     );
 
-    /* A manual workflow job publishes its name before its first run and propagates cancellation. */
+    /* A manual workflow job publishes its key before its first run and propagates cancellation. */
     expect(project.methodSchema!.previewNotice!.function_options).toMatchObject(
       {
-        workflowName: "Update notice",
+        workflowKey: "updateNotice",
       },
     );
     const started = await project.methods!.previewNotice!({

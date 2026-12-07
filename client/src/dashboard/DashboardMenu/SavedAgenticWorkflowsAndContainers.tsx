@@ -40,8 +40,8 @@ export const SavedAgenticWorkflowsAndContainers = ({
     type: "workflow" | "run";
     id: number;
   }>();
-  const workflowName =
-    filter && "jobId" in filter ? filter.workflowName : undefined;
+  const workflowKey =
+    filter && "jobId" in filter ? filter.workflowKey : undefined;
   const runFilter = filter && getWorkflowRunFilter(filter);
   const { data: filteredRuns, error } = dbs.agentic_workflow_runs.useSubscribe(
     runFilter && {
@@ -58,13 +58,15 @@ export const SavedAgenticWorkflowsAndContainers = ({
   const runs = runFilter && filteredRuns;
   const showDefinition =
     !filter ||
-    (!!workflowName &&
-      !runs?.some((run) => run.agentic_workflows[0]?.name === workflowName));
+    (!!workflowKey &&
+      !runs?.some(
+        (run) => run.agentic_workflows[0]?.source_key === workflowKey,
+      ));
 
   const { data: agenticWorkflows } = dbs.agentic_workflows.useSubscribe(
     {
       connection_id: connectionId,
-      ...(workflowName && { name: workflowName, source_key: { "<>": null } }),
+      ...(workflowKey && { source_key: workflowKey }),
     },
     {
       select: {
@@ -81,7 +83,7 @@ export const SavedAgenticWorkflowsAndContainers = ({
           } satisfies FilterItem<DBSSchema["agentic_workflow_runs"]>,
         }),
       },
-      ...(workflowName && { limit: 2 }),
+      ...(workflowKey && { limit: 2 }),
       orderBy: [{ key: "created", asc: false }],
     },
     { skip: !showDefinition },
@@ -93,29 +95,28 @@ export const SavedAgenticWorkflowsAndContainers = ({
       onPress: () => setSelection({ type: "run", id: run.id }),
     }));
     if (!showDefinition) return runItems;
-    /* Only link a configured name when it identifies one visible definition. */
-    if (workflowName && agenticWorkflows?.length !== 1) {
+    if (workflowKey && agenticWorkflows?.length !== 1) {
       return [
-        { key: `workflow-${workflowName}`, label: workflowName },
+        { key: `workflow-${workflowKey}`, label: workflowKey },
         ...runItems,
       ];
     }
     const workflowItems = (agenticWorkflows ?? [])
       .filter(
         (workflow) =>
-          workflowName ||
+          workflowKey ||
           workflow.saved ||
           workflow.agentic_workflow_runs.length,
       )
       .map((workflow) => ({
         ...getAgenticWorkflowListItem(
           workflow,
-          !workflowName && !!workflow.agentic_workflow_runs.length,
+          !workflowKey && !!workflow.agentic_workflow_runs.length,
         ),
         onPress: () => setSelection({ type: "workflow", id: workflow.id }),
       }));
     return [...workflowItems, ...runItems];
-  }, [agenticWorkflows, workflowName, showDefinition, runs]);
+  }, [agenticWorkflows, workflowKey, showDefinition, runs]);
   const selectedWorkflow =
     selection?.type === "workflow" &&
     showDefinition &&
@@ -188,7 +189,7 @@ export const SavedAgenticWorkflowsAndContainers = ({
 };
 
 type WorkflowFilter =
-  | { jobId: string | undefined; workflowName: string | undefined }
+  | { jobId: string | undefined; workflowKey: string | undefined }
   | { table: DBSchemaTable; row: AnyObject };
 
 const getWorkflowRunFilter = (

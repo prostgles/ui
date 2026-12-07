@@ -51,6 +51,7 @@ import {
 import { Avatar } from "./Avatar";
 import {
   HTML_COLUMN_ALLOWED_TAGS,
+  URL_TEMPLATE_VALUE,
   type UserColumnFormat,
 } from "@common/columnDisplayFormat.schema";
 import { formatUnit, formatUnitRatio, isUnitValue } from "src/utils/formatUnit";
@@ -111,22 +112,21 @@ const HREFRender = (
   _ctx: RenderDataContext,
   format: ColumnFormat,
 ) => {
-  const urlColumn =
-    format.type === "URL" ? format.params?.urlColumn : undefined;
-  const linkText = format.type === "URL" ? format.params?.linkText : undefined;
-  const url = removeQuotes(urlColumn ? row[urlColumn] : value);
-  const text = removeQuotes(value);
-  if ((urlColumn || linkText) && !url.trim()) return text;
+  const { urlColumn, urlTemplate, linkText } =
+    format.type === "URL" ? (format.params ?? {}) : {};
+  const getText =
+    urlTemplate ? (v: typeof value) => String(v ?? "") : removeQuotes;
+  const url = getText(urlColumn ? row[urlColumn] : value);
+  const text = getText(value);
+  if ((urlColumn || urlTemplate || linkText) && !url.trim()) return text;
+  const href =
+    urlTemplate ?
+      urlTemplate.replaceAll(URL_TEMPLATE_VALUE, encodeURIComponent(url))
+    : format.type === "Email" ? `mailto:${url}`
+    : format.type === "Tel" ? `tel:${url}`
+    : url;
   return (
-    <a
-      href={
-        (format.type === "Email" ? "mailto:"
-        : format.type === "Tel" ? "tel:"
-        : "") + url
-      }
-      target="_blank"
-      rel="noreferrer"
-    >
+    <a href={href} target="_blank" rel="noreferrer">
       {linkText || text}
     </a>
   );

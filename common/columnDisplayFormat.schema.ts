@@ -5,10 +5,11 @@ import {
   actionColumnsParamsSchema,
 } from "./actionColumn";
 import { HTML_COLUMN_ALLOWED_STYLES } from "./htmlColumnStyles";
-import { UNIT_SCALES } from "./DashboardTypes";
+import { UNIT_SCALES, type URLFormatParams } from "./DashboardTypes";
 
 export const ContentTypes = ["image", "video", "audio"] as const;
 export const DEFAULT_SHOW_TENTHS = true;
+export const URL_TEMPLATE_VALUE = "{value}";
 
 export const HTML_COLUMN_ALLOWED_TAGS = [
   "div",
@@ -201,6 +202,12 @@ export const columnDisplayFormatSchema = {
             description:
               "Use another column as the URL, keeping this column as the link text. Leave unset to use this column's value as the URL.",
           },
+          urlTemplate: {
+            type: "string",
+            optional: true,
+            title: "URL template",
+            description: `Replace ${URL_TEMPLATE_VALUE} with the URL-encoded value from the URL column, or this column when no URL column is selected.`,
+          },
           linkText: {
             type: "string",
             optional: true,
@@ -208,7 +215,7 @@ export const columnDisplayFormatSchema = {
             description:
               "Fixed text to display for every link. Leave empty to use this column's value.",
           },
-        },
+        } satisfies Record<keyof URLFormatParams, JSONB.FieldType>,
       },
     },
     {

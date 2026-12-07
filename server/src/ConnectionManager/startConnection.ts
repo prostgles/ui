@@ -153,15 +153,12 @@ export const startConnection = async function (
           await this.cleanupOnMount(prglInstance);
           await prglInstance.prgl.destroy();
         }
-        const jobWorkflowNames = new Map<string, string>();
         const {
           config: hotReloadConfig,
           connectionServers: { ioConnection, app },
           schemaConfig,
-          jobNamesByWorkflowKey,
         } = await getHotReloadConfigs({
           connectionManager: this,
-          jobWorkflowNames,
           connection,
           databaseConfig,
           stateDatabaseConfig,
@@ -250,8 +247,7 @@ export const startConnection = async function (
                   rules: schemaConfig.accessControl,
                   userTypes: schemaConfig.userTypes,
                   workspaces: schemaConfig.workspaces,
-                  jobNamesByWorkflowKey,
-                  jobWorkflowNames,
+                  workflows: schemaConfig.workflows,
                   llmCredentials: schemaConfig.llmCredentials,
                 });
               }
@@ -350,7 +346,6 @@ export const startConnection = async function (
         finishDatabaseSetup();
         this.prglConnections.set(connection.id, {
           state: "started",
-          jobWorkflowNames,
           io: ioConnection,
           app,
           prgl,

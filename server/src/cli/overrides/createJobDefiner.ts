@@ -15,7 +15,9 @@ import type { DBSchema } from "prostgles-types";
 export const createJobDefiner = createServerJobDefiner as <
   S = void,
   Context = undefined,
->() => {
+>() => DefineJobWithDisplay<S, JobContextWithoutWorkflows<Context>>;
+
+type DefineJobWithDisplay<S, Context> = {
   <
     Table extends (S extends DBSchema ? keyof S & string : string),
     const Params extends ParamsSchema = {},
@@ -46,6 +48,12 @@ export const createJobDefiner = createServerJobDefiner as <
 };
 
 type WithDisplay = { display?: Partial<JobDisplay> };
+type JobContextWithoutWorkflows<Context> =
+  "startAgenticWorkflow" extends keyof Context ?
+    Omit<Context, "startAgenticWorkflow">
+  : Context;
+type AppJob<S, Context> = JobsOptions<S, Context>["definitions"][string];
+
 export type AppJobsOptions<S, Context> = Omit<
   JobsOptions<S, Context>,
   "definitions"
@@ -54,7 +62,12 @@ export type AppJobsOptions<S, Context> = Omit<
   userForeignKey?: "NOT VALID";
   definitions: Record<
     string,
-    JobsOptions<S, Context>["definitions"][string] &
-      WithDisplay & { workflowKey?: string }
+    WithDisplay &
+      (
+        | (AppJob<S, JobContextWithoutWorkflows<Context>> & {
+            workflowKey?: never;
+          })
+        | (AppJob<S, Context> & { workflowKey: string })
+      )
   >;
 };

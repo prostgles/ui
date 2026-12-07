@@ -2782,6 +2782,20 @@ test("record titles and avatars support font overrides, hidden names and conditi
     await page.getByText("Render as", { exact: true }).click();
     await page.getByLabel("Link text", { exact: true }).fill("");
     await expect(taskLink).toHaveAttribute("href", taskUrl);
+
+    /* A template encodes the selected URL column and preserves the computed label. */
+    await page
+      .getByLabel("URL template", { exact: true })
+      .fill("https://example.com/search?q={value}");
+    const searchTerm = "Énergie & Solar + 50% #1";
+    await project.db.tasks!.update!(
+      { title: "Open one" },
+      { avatar_url: searchTerm },
+    );
+    await expect(taskLink).toHaveAttribute(
+      "href",
+      `https://example.com/search?q=${encodeURIComponent(searchTerm)}`,
+    );
     await page.getByTestId("Popup.close").last().click();
 
     /* Missing destinations leave the entity label as plain text. */

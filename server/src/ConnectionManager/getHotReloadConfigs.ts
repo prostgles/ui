@@ -56,9 +56,7 @@ export const getHotReloadConfigs = async ({
   databaseConfig,
   connectionManager,
   stateDatabaseConfig,
-  jobWorkflowNames,
 }: {
-  jobWorkflowNames?: ReadonlyMap<string, string>;
   connectionManager: ConnectionManager;
   connection: ConnectionHotReloadProperties;
   databaseConfig: DatabaseConfigs;
@@ -97,7 +95,6 @@ export const getHotReloadConfigs = async ({
     functions,
     functionOptions: pluginFunctionOptions,
     jobDisplays,
-    jobNamesByWorkflowKey,
   } = await parsePlugins({
     schemaConfig,
     dbs,
@@ -180,7 +177,7 @@ export const getHotReloadConfigs = async ({
         configuredConnection.function_options,
         { ...pluginFunctionOptions, ...functionOptions },
         jobDisplays,
-        jobWorkflowNames ?? activeConnection?.jobWorkflowNames,
+        jobs,
       ),
       modifyClientSchema: (table, tableConfig, userData, auditConfig) =>
         modifyClientSchema({
@@ -196,6 +193,5 @@ export const getHotReloadConfigs = async ({
     } satisfies HotReloadConfigOptions,
     connectionServers,
     schemaConfig,
-    jobNamesByWorkflowKey,
   };
 };

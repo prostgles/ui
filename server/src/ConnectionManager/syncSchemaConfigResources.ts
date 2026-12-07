@@ -17,8 +17,7 @@ export const syncSchemaConfigResources = async ({
   tables,
   rules = [],
   workspaces = [],
-  jobNamesByWorkflowKey,
-  jobWorkflowNames,
+  workflows = {},
   llmCredentials,
   userTypes: configuredUserTypes,
 }: {
@@ -28,8 +27,7 @@ export const syncSchemaConfigResources = async ({
   tables: TableSchema[];
   rules?: SchemaConfigAccessControl[];
   workspaces?: SchemaConfig["workspaces"];
-  jobNamesByWorkflowKey: ReadonlyMap<string, readonly string[]>;
-  jobWorkflowNames: Map<string, string>;
+  workflows: SchemaConfig["workflows"];
   llmCredentials: SchemaConfig["llmCredentials"];
   userTypes?: SchemaConfig["userTypes"];
 }) => {
@@ -192,20 +190,13 @@ export const syncSchemaConfigResources = async ({
   finishResourceSync();
   /* Workflow validation needs the registered connection and committed credentials. */
   return async () => {
-    if (!jobNamesByWorkflowKey.size) return;
+    const workflowKeys = Object.keys(workflows);
+    if (!workflowKeys.length) return;
     const finishWorkflowSync = logTimedStep(
-      `Synchronizing ${jobNamesByWorkflowKey.size} configured workflows`,
+      `Synchronizing ${workflowKeys.length} configured workflows`,
     );
-    for (const [workflowKey, jobNames] of jobNamesByWorkflowKey) {
-      const workflow = await getConfiguredWorkflow(
-        dbs,
-        connectionId,
-        admin.id,
-        workflowKey,
-      );
-      for (const jobName of jobNames) {
-        jobWorkflowNames.set(jobName, workflow.name);
-      }
+    for (const workflowKey of workflowKeys) {
+      await getConfiguredWorkflow(dbs, connectionId, admin.id, workflowKey);
     }
     finishWorkflowSync();
   };

@@ -46,7 +46,6 @@ export type User = DBSSchema["users"];
 
 type PRGLInstanceStarted = {
   state: "started";
-  jobWorkflowNames: Map<string, string>;
   isReady: boolean;
   socketPath: string;
   socketUrl: string | undefined;
@@ -348,7 +347,7 @@ export class ConnectionManager {
           configuredConnection.function_options,
           { ...plugins.functionOptions, ...functionOptions },
           plugins.jobDisplays,
-          connection.jobWorkflowNames,
+          plugins.jobs,
         ),
       },
       true,

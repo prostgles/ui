@@ -6,13 +6,14 @@ import type {
 import type { JobDisplay } from "@common/managedTableSchema";
 import type { ClientServerFunctionSchema } from "prostgles-types";
 import type { FunctionDisplayOptions } from "../cli/overrides/defineFunction";
+import type { SchemaConfig } from "../schemaConfig";
 
 export const modifyClientFunctionSchema =
   (
     configuredOptions: FunctionOptionsMap | null | undefined,
     publishedOptions: FunctionOptionsMap,
     jobDisplays?: Record<string, JobDisplay>,
-    jobWorkflowNames?: ReadonlyMap<string, string>,
+    jobs?: SchemaConfig["jobs"],
   ) =>
   ({
     display: functionDisplay,
@@ -33,7 +34,7 @@ export const modifyClientFunctionSchema =
       function_options: {
         title: display.title,
         ...options,
-        workflowName: jobWorkflowNames?.get(jobName),
+        workflowKey: jobs?.definitions[jobName]?.workflowKey,
         action: {
           ...inherited?.action,
           ...published?.action,

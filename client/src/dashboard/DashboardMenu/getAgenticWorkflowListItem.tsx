@@ -61,7 +61,10 @@ export const workflowRunListSelect = {
   log: 1,
   agentic_workflows: defineJoin({
     $leftJoin: "agentic_workflows",
-    select: workflowListSelect,
+    select: {
+      ...workflowListSelect,
+      source_key: 1,
+    } satisfies Select<DBSSchema["agentic_workflows"]>,
   }),
 } as const satisfies Select<
   DBSSchema["agentic_workflow_runs"],

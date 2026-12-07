@@ -245,7 +245,7 @@ export const ActionPopup = ({
           <JobActionDetails
             tableName={method.jobControl.jobsTableName}
             jobId={typeof jobId === "string" ? jobId : undefined}
-            workflowName={functionOptions?.workflowName}
+            workflowKey={functionOptions?.workflowKey}
             emptyMessage={manual?.emptyMessage}
           />
         )}
