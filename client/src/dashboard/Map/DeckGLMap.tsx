@@ -1,7 +1,7 @@
 import React from "react";
 import RTComp from "../RTComp";
 
-import { isDefined, isEqual, pickKeys } from "prostgles-types";
+import { isDefined, isEqual, pickKeys, type AnyObject } from "prostgles-types";
 import type { MAP_PROJECTIONS } from "../W_Map/W_MapMenu";
 import type { DeckGLFeatureEditorProps } from "./DeckGLFeatureEditor";
 import "./DeckGLMap.css";
@@ -31,9 +31,11 @@ export type Point = [number, number];
 
 import type { GeoJsonLayer, PickingInfo } from "deck.gl";
 import type { Feature } from "geojson";
-import type { MAP_SELECT_COLUMNS } from "../W_Map/fetchData/getMapData";
+import type { SQLMapProperties } from "../W_Map/fetchData/getSQLMapData";
+import type { LayerSQL, LayerTable } from "../W_Map/W_Map";
 import { InMapControls } from "./InMapControls";
 import type { Extent } from "@common/ColumnConfig/mapConstants";
+import type { IS_OSM_SOURCE_KEY } from "../W_Map/OSM/getOSMData";
 
 type MapExtent = [[number, number], [number, number]];
 
@@ -44,17 +46,15 @@ export type GeoJSONFeature = Omit<Feature, "properties"> & {
   properties: (
     | {
         type?: undefined;
-        _is_from_osm?: boolean;
+        [IS_OSM_SOURCE_KEY]?: boolean;
       }
     | {
         type: "table";
-        [MAP_SELECT_COLUMNS.idObj]: any;
-        [MAP_SELECT_COLUMNS.geoJson]: any;
+        i: AnyObject | string;
+        layer: LayerTable;
       }
-    | {
-        type: "sql";
-        $rowhash: string;
-      }
+    | { type: "aggregate"; c: string; layer: LayerTable }
+    | (SQLMapProperties & { layer: LayerSQL })
   ) & {
     radius?: number;
   };

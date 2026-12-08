@@ -67,6 +67,10 @@ export const RenderColumnButton = ({
       minHeight: "unset",
       minWidth: "unset",
       fontSize: "inherit",
+      fontWeight:
+        column.nested?.display?.type === "drillable-records" ?
+          (column.style?.fontWeight ?? "normal")
+        : undefined,
       lineHeight: "inherit",
       ...(variant === "text" && !colors?.chipColor && { padding: 0 }),
       ...getColumnButtonColors(colors),

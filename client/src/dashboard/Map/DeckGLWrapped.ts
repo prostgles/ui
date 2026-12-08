@@ -53,7 +53,6 @@ type DeckWrappedOpts = (
 export class DeckWrapped {
   readonly opts: DeckWrappedOpts;
   lib: DeckGlLib;
-  private currHoverObjectStr?: string;
 
   currHover?: PickingInfo;
   currHoverRState = createReactiveState(this.currHover);
@@ -84,13 +83,10 @@ export class DeckWrapped {
       onHover:
         opts.onHover || opts.onHoverItem ?
           (info: PickingInfo, event) => {
+            const previousObject = this.currHover?.object;
             this.currHover = info;
             this.currHoverRState.set(info);
-            if (
-              opts.onHoverItem &&
-              JSON.stringify(info.object ?? {}) !== this.currHoverObjectStr
-            ) {
-              this.currHoverObjectStr = JSON.stringify(info.object ?? {});
+            if (opts.onHoverItem && info.object !== previousObject) {
               opts.onHoverItem(info.object, {
                 x: info.x,
                 y: info.y,

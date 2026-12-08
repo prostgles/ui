@@ -76,6 +76,8 @@ type RenderDataContext = {
 export type ColumnFormatRenderer<F extends ColumnFormat = ColumnFormat> = {
   isNumericFormat?: true;
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
+  /** The full renderer can produce interactive content. */
+  isInteractive?: true;
   /** Value shown inside a card title or record button, without nested controls. */
   renderInline?(
     value: unknown,
@@ -248,14 +250,17 @@ export const DISPLAY_FORMATS: {
   },
   ActionColumns: {
     tsDataType: undefined,
+    isInteractive: true,
     render: renderActions,
   },
   Action: {
     tsDataType: undefined,
+    isInteractive: true,
     render: renderActions,
   },
   Internal: {
     tsDataType: undefined,
+    isInteractive: true,
     renderInline: (_value, row, _ctx, { params }) =>
       params.component === "AuditExecutionName" ?
         <AuditExecutionName row={row} />
@@ -312,6 +317,7 @@ export const DISPLAY_FORMATS: {
   },
   "JSON Summary": {
     tsDataType: ["any"],
+    isInteractive: true,
     render: (value, row, { column, table, barchartVals }, { params }) => (
       <JSONSummary
         value={value}
@@ -325,10 +331,12 @@ export const DISPLAY_FORMATS: {
   },
   "JSON Diff": {
     tsDataType: ["any"],
+    isInteractive: true,
     render: renderDiff,
   },
   "Text Diff": {
     tsDataType: ["string"],
+    isInteractive: true,
     render: renderDiff,
   },
   NONE: {
@@ -339,10 +347,12 @@ export const DISPLAY_FORMATS: {
   },
   Email: {
     tsDataType: ["string"],
+    isInteractive: true,
     render: HREFRender,
   },
   Tel: {
     tsDataType: undefined,
+    isInteractive: true,
     render: HREFRender,
   },
   "Metric Prefix": {
@@ -374,6 +384,7 @@ export const DISPLAY_FORMATS: {
   },
   Media: {
     tsDataType: ["string", "string[]"],
+    isInteractive: true,
     render: (valueOrValues, row, ctx, f) => {
       const mediaFormat = f;
       const { contentType, titleColumn } = mediaFormat.params;
@@ -422,10 +433,12 @@ export const DISPLAY_FORMATS: {
   },
   URL: {
     tsDataType: ["string"],
+    isInteractive: true,
     render: HREFRender,
   },
   "QR Code": {
     tsDataType: ["string"],
+    isInteractive: true,
     render: (v, r, { column }, p, maxCellChars) => {
       // Using "90px" because default max row height is 100px
       return v?.toString().trim().length ?
@@ -439,12 +452,14 @@ export const DISPLAY_FORMATS: {
   },
   Markdown: {
     tsDataType: ["string"],
+    isInteractive: true,
     render: (v) => {
       return <MarkdownColumn key={v} content={v ?? ""} />;
     },
   },
   MarkdownPopup: {
     tsDataType: ["string"],
+    isInteractive: true,
     render: (v) => {
       return <MarkdownWithPluginsPopupBtn content={v} />;
     },
@@ -550,10 +565,12 @@ export const DISPLAY_FORMATS: {
   },
   DoclingDocument: {
     tsDataType: ["string"],
+    isInteractive: true,
     render: (document) => <DoclingDocumentViewerPopupBtn document={document} />,
   },
   Logs: {
     tsDataType: ["string", "string[]"],
+    isInteractive: true,
     render: (rawValue, _row, { column }) => {
       const strValue = Array.isArray(rawValue) ? rawValue.join("\n") : rawValue;
       if (!strValue) {

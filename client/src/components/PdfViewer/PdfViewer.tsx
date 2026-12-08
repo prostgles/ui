@@ -7,7 +7,6 @@ import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { PdfViewerHeaderControls } from "./PdfViewerHeaderControls";
 
-import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import { Pan } from "@components/Pan";
 import type { PanListeners } from "src/dashboard/setPan";
 import "pdfjs-dist/web/pdf_viewer.css";
@@ -242,7 +241,7 @@ export const PdfViewer = ({
           </div>
         )}
         <div className="relative min-h-0 min-w-0 f-1">
-          <ScrollFade
+          <div
             className="pdf-viewer__scroll o-auto ta-left"
             onScroll={({ currentTarget }) => {
               clearHover();
@@ -272,7 +271,7 @@ export const PdfViewer = ({
               }}
               onPointerLeave={clearHover}
             />
-          </ScrollFade>
+          </div>
         </div>
       </FlexCol>
 

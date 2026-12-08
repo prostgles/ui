@@ -30,6 +30,7 @@ export const getPopupStyle = ({
         "100vw"
       : `min(900px, ${stateStyle.maxWidth ?? "100vw"})`,
     ...rootStyle,
+    ...((fullScreen || positioning === "fullscreen") && { borderRadius: 0 }),
   };
 
   if (fullScreen) {

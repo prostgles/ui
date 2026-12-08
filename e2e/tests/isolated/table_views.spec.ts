@@ -4,6 +4,9 @@ import type {
   MVTLayer,
 } from "../../../client/node_modules/deck.gl";
 import type { SelectParams, SQLHandler } from "prostgles-types";
+import type { WindowData } from "@common/ColumnConfig/WindowData";
+import type { DBSSchema } from "@common/publishUtils";
+import type { DeckGLMapDivDemoControls } from "../../../client/src/dashboard/Map/DeckGLMap";
 import { getDataKey } from "../utils/Testing";
 import { QUERIES } from "../utils/constants";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
@@ -948,6 +951,126 @@ test("Table counts are inferred and never block rows or run when disabled", asyn
   }
 });
 
+test("Editing and linked selection use a published unique key when part of the primary key is hidden", async ({
+  page,
+}) => {
+  const configId = "partial-primary-key";
+  const workspaceName = "Restricted records";
+  const tableNames = ["records", "notes"];
+  const deployment = await createTestDeployment({
+    configId,
+    users: [{ key: "reader", type: "default" }],
+    configPath: createConfigTestProject({
+      id: configId,
+      tableConfig: {
+        records: {
+          columns: {
+            tenant_id: "int",
+            id: "int",
+            external_id: "text NOT NULL UNIQUE",
+            title: "text NOT NULL",
+          },
+          constraints: { records_pk: "PRIMARY KEY (tenant_id, id)" },
+        },
+        notes: {
+          columns: {
+            record_key: "text PRIMARY KEY REFERENCES records(external_id)",
+            body: "text",
+          },
+        },
+      },
+      accessControl: [
+        {
+          userTypes: ["default"],
+          dbsPermissions: {
+            viewPublishedWorkspaces: { workspaceNames: [workspaceName] },
+          },
+          dbPermissions: {
+            type: "Custom",
+            customTables: [
+              {
+                tableName: "records",
+                select: { fields: ["id", "external_id", "title"] },
+                update: { fields: ["title"] },
+              },
+              { tableName: "notes", select: true },
+            ],
+          },
+        },
+      ],
+      workspaces: [
+        {
+          name: workspaceName,
+          layout: {
+            id: "root",
+            size: 1,
+            type: "col",
+            items: tableNames.map((tableName) => ({
+              id: tableName,
+              tableName,
+              viewType: "table",
+              type: "item",
+              size: 1,
+            })),
+          },
+          windows: tableNames.map((table_name) => ({
+            id: table_name,
+            table_name,
+            type: "table",
+          })),
+        },
+      ],
+    }),
+    logPath: test.info().outputPath("partial-primary-key.log"),
+    seed: async ({ projectDatabase, stateDatabase }) => {
+      await projectDatabase.query(`
+        INSERT INTO records VALUES (1, 7, 'a', 'First'), (2, 7, 'b', 'Second');
+        INSERT INTO notes VALUES ('a', 'First note'), ('b', 'Second note');`);
+      await stateDatabase.query(
+        `INSERT INTO links (workspace_id, user_id, w1_id, w2_id, options, last_updated)
+        SELECT records.workspace_id, records.user_id, records.id, notes.id, $1, 1
+        FROM windows records JOIN windows notes USING (workspace_id)
+        WHERE records.table_name = 'records' AND notes.table_name = 'notes'`,
+        [
+          {
+            type: "table",
+            tablePath: [
+              { table: "notes", on: [{ external_id: "record_key" }] },
+            ],
+          } satisfies DBSSchema["links"]["options"],
+        ],
+      );
+    },
+  });
+  try {
+    await page
+      .context()
+      .addCookies(deployment.storageStateAs("reader").cookies);
+    await page.goto(deployment.dashboardUrl);
+    const records = getTableWindow(page, "records");
+    const notes = getTableWindow(page, "notes").locator(".d-row");
+    await expect(notes).toHaveCount(2);
+    const selected = records.getByRole("row").filter({ hasText: "Second" });
+    await selected.getByText("Second", { exact: true }).click();
+    await expect(notes).toHaveCount(1);
+    await expect(notes).toContainText("Second note");
+
+    await selected.getByTestId("dashboard.window.viewEditRow").click();
+    const form = page.getByTestId("SmartForm");
+    const title = form.locator(
+      '[data-key="title"] input, [data-key="title"] textarea',
+    );
+    await expect(title).toHaveValue("Second");
+    await title.fill("Updated");
+    await form.getByTestId("SmartForm.update").click();
+    await page.getByTestId("SmartForm.update.confirm").click();
+    await expect(records.getByText("Updated", { exact: true })).toBeVisible();
+    await expect(records.getByText("First", { exact: true })).toBeVisible();
+  } finally {
+    await deployment.dispose();
+  }
+});
+
 test("Smart forms confirm discarding unsaved changes with an opaque dialog", async ({
   page,
 }) => {
@@ -1168,6 +1291,220 @@ test("Smart forms confirm discarding unsaved changes with an opaque dialog", asy
       await form.getByTestId("SmartForm.close").click();
       await expect(form).toHaveCount(0);
     });
+  } finally {
+    await deployment.dispose();
+  }
+});
+
+test("Map hovers show inline summary fields and SQL values without popup controls", async ({
+  page,
+}) => {
+  const configId = "map-hover-e2e";
+  const deployment = await createTestDeployment({
+    configId,
+    configPath: createConfigTestProject({
+      id: configId,
+      onInitSQL: "CREATE EXTENSION IF NOT EXISTS postgis",
+      tableConfig: {
+        markers: {
+          columns: {
+            sector: "text NOT NULL",
+            code: "text",
+            location: "geography(Point, 4326)",
+            label: "text",
+            sequence_no: "integer GENERATED BY DEFAULT AS IDENTITY",
+          },
+          constraints: { markers_key: "UNIQUE (sector, code)" },
+        },
+        places: {
+          columns: {
+            name: "text PRIMARY KEY",
+            population: "integer",
+            location: "geometry(Point, 4326)",
+            notes: "text",
+          },
+        },
+        map_sides: {
+          view: "SELECT * FROM (VALUES (-0.8, 'West'), (-0.65, 'East')) AS sides(delta, side)",
+        },
+      },
+      connection: {
+        table_options: {
+          markers: {
+            card: { headerColumn: "label", summaryFields: ["sector"] },
+          },
+          places: {
+            card: { headerColumn: "name", summaryFields: ["population"] },
+            columns: { population: { label: "Residents" } },
+          },
+        },
+      },
+      workspaces: [
+        {
+          name: "Map hovers",
+          layout: {
+            id: "root",
+            type: "col",
+            size: 1,
+            items: [
+              {
+                id: "places",
+                type: "item",
+                tableName: "places",
+                viewType: "map",
+                size: 1,
+              },
+              {
+                id: "markers",
+                type: "item",
+                tableName: "markers",
+                viewType: "table",
+                size: 1,
+              },
+            ],
+          },
+          windows: [
+            { id: "markers", type: "table", table_name: "markers" },
+            {
+              id: "places",
+              type: "map",
+              hideLayersBtn: true,
+              layers: [
+                {
+                  type: "local-table",
+                  table_name: "places",
+                  geoColumn: "location",
+                },
+                {
+                  type: "table",
+                  windowId: "markers",
+                  geoColumn: "location",
+                },
+                {
+                  type: "sql",
+                  sql: `SELECT name AS detail, notes AS detail,
+                    ST_Translate(places.location, ST_X(markers.location::geometry) - 0.25, 0) AS location
+                    FROM places CROSS JOIN markers WHERE markers.code IS NOT NULL`,
+                  geoColumn: "location",
+                },
+                {
+                  type: "sql",
+                  sql: "SELECT name, side, ST_Translate(location, delta, 0) AS location FROM places CROSS JOIN map_sides",
+                  geoColumn: "location",
+                },
+                {
+                  type: "sql",
+                  sql: "SELECT 42 AS answer, ST_Buffer(ST_Point(0.5, 0, 4326), 0.02, 2048)::geography AS location",
+                  geoColumn: "location",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+    logPath: test.info().outputPath("map-hover-server.log"),
+    seed: async ({ projectDatabase, stateDatabase }) => {
+      await projectDatabase.query(
+        "INSERT INTO places VALUES ('Harbour', 1200, ST_SetSRID(ST_Point(0, 0), 4326), 'Detail only')",
+      );
+      await projectDatabase.query(`
+        INSERT INTO markers (sector, code, location, label) VALUES
+          ('North', 'A', ST_Point(-0.25, 0, 4326), 'Pier'),
+          ('North', NULL, ST_Point(0.25, 0, 4326), 'Quay'),
+          ('North', NULL, ST_Point(0.75, 0, 4326), 'East'),
+          ('North', NULL, ST_Point(0.75, 0, 4326), 'West')`);
+      await stateDatabase.query(
+        "UPDATE windows SET options = options || $1 WHERE type = 'map'",
+        [
+          {
+            latitude: 0,
+            longitude: 0,
+            zoom: 8,
+            extent: [-1, -1, 1, 1],
+            extentBehavior: "freeRoam",
+            tileURLs: [],
+            showCardOnClick: true,
+          } satisfies WindowData<"map">["options"],
+        ],
+      );
+    },
+  });
+  try {
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    const map = page.locator(".DeckGLMapDiv");
+    const hoverPoint = async (longitude: number) => {
+      const { x, y } = await map.evaluate(
+        (element: DeckGLMapDivDemoControls, longitude) =>
+          element.getLatLngXY({ latitude: 0, longitude }),
+        longitude,
+      );
+      await page.mouse.move(x, y);
+    };
+    const tooltip = page.locator(".positioning_tooltip");
+    await expect(async () => {
+      await hoverPoint(0);
+      await expect(tooltip.locator(".SmartCardHeader")).toHaveText("Harbour", {
+        timeout: 1000,
+      });
+    }).toPass(TWENTY_SECONDS_OR_MORE);
+    const field = tooltip.locator(".SmartCardCol");
+    await expect(field).toHaveCount(1);
+    await expect(field).toBeVisible();
+    await expect(field.locator("label")).toHaveText("Residents");
+    await expect(field).toContainText("1,200");
+    await expect(field).toHaveCSS("flex-direction", "row");
+    await expect(tooltip.locator(".SmartCardContent")).toHaveCSS(
+      "flex-direction",
+      "column",
+    );
+    await expect(tooltip.getByRole("button")).toHaveCount(0);
+    await hoverPoint(-0.25);
+    await expect(tooltip.locator(".SmartCardHeader")).toHaveText("Pier");
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(page.getByTestId("SmartForm.delete")).toBeVisible();
+    await page.getByTestId("SmartForm.close").click();
+    await hoverPoint(0.25);
+    await expect(tooltip.locator(".SmartCardHeader")).toHaveText("Quay");
+    await hoverPoint(0.75);
+    await expect(tooltip).toContainText("Multiple records match this feature");
+    await page.mouse.down();
+    await page.mouse.up();
+    const locationDetails = page
+      .getByRole("dialog")
+      .filter({ has: page.getByRole("heading", { name: "markers" }) });
+    await expect(locationDetails).toContainText(
+      "Multiple records match this feature",
+    );
+    await locationDetails.getByRole("button", { name: "Close" }).click();
+    await expect(locationDetails).toHaveCount(0);
+    const markerRows = getTableWindow(page, "markers").locator(".d-row");
+    await expect(markerRows).toHaveCount(2);
+    await hoverPoint(0.75);
+    await page.mouse.down();
+    await page.mouse.up();
+    await expect(markerRows).toHaveCount(4);
+    await locationDetails.getByRole("button", { name: "Close" }).click();
+
+    const { db } = await deployment.connectProjectAs("admin");
+    /* Another join result now shares the key of the plotted SQL feature. */
+    await db.markers!.update!({ label: "Quay" }, { code: "B" });
+    await db.places!.update!(
+      { name: "Harbour" },
+      { notes: "Updated after plotting" },
+    );
+    await hoverPoint(-0.5);
+    await expect(field.locator("label")).toHaveText(["detail", "detail"]);
+    await expect(field).toContainText(["Harbour", "Updated after plotting"]);
+    await hoverPoint(-0.65);
+    await expect(tooltip).toContainText("East");
+    await hoverPoint(0.5);
+    await expect(field.locator("label")).toHaveText("answer");
+    await expect(field).toContainText("42");
+    await page.mouse.move(0, 0);
+    await expect(tooltip).toHaveCount(0);
   } finally {
     await deployment.dispose();
   }

@@ -29,7 +29,7 @@ type NormalChartColumn = {
 } & ColInfo;
 
 export type ChartColumn = JoinedChartColumn | NormalChartColumn;
-export const isGeoCol = (c: ColInfo) =>
+export const isGeoCol = (c: Pick<ColInfo, "udt_name">) =>
   ["geography", "geometry"].includes(c.udt_name);
 export const isDateCol = (c: ColInfo) =>
   c.udt_name.startsWith("timestamp") || c.udt_name === "date";

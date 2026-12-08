@@ -15,7 +15,7 @@ import type { WindowSyncItem } from "../Dashboard/dashboardUtils";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
 import RTComp, { type DeltaOf, type DeltaOfData } from "../RTComp";
 import type { LayerBase } from "../W_Map/W_Map";
-import type { ActiveRow } from "../W_Table/W_Table";
+import type { ActiveRow, OnRowSelect } from "../W_Table/W_Table";
 import Window from "../Window/Window";
 import { fetchAndSetTimechartLayerData } from "./fetchData/fetchAndSetTimechartLayerData";
 import { getTimeChartLayerQueries } from "./fetchData/getTimeChartLayers";
@@ -62,11 +62,7 @@ export type ProstglesTimeChartLayer = Pick<
 } & LinkDataOptions;
 
 export type W_TimeChartProps = Omit<CommonWindowProps, "w"> & {
-  onClickRow: (
-    row: AnyObject | undefined,
-    tableName: string,
-    values: ActiveRow["timeChart"],
-  ) => void;
+  onClickRow: OnRowSelect;
   myActiveRow: ActiveRow | undefined;
   activeRowColor: string | undefined;
   w: WindowSyncItem<"timechart">;
@@ -348,7 +344,7 @@ export class W_TimeChart extends RTComp<W_TimeChartProps, W_TimeChartState, D> {
               } else {
                 this.setVisibleExtent(extent, viewPort);
               }
-              onClickRow(undefined, "", undefined);
+              onClickRow(undefined);
             }}
             onClick={({ dateMillis, isMinDate }) => {
               if (this.state.addingFilter) return;
@@ -382,10 +378,12 @@ export class W_TimeChart extends RTComp<W_TimeChartProps, W_TimeChartState, D> {
                         new Date(dateMillis),
                       ],
                     };
-                    onClickRow(filter, myTable.table_name, {
-                      min,
-                      max,
-                      center: new Date(dateMillis),
+                    onClickRow({
+                      type: w.type,
+                      window_id: w.id,
+                      table_name: myTable.table_name,
+                      row_filter: filter,
+                      timeChart: { min, max, center: new Date(dateMillis) },
                     });
                   }
                 }

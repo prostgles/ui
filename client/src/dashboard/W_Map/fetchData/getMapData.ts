@@ -1,90 +1,36 @@
-import type { DetailedFilterBase } from "@common/filterUtils";
+import type { AnyObject, SelectParams } from "prostgles-types";
 import type {
-  AnyObject,
-  SelectParams,
-  SQLHandler,
-  ValidatedColumnInfo,
-} from "prostgles-types";
-import type { LinkSyncItem } from "../../Dashboard/dashboardUtils";
-import type { GeoJSONFeature } from "../../Map/DeckGLMap";
-import type { LayerSQL, LayerTable } from "../W_Map";
-
-export const WITH_LAST_SELECT_ALIAS = "prostgles_chart_data";
-const rowHashQuery =
-  `md5(((${WITH_LAST_SELECT_ALIAS}.*))::text) as "$rowhash"` as const;
-const getSQLQuery = ({
-  sql,
-  withStatement,
-  limit,
-  whereClause = "",
-  selectList,
-}: Pick<LayerSQL, "sql" | "withStatement"> & {
-  selectList: string;
-  whereClause?: string;
-  limit?: number;
-}) => {
-  const limitQuery = Number.isInteger(limit) ? ` LIMIT ${limit} ` : "";
-  return `
-    ${withStatement}
-    SELECT 
-      ${selectList}
-      , ST_AsGeoJSON(ST_SetSRID(\${geomColumn:name}, 4326))::json as l 
-    FROM (
-      ${sql}
-    ) prostgles_chart_data
-    ${whereClause}
-    ${limitQuery}
-  `;
-};
+  DBSchemaTableWJoins,
+  LinkSyncItem,
+} from "../../Dashboard/dashboardUtils";
+import { getTableIdentityColumnGroups } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
+import { isGeoCol } from "../../W_Table/TableMenu/getChartCols";
+import type { LayerTable } from "../W_Map";
 
 export const MAP_SELECT_COLUMNS = {
   geoJson: "l",
   idObj: "i",
   props: "p",
+  geometryHash: "geometryHash",
 } as const;
-export type MapDataResult = {
-  l: AnyObject;
-  i: AnyObject | string;
-};
-
-export const getSQLData = async (
-  layer: LayerSQL,
-  sqlHandler: SQLHandler,
-  AGG_LIMIT: number,
-) => {
-  const { parameters, geomColumn } = layer;
-
-  const query = getSQLQuery({
-    ...layer,
-    selectList: [
-      rowHashQuery,
-      "ST_AsGeoJSON(ST_SetSRID(${geomColumn:name}, 4326))::json as l",
-    ].join(", "),
-    limit: AGG_LIMIT,
-  });
-
-  const result = (await sqlHandler(
-    query,
-    { ...parameters, geomColumn },
-    { returnType: "rows" },
-  )) as { $rowhash: string; l: AnyObject }[];
-
-  return result;
-};
 
 export const getMapSelect = (
   { geomColumn, linkId }: Pick<LayerTable, "geomColumn" | "linkId">,
-  columns: ValidatedColumnInfo[],
+  table: DBSchemaTableWJoins,
   myLinks: LinkSyncItem[],
 ) => {
-  const idColumns = columns.filter((c) => c.is_pkey).map((c) => c.name);
-  const link = myLinks.find((l) => l.id === linkId);
-  const opts = link?.options;
-  const select = {
+  const keyColumns = getMapKeyColumns(table);
+  const geometryHash = getGeometryHashSelect(geomColumn);
+  const opts = myLinks.find((link) => link.id === linkId)?.options;
+  return {
     [MAP_SELECT_COLUMNS.idObj]:
-      idColumns.length ?
-        { $jsonb_build_object: idColumns }
-      : { $md5_multi: [geomColumn] },
+      keyColumns.length ?
+        { $jsonb_build_object: keyColumns.map(({ name }) => name) }
+      : geometryHash,
+    /* A nullable unique group identifies only rows whose key is complete. */
+    ...(keyColumns.some((column) => column.is_nullable) && {
+      [MAP_SELECT_COLUMNS.geometryHash]: geometryHash,
+    }),
     [MAP_SELECT_COLUMNS.geoJson]: { $ST_AsGeoJSON: [geomColumn] },
     ...(opts?.type === "map" && opts.mapShowText?.columnName ?
       {
@@ -94,68 +40,34 @@ export const getMapSelect = (
       }
     : {}),
   } as const satisfies SelectParams["select"];
-
-  return select;
 };
+
+export const getMapKeyColumns = (
+  table: DBSchemaTableWJoins,
+  projected?: Set<string>,
+) => {
+  const groups = getTableIdentityColumnGroups(table).filter((group) =>
+    group.every(
+      (column) =>
+        !isGeoCol(column) && (!projected || projected.has(column.name)),
+    ),
+  );
+  return (
+    groups.find((group) => group.every((column) => column.is_pkey)) ??
+    groups.find((group) => group.every((column) => !column.is_nullable)) ??
+    groups[0] ??
+    []
+  );
+};
+
 export const getMapFilter = (
-  lt: Pick<LayerTable, "geomColumn" | "linkId">,
-  columns: ValidatedColumnInfo[],
-  fProps: GeoJSONFeature["properties"],
-  myLinks: LinkSyncItem[],
-) => {
-  const select = getMapSelect(lt, columns, myLinks);
-  if (fProps.type !== "table") {
-    console.error("Only table type is supported");
-    return undefined;
-  }
-  if (select.i.$jsonb_build_object) {
-    const filterValue = fProps.i;
-    return {
-      filterValue,
-      detailedFilter: Object.entries(filterValue).map(([fieldName, value]) => ({
-        fieldName,
-        value,
-      })) satisfies DetailedFilterBase[],
-    };
-  }
-  const filterValue = {
-    $filter: [select.i, "=", fProps.i],
-  };
+  geomColumn: string,
+  identity: AnyObject | string,
+) =>
+  typeof identity === "string" ?
+    { $filter: [getGeometryHashSelect(geomColumn), "=", identity] }
+  : identity;
 
-  return {
-    filterValue,
-    detailedFilter: [
-      {
-        fieldName: "i",
-        type: "=",
-        value: fProps.i,
-        complexFilter: {
-          type: "$filter",
-          leftExpression: select.i as any,
-        },
-      },
-    ] satisfies DetailedFilterBase[],
-  };
-};
-
-export const getSQLHoverRow = async (
-  q: LayerSQL,
-  sql: SQLHandler,
-  $rowhash: string,
-) => {
-  const { parameters, geomColumn } = q;
-
-  const query = getSQLQuery({
-    ...q,
-    selectList: [
-      rowHashQuery,
-      `row_to_json((${WITH_LAST_SELECT_ALIAS}.*)) as d`,
-    ].join(", "),
-    whereClause: `WHERE "$rowhash" = \${$rowhash} `,
-  });
-  return (await sql(
-    query,
-    { ...parameters, geomColumn, $rowhash },
-    { returnType: "row" },
-  )) as { $rowhash: string; d: AnyObject } | undefined;
-};
+const getGeometryHashSelect = (geomColumn: string) => ({
+  $md5_multi: [geomColumn],
+});

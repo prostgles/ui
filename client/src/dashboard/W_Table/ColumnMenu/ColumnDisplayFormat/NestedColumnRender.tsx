@@ -77,6 +77,7 @@ export const NestedColumnRender = ({
         parentRow={parentRow}
         rootTableName={rootTableName}
         shownColumns={shownColumns}
+        barchartVals={barchartVals}
         recordLabel={display.useFallbackAsLabel ? fallbackValue : undefined}
       />
     );

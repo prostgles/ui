@@ -7,7 +7,8 @@ import type {
 } from "../Map/DeckGLMap";
 import { blend } from "../W_Table/colorBlend";
 import { MAP_SELECT_COLUMNS } from "./fetchData/getMapData";
-import type { ClickedItem, LayerQuery } from "./W_Map";
+import { isEqual } from "prostgles-types";
+import type { LayerQuery } from "./W_Map";
 import { asRGB } from "@common/ColumnConfig/colorUtils";
 
 export const rgbaToString = (rgba: DeckGlColor) => {
@@ -49,7 +50,7 @@ const parseFeatureColor = (
 
 export const getMapFeatureStyle = (
   layerQuery: LayerQuery,
-  clickedItem: ClickedItem | undefined,
+  clickedItem: GeoJSONFeature | undefined,
   links: LinkSyncItem[],
   willAggregate: boolean,
 ): Pick<
@@ -61,16 +62,13 @@ export const getMapFeatureStyle = (
   | "getIcon"
   | "display"
 > => {
-  const getIsClickedFeature = (f: GeoJSONFeature) => {
+  const getIsClickedFeature = ({ properties }: GeoJSONFeature) => {
+    const selected = clickedItem?.properties;
     return (
-      clickedItem &&
-      "type" in f.properties &&
-      ((f.properties.type === "sql" &&
-        clickedItem.properties.$rowhash &&
-        f.properties.$rowhash === clickedItem.properties.$rowhash) ||
-        (f.properties.type === "table" &&
-          clickedItem.properties.i &&
-          f.properties.i === clickedItem.properties.i))
+      (selected?.type === "sql" || selected?.type === "table") &&
+      properties.type === selected.type &&
+      selected.layer._id === layerQuery._id &&
+      isEqual(properties.i, selected.i)
     );
   };
   const { linkId } = layerQuery;

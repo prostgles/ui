@@ -2784,6 +2784,7 @@ test("record titles and avatars support font overrides, hidden names and conditi
     await expect(taskLink).toHaveAttribute("href", taskUrl);
 
     /* A template encodes the selected URL column and preserves the computed label. */
+    await page.getByRole("button", { name: "Show more", exact: true }).click();
     await page
       .getByLabel("URL template", { exact: true })
       .fill("https://example.com/search?q={value}");
@@ -5820,6 +5821,13 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     const entityButtons = alice.getByTestId("LinkedColumn.OpenRecord");
     await expect(entityButtons).toHaveCount(1);
     await expect(entityButtons).toHaveText("Open oneopen1");
+    await expect(entityButtons).toHaveCSS("font-weight", "400");
+    await expect(entityButtons.locator("..")).toHaveCSS("flex-wrap", "nowrap");
+    const status = entityButtons.locator(".RecordSummary_subHeader");
+    await expect(status.locator("..")).toHaveCSS("flex-direction", "row");
+    await expect(
+      status.getByText("open", { exact: true }).locator(".."),
+    ).toHaveCSS("background-color", "rgb(219, 234, 254)");
     await expect(entityButtons).toHaveCSS(
       "background-color",
       "rgb(220, 252, 231)",
@@ -5939,11 +5947,13 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     await state.db.windows!.update(usersWindowFilter, { columns });
     await expect(entityButtons).toHaveCount(1);
 
-    const groupButtons = alice
+    const groupButton = page
       .getByTestId("LinkedColumn.OpenRecords")
       .filter({ hasText: /^[12]$/ });
+    const groupedCell = alice.getByRole("cell").filter({ has: groupButton });
+    const groupButtons = groupedCell.locator(groupButton);
     await expect(groupButtons).toHaveText(["1", "2"]);
-    const statusChip = alice
+    const statusChip = groupedCell
       .locator('[style*="background-color"]')
       .filter({ hasText: /^open$/ });
     await expect(statusChip).toHaveCSS(

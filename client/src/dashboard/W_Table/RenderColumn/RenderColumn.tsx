@@ -2,6 +2,7 @@ import type { DBSchemaTable } from "prostgles-types";
 import React from "react";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import type { DBSchemaTablesWJoins } from "../../Dashboard/dashboardUtils";
+import { CardColumnValue } from "../../SmartCard/CardColumnValue";
 import {
   getNumericCellTitle,
   NumericCellValue,
@@ -33,6 +34,8 @@ export type RenderColumnProps = {
   table: DBSchemaTable;
   maxCellChars?: number;
   isNested?: boolean;
+  /** Labels use inline formats and suppress their own drill-down controls. */
+  recordLabel?: "inline" | "button";
   relatedRecords?: RelatedRecordsContext;
   tables: DBSchemaTablesWJoins;
   barchartVals: MinMaxVals | undefined;
@@ -43,16 +46,26 @@ export const RenderColumn = (
     row: Record<string, unknown>;
   },
 ) => {
-  const { row, column, table, tables, barchartVals, getValues, maxCellChars } =
-    args;
+  const {
+    row,
+    column,
+    table,
+    tables,
+    barchartVals,
+    getValues,
+    maxCellChars,
+    recordLabel,
+  } = args;
   const value = row[column.name];
   const showDrillDown =
+    !recordLabel &&
     !!args.relatedRecords &&
     !getColumnDrillDownDisabledInfo(
       column,
       args.isNested ? "values" : undefined,
     );
   if (column.nested) {
+    if (recordLabel) return <CardColumnValue column={column} row={row} />;
     const chartLimits = barchartVals?.get(column.name);
     const nestedTimeChartMeta: NestedTimeChartMeta | undefined =
       chartLimits?.type === "date" ?
@@ -81,6 +94,7 @@ export const RenderColumn = (
   const fontWeight =
     column.style?.fontWeight ??
     ((
+      !recordLabel &&
       !column.computedConfig &&
       (table as DBSchemaTableWithOptions).card?.headerColumn === column.name
     ) ?
@@ -97,11 +111,14 @@ export const RenderColumn = (
       table={table as DBSchemaTableWithOptions}
       barchartVals={barchartVals}
       fontWeight={fontWeight}
+      recordLabel={recordLabel}
     />
   );
   const formatType = getColumnFormat(column)?.type;
   const styleOnButton =
-    (showDrillDown || formatType === "JSON Summary") &&
+    (showDrillDown ||
+      recordLabel === "button" ||
+      (!recordLabel && formatType === "JSON Summary")) &&
     (!column.style?.type ||
       ["None", "Fixed", "Conditional", "Scale"].includes(column.style.type));
   const content =
@@ -135,6 +152,7 @@ type RenderColumnValueProps = {
   getValues: () => unknown[];
   showTitle?: boolean;
   fontWeight: React.CSSProperties["fontWeight"];
+  recordLabel?: RenderColumnProps["recordLabel"];
 };
 
 export const RenderColumnValue = ({
@@ -147,6 +165,7 @@ export const RenderColumnValue = ({
   getValues,
   showTitle = true,
   fontWeight,
+  recordLabel,
 }: RenderColumnValueProps) => {
   const { name } = column;
   const format = getColumnFormat(column);
@@ -177,10 +196,19 @@ export const RenderColumnValue = ({
       format,
       maxCellChars,
     );
+  const useFormatRenderer =
+    formatRender &&
+    (!recordLabel ||
+      (!formatRender.isInteractive && !formatRender.renderInline));
+  const formattedValue =
+    useFormatRenderer ? renderFormatted(value)
+    : recordLabel && format ?
+      formatRender?.renderInline?.(value, row, { column }, format)
+    : undefined;
+  const hasFormattedValue = useFormatRenderer || formattedValue !== undefined;
   const renderedValue =
-    formatRender ?
-      renderFormatted(value)
-    : <RenderValue
+    hasFormattedValue ? formattedValue : (
+      <RenderValue
         column={column.info ?? column.computedConfig ?? column}
         columnLabel={columnLabel}
         value={value}
@@ -188,6 +216,7 @@ export const RenderColumnValue = ({
         style={
           (
             column.display === "drillable-records" ||
+            recordLabel === "button" ||
             column.style?.type === "Fixed" ||
             column.style?.type === "Conditional"
           ) ?
@@ -197,7 +226,8 @@ export const RenderColumnValue = ({
         maxLength={maxCellChars}
         maximumFractionDigits={format?.type === "Currency" ? 2 : undefined}
         getValues={getValues}
-      />;
+      />
+    );
   const label =
     barchartTotal === undefined ? renderedValue
     : !formatRender && isNumericValue(value) ?
@@ -215,11 +245,11 @@ export const RenderColumnValue = ({
     formatRender?.isNumericFormat && isNumericValue(value) ?
       getNumericTitle()
     : undefined;
-  if (formatRender && !fontWeight && !title) return label;
+  if (hasFormattedValue && !fontWeight && !title) return label;
   return (
     <div
       title={title}
-      className={formatRender ? "min-w-0" : "text-ellipsis fs-1"}
+      className={hasFormattedValue ? "min-w-0" : "text-ellipsis fs-1"}
       style={{ fontWeight }}
     >
       {label}

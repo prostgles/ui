@@ -63,6 +63,8 @@ export const RecordSummary = <
   const headerValue = headerColumn && (
     <CardColumnValue column={headerColumn} row={row} />
   );
+  const HeaderLayout = compact ? FlexRow : FlexCol;
+  const SubHeaderLayout = compact ? FlexRow : FlexRowWrap;
 
   return (
     <>
@@ -91,10 +93,10 @@ export const RecordSummary = <
           content_type="image"
         />
       : compact && table.icon ?
-        <SvgIcon icon={table.icon} size={20} />
+        <SvgIcon icon={table.icon} size={20} className="text-2" />
       : null}
-      <FlexCol
-        className={compact ? "f-1 max-w-fit gap-0" : "f-1 min-w-0 gap-p25"}
+      <HeaderLayout
+        className={compact ? "f-1 max-w-fit gap-p5" : "f-1 min-w-0 gap-p25"}
         style={compact ? undefined : { overflowWrap: "anywhere" }}
       >
         {headerColumn && (
@@ -111,8 +113,8 @@ export const RecordSummary = <
           </div>
         )}
         {!!visibleSubHeaderColumns.length && (
-          <FlexRowWrap
-            className={`RecordSummary_subHeader gap-p25 ${compact ? "text-2 font-12" : "w-full f-1 text-1"}`}
+          <SubHeaderLayout
+            className={`RecordSummary_subHeader gap-p25 ${compact ? "min-w-0 text-2 font-12" : "w-full f-1 text-1"}`}
             style={compact ? undefined : { fontSize: "0.9em" }}
           >
             {visibleSubHeaderColumns.map((column, index) => (
@@ -143,9 +145,9 @@ export const RecordSummary = <
                 </div>
               </FlexRow>
             ))}
-          </FlexRowWrap>
+          </SubHeaderLayout>
         )}
-      </FlexCol>
+      </HeaderLayout>
     </>
   );
 };

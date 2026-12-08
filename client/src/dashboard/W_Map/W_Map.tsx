@@ -24,7 +24,7 @@ import { DeckGLMap } from "../Map/DeckGLMap";
 import type { DeltaOfData } from "../RTComp";
 import RTComp from "../RTComp";
 import { SmartForm } from "../SmartForm/SmartForm";
-import type { ActiveRow } from "../W_Table/W_Table";
+import type { OnRowSelect } from "../W_Table/W_Table";
 import { getTableDataRequestSignature } from "../W_Table/tableUtils/getTableDataRequestSignature";
 import Window from "../Window/Window";
 import { DataLayerManager } from "../WindowControls/DataLayerManager/DataLayerManager";
@@ -33,7 +33,8 @@ import { MapInfoSection } from "./controls/MapInfoSection";
 import { fetchMapLayerData } from "./fetchData/fetchMapLayerData";
 import { getMapFilter } from "./fetchData/getMapData";
 import { getMapDataExtent } from "./fetchData/getMapDataExtent";
-import type { HoveredObject } from "./onMapHover";
+import { MapHoverCard, SelectedMapFeatureCard } from "./MapHoverCard";
+import type { MapHoverData } from "./onMapHover";
 import { onMapHover } from "./onMapHover";
 
 export type LayerBase = {
@@ -100,36 +101,13 @@ export type LayerQuery = LayerTable | LayerSQL | LayerOSM;
 
 export type W_MapProps = CommonWindowProps<"map"> & {
   layerQueries?: LayerQuery[];
-  onClickRow: (row: AnyObject | undefined, tableName: string) => any;
-  myActiveRow: ActiveRow | undefined;
+  onClickRow: OnRowSelect;
 };
 
 export type MapLayerExtras = Record<
   string,
   { colorStr: string; color: [number, number, number] }
 >;
-
-export type ClickedItem = GeoJSONFeature & {
-  properties: GeoJSONFeature["properties"] & {
-    $rowhash?: string;
-    geomColumn: string;
-    tableName: string;
-    l: GeoJSONFeature["geometry"];
-    layer: {
-      _id: string;
-    };
-  } & (
-      | {
-          i: AnyObject | string;
-        }
-      | {
-          /** Aggregation size */
-          c: string;
-          radius: number;
-          i?: undefined;
-        }
-    );
-};
 
 export type W_MapState = {
   loading: boolean;
@@ -139,9 +117,7 @@ export type W_MapState = {
   layers?: GeoJsonLayerProps[];
   lqs: LayerQuery[];
   error: unknown;
-  hoverObj?: any;
-  hoverCoords?: HoverCoords;
-  hovData?: any;
+  hover?: { coords: HoverCoords; data: MapHoverData };
 
   bytesPerSec: number;
   dataAge: number;
@@ -150,7 +126,8 @@ export type W_MapState = {
 
   isDrawing?: boolean;
 
-  clickedItem?: ClickedItem;
+  clickedItem?: GeoJSONFeature;
+  editClickedRecord?: boolean;
 };
 
 type D = {
@@ -170,9 +147,6 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
     // layers: [],
     lqs: [],
     error: null,
-    hoverObj: undefined,
-    hoverCoords: undefined,
-    hovData: undefined,
     bytesPerSec: 0,
     dataAge: 0,
   };
@@ -204,6 +178,8 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
     }
   }
   onUnmount() {
+    clearTimeout(this.hoverTimeout);
+    this.hoverTimeout = undefined;
     clearInterval(this.autoRefreshInterval);
     this.state.wSync?.$unsync();
     this.layerSubs.map((s) => {
@@ -393,12 +369,7 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
    */
   setLayerData = fetchMapLayerData.bind(this);
 
-  hoveredObj?: HoveredObject;
-  hovering?: {
-    hoverObj: HoveredObject;
-    hoverObjStr: string;
-    timeout?: NodeJS.Timeout;
-  };
+  hoverTimeout?: NodeJS.Timeout;
   onHover = onMapHover.bind(this);
 
   getMenu = (w: D["w"]) => {
@@ -413,8 +384,7 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
       layers: fetchedLayers = [],
       loadingLayers,
       clickedItem,
-      hoverCoords,
-      hovData,
+      hover,
       drawingShape,
       isDrawing,
       error,
@@ -447,46 +417,21 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
     ];
 
     let tooltipPopup: React.ReactNode = null;
-    if (hovData && hoverCoords && this.ref) {
-      const { screenCoordinates = [20, 20] } = hoverCoords;
+    if (hover && this.ref) {
+      const { x: hoverX, y: hoverY } = hover.coords;
       const mapRect = this.ref.getBoundingClientRect();
-      const x = mapRect.x + screenCoordinates[0];
-      const y = mapRect.y + screenCoordinates[1];
+      const x = mapRect.x + hoverX;
+      const y = mapRect.y + hoverY;
       tooltipPopup = (
         <Popup
           clickCatchStyle={{ display: "none" }}
           anchorXY={{ x, y }}
           positioning="tooltip"
-          contentClassName="p-p5"
+          contentClassName="p-0 ta-left"
+          rootStyle={{ maxWidth: "min(26rem, 90vw)" }}
+          focusTrap={false}
         >
-          <div className="bg-color-0 o-auto flex-col">
-            {Object.entries(hovData).map(([k, v]) => {
-              //
-              let txt =
-                ["string", "number"].includes(typeof v) ?
-                  `${v}`
-                : (JSON.stringify(v, null, 2) as string | undefined);
-              if (txt && txt.length > 20) {
-                txt = txt.slice(0, 30) + "...";
-              }
-
-              return (
-                <div
-                  key={k}
-                  className="flex-row ai-center"
-                  style={{ marginBottom: "4px" }}
-                >
-                  <div
-                    className="text-medium text-gray font-12"
-                    style={{ color: "var(--gray-400)", fontWeight: "bold" }}
-                  >
-                    {k}:
-                  </div>
-                  <div className="ml-p5">{txt}</div>
-                </div>
-              );
-            })}
-          </div>
+          <MapHoverCard prgl={prgl} data={hover.data} />
         </Popup>
       );
     }
@@ -494,40 +439,36 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
     const geoJsonLayers = layers;
 
     const dataFilterSignature = JSON.stringify([layerQueries]);
-    let form: React.ReactNode = null;
-    if (w.options.showCardOnClick && clickedItem?.properties.i) {
-      const table = this.props.prgl.tables.find(
-        (t) => t.name === clickedItem.properties.tableName,
-      );
-      if (table) {
-        const filter = getMapFilter(
-          {
-            geomColumn: clickedItem.properties.geomColumn,
-            linkId: clickedItem.properties.layer._id,
-          },
-          table.columns,
-          clickedItem.properties,
-          this.props.myLinks,
+    const picked = clickedItem?.properties;
+    /* A geometry can belong to several records. Only a database key is safe for edits. */
+    const selectedRecord =
+      picked?.type === "table" && isObject(picked.i) ?
+        { layer: picked.layer, key: picked.i }
+      : undefined;
+    const closeRecord = () =>
+      this.setState({ clickedItem: undefined, editClickedRecord: false });
+    const form =
+      w.options.showCardOnClick && picked?.type === "table" && !selectedRecord ?
+        <Popup title={picked.layer.tableName} onClose={closeRecord}>
+          <SelectedMapFeatureCard map={this} properties={picked} />
+        </Popup>
+      : (w.options.showCardOnClick || this.state.editClickedRecord) &&
+        selectedRecord && (
+          <SmartForm
+            asPopup={true}
+            confirmUpdates={true}
+            db={prgl.db}
+            sql={prgl.sql}
+            methods={prgl.methods}
+            tables={prgl.tables}
+            tableName={selectedRecord.layer.tableName}
+            rowFilter={Object.entries(selectedRecord.key).map(
+              ([fieldName, value]) => ({ fieldName, value }),
+            )}
+            onSuccess={() => this.setState({ dataAge: Date.now() })}
+            onClose={closeRecord}
+          />
         );
-        form =
-          !filter ? null : (
-            <SmartForm
-              asPopup={true}
-              confirmUpdates={true}
-              db={prgl.db}
-              sql={prgl.sql}
-              methods={prgl.methods}
-              tables={prgl.tables}
-              tableName={clickedItem.properties.tableName}
-              rowFilter={filter.detailedFilter}
-              onSuccess={() => {
-                this.setState({ dataAge: Date.now() });
-              }}
-              onClose={() => this.setState({ clickedItem: undefined })}
-            />
-          );
-      }
-    }
 
     const dpr =
       typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1;
@@ -582,42 +523,24 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
               projection={w.options.projection}
               enableCollisionFilter={w.options.enableCollisionFilter}
               onClick={(e) => {
-                const object = e.object as ClickedItem | undefined;
-                let rowFilter: AnyObject | undefined;
-                const filterOrHash = object?.properties.i as
-                  string | AnyObject | undefined;
-                if (object && filterOrHash) {
-                  if (isObject(filterOrHash)) {
-                    rowFilter = filterOrHash;
-                  } else {
-                    const table = this.props.prgl.tables.find(
-                      (t) => t.name === object.properties.tableName,
-                    );
-                    if (table) {
-                      rowFilter = getMapFilter(
-                        {
-                          geomColumn: object.properties.geomColumn,
-                          linkId: object.properties.layer._id,
-                        },
-                        table.columns,
-                        object.properties,
-                        this.props.myLinks,
-                      )?.filterValue;
-                    }
-                  }
+                const feature = e.object as GeoJSONFeature | undefined;
+                const properties = feature?.properties;
+                if (properties?.type === "table") {
+                  const { geomColumn, tableName } = properties.layer;
+                  onClickRow({
+                    type: w.type,
+                    window_id: w.id,
+                    table_name: tableName,
+                    row_filter: getMapFilter(geomColumn, properties.i),
+                  });
+                } else {
+                  onClickRow(undefined);
                 }
-                onClickRow(
-                  rowFilter ? rowFilter : undefined,
-                  e.object?.properties?.tableName,
-                );
-
-                const newClickedItem = e.object as ClickedItem | undefined;
-                if (
-                  JSON.stringify(newClickedItem) !==
-                  JSON.stringify(this.state.clickedItem)
-                ) {
-                  this.setState({ clickedItem: newClickedItem });
-                }
+                if (this.state.clickedItem !== feature)
+                  this.setState({
+                    clickedItem: feature,
+                    editClickedRecord: false,
+                  });
               }}
               tileURLs={(w.options.tileURLs ?? []).map((v) =>
                 v
@@ -678,29 +601,25 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
                 !w.options.showAddShapeBtn ?
                   undefined
                 : {
-                    /** Exclude clicked aggregated shapes from edit feature */
-                    feature:
-                      this.state.clickedItem?.properties.$rowhash ?
-                        this.state.clickedItem
+                    onEditSelected:
+                      (
+                        selectedRecord &&
+                        prgl.db[selectedRecord.layer.tableName]?.update
+                      ) ?
+                        () => {
+                          this.onHover();
+                          this.setState({ editClickedRecord: true });
+                        }
                       : undefined,
                     db: this.props.prgl.db,
                     sql: this.props.prgl.sql,
-                    theme: this.props.prgl.theme,
                     tables: this.props.prgl.tables,
                     methods: this.props.prgl.methods,
                     layerQueries,
-                    onInsertOrUpdate: () => {
+                    onInsert: () => {
                       this.setState({
                         dataAge: Date.now(),
                         clickedItem: undefined,
-                      });
-                    },
-                    onStartEdit: () => {
-                      this.setState({
-                        // editFeature: this.state.clickedItem,
-                        hovData: undefined,
-                        hoverCoords: undefined,
-                        hoverObj: undefined,
                       });
                     },
                   }

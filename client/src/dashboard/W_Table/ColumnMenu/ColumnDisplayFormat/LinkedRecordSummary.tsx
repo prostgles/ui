@@ -2,17 +2,18 @@ import { FlexRow } from "@components/Flex";
 import React from "react";
 import type { DBSchemaTableWithRenderInfo } from "src/dashboard/Dashboard/getTables";
 import { RecordSummary } from "../../../SmartCard/RecordSummary";
-import { CardColumnValue } from "../../../SmartCard/CardColumnValue";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 
 export const LinkedRecordSummary = ({
   row,
   shownNestedColumns,
   table,
+  renderColumn,
 }: {
   row: Record<string, unknown>;
   shownNestedColumns: ColumnConfigWithInfo[];
   table: DBSchemaTableWithRenderInfo;
+  renderColumn: (column: ColumnConfigWithInfo) => React.ReactNode;
 }) => {
   const fallbackColumns = shownNestedColumns.filter(
     (column) => !column.computedConfig && row[column.name] !== undefined,
@@ -55,10 +56,14 @@ export const LinkedRecordSummary = ({
         headerColumn={headerColumn}
         subHeaderColumns={subHeaderColumns}
         compact={true}
+        renderHeader={(fallback) =>
+          headerColumn ? renderColumn(headerColumn) : fallback
+        }
+        renderSubHeader={renderColumn}
       />
       {remainingColumns.map((column) => (
         <div key={column.name} className="f-1 max-w-fit text-ellipsis">
-          <CardColumnValue column={column} row={row} />
+          {renderColumn(column)}
         </div>
       ))}
     </FlexRow>

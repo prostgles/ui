@@ -407,16 +407,13 @@ export type W_TableProps = Omit<CommonWindowProps, "w"> & {
 export type ActiveRow = {
   window_id: string;
   table_name: string;
-  row_filter: { [key: string]: any };
-  timeChart?: {
-    min: Date;
-    max: Date;
-    center: Date;
-  };
-  barChart?: {
-    values: any[];
-  };
-};
+  row_filter: AnyObject;
+} & (
+  | { type: "table" | "map" }
+  | { type: "timechart"; timeChart: { min: Date; max: Date; center: Date } }
+);
+
+export type OnRowSelect = (selection: ActiveRow | undefined) => void;
 
 export type MinMax<T = number> = {
   min: T;

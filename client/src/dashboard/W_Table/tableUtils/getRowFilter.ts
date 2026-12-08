@@ -21,20 +21,8 @@ export const getRowFilter = async (
 > => {
   let rowFilter: DetailedFilterBase[];
   const { columns } = table;
-  const identityColumns = getTableRowIdentityColumns(
-    table,
-    columns.map(({ name }) => ({
-      ...columnConfig?.find((column) => column.name === name),
-      name,
-      show: row[name] !== undefined,
-    })),
-  );
-  if (
-    identityColumns.length &&
-    identityColumns.every(
-      ({ name }) => row[name] !== undefined && row[name] !== null,
-    )
-  ) {
+  const identityColumns = getTableRowIdentityColumns(table, columnConfig, row);
+  if (identityColumns.length) {
     rowFilter = identityColumns.map(({ name }) => ({
       fieldName: name,
       value: row[name],

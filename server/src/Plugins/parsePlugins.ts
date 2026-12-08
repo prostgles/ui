@@ -132,16 +132,24 @@ export const parsePlugins = async (
       const existingTableConfig =
         tableConfig[pluginTableName] ??
         userOptions.tableConfig?.[pluginTableName];
-      if ("isLookupTable" in pluginTableConfig) {
-        if (existingTableConfig) {
-          throw new Error(
-            `Plugin lookup table "${pluginTableName}" cannot be overridden`,
-          );
-        }
+      if (!existingTableConfig) {
         tableConfig[pluginTableName] = pluginTableConfig;
         continue;
       }
-      if (existingTableConfig && "isLookupTable" in existingTableConfig) {
+      if (
+        pluginTableConfig.view !== undefined ||
+        existingTableConfig.view !== undefined
+      ) {
+        throw new Error(
+          `Cannot merge view and plugin definitions for "${pluginTableName}"`,
+        );
+      }
+      if ("isLookupTable" in pluginTableConfig) {
+        throw new Error(
+          `Plugin lookup table "${pluginTableName}" cannot be overridden`,
+        );
+      }
+      if ("isLookupTable" in existingTableConfig) {
         throw new Error(
           `Plugin table "${pluginTableName}" cannot be a lookup table`,
         );
@@ -151,29 +159,29 @@ export const parsePlugins = async (
         ...existingTableConfig,
         onMount: mergeTableOnMounts(
           pluginTableConfig.onMount,
-          existingTableConfig?.onMount,
+          existingTableConfig.onMount,
         ),
         publishRestrictions: {
-          ...existingTableConfig?.publishRestrictions,
+          ...existingTableConfig.publishRestrictions,
           ...pluginTableConfig.publishRestrictions,
         },
         columns: mergeDefinitions(
-          existingTableConfig?.columns,
+          existingTableConfig.columns,
           pluginTableConfig.columns,
           `Column in table "${pluginTableName}"`,
         ),
         constraints: mergeConstraints(
-          existingTableConfig?.constraints,
+          existingTableConfig.constraints,
           pluginTableConfig.constraints,
           pluginTableName,
         ),
         indexes: mergeDefinitions(
-          existingTableConfig?.indexes,
+          existingTableConfig.indexes,
           pluginTableConfig.indexes,
           `Index in table "${pluginTableName}"`,
         ),
         triggers: mergeDefinitions(
-          existingTableConfig?.triggers,
+          existingTableConfig.triggers,
           pluginTableConfig.triggers,
           `Trigger in table "${pluginTableName}"`,
         ),

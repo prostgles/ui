@@ -1234,6 +1234,10 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(continuousScroll).toBeChecked();
     await continuousScroll.uncheck();
     const highlights = viewer.getByTestId("PdfViewer.highlight");
+    const pdfPage = viewer.locator(".pdfViewer .page");
+    await expect(pdfPage).toHaveCount(1);
+    const scale = (await pdfPage.boundingBox())!.width / 600;
+    const highlightPadding = 2 * scale;
     for (const text of ["Beginning phrase", "Middle page", "Ending phrase"]) {
       await expect(viewer.locator(".textLayer")).toContainText(text);
       // The synthetic table cell has only Docling geometry, so it also renders on page 2.
@@ -1243,13 +1247,13 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
         .locator(".textLayer span")
         .filter({ hasText: text })
         .boundingBox())!;
-      expect(highlight.x).toBeGreaterThanOrEqual(span.x - 1);
-      expect(highlight.y).toBeGreaterThanOrEqual(span.y - 1);
+      expect(highlight.x + highlightPadding).toBeGreaterThanOrEqual(span.x - 1);
+      expect(highlight.y + highlightPadding).toBeGreaterThanOrEqual(span.y - 1);
       expect(highlight.x + highlight.width).toBeLessThanOrEqual(
-        span.x + span.width + 1,
+        span.x + span.width + highlightPadding + 1,
       );
       expect(highlight.y + highlight.height).toBeLessThanOrEqual(
-        span.y + span.height + 1,
+        span.y + span.height + highlightPadding + 1,
       );
       if (text !== "Ending phrase")
         await toolbar.getByTestId("Pagination.nextPage").click();
@@ -1273,16 +1277,23 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       { end_text: "Docling-only ending" },
     );
     await expect(highlights).toHaveCount(1);
-    const pageBox = (await viewer.locator(".pdfViewer .page").boundingBox())!;
-    const scale = pageBox.width / 600;
+    const pageBox = (await pdfPage.boundingBox())!;
     await expect
       .poll(async () => (await highlights.boundingBox())?.height)
-      .toBeCloseTo(30 * scale, 0);
+      .toBeCloseTo(30 * scale + 2 * highlightPadding, 0);
     const fallbackBox = (await highlights.boundingBox())!;
-    expect(fallbackBox.x).toBeCloseTo(pageBox.x + 40 * scale, 0);
-    expect(fallbackBox.y).toBeCloseTo(pageBox.y + 40 * scale, 0);
-    expect(fallbackBox.width).toBeCloseTo(180 * scale, 0);
-    expect(fallbackBox.height).toBeCloseTo(30 * scale, 0);
+    expect(fallbackBox.x + highlightPadding).toBeCloseTo(
+      pageBox.x + 40 * scale,
+      0,
+    );
+    expect(fallbackBox.y + highlightPadding).toBeCloseTo(
+      pageBox.y + 40 * scale,
+      0,
+    );
+    expect(fallbackBox.width - 2 * highlightPadding).toBeCloseTo(
+      180 * scale,
+      0,
+    );
     await db.file_annotations!.delete!({ id: resolved.id });
 
     // Docling can remove a real drawing-code hyphen at a PDF line break.
@@ -1318,8 +1329,8 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       .boundingBox();
     const lastLine = await textSpans.filter({ hasText: /^002$/ }).boundingBox();
     assert.ok(block && firstLine && lastLine);
-    expect(block.x).toBeCloseTo(firstLine.x, 0);
-    expect(block.width).toBeCloseTo(firstLine.width, 0);
+    expect(block.x).toBeCloseTo(firstLine.x - highlightPadding, 0);
+    expect(block.width).toBeCloseTo(firstLine.width + 2 * highlightPadding, 0);
     expect(block.y).toBeLessThan(firstLine.y + firstLine.height / 2);
     expect(block.y + block.height).toBeGreaterThan(
       lastLine.y + lastLine.height / 2,
@@ -1985,9 +1996,11 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     );
     await annotationText.click();
     await expect(otherCard).toContainClass("selected");
-    await viewer.locator(".pdf-viewer__scroll").hover();
+    const scrollContainer = viewer.locator(".pdf-viewer__scroll");
+    await scrollContainer.hover();
     await page.mouse.wheel(0, -5000);
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("1");
+    await expect(scrollContainer).toHaveCSS("mask-image", "none");
     await expect(annotationsPanel.locator(".SmartCard.selected")).toHaveCount(
       0,
     );

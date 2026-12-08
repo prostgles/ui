@@ -7,8 +7,14 @@ import { getMapFeatureStyle } from "../getMapFeatureStyle";
 import { getOSMData } from "../OSM/getOSMData";
 import type W_Map from "../W_Map";
 import type { W_MapState } from "../W_Map";
-import { MAP_SELECT_COLUMNS, getMapSelect, getSQLData } from "./getMapData";
+import { MAP_SELECT_COLUMNS, getMapSelect } from "./getMapData";
+import { getSQLMapData } from "./getSQLMapData";
 import type { Extent } from "@common/ColumnConfig/mapConstants";
+
+type MapLayerRow = { l: GeoJSONFeature["geometry"] | null } & Extract<
+  GeoJSONFeature["properties"],
+  { type: "table" | "aggregate" | "sql" }
+>;
 
 export const DEFAULT_GET_COLOR: Pick<
   GeoJsonLayerProps,
@@ -76,10 +82,7 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
         layerQueries
           .filter((q) => !q.disabled)
           .map(async (q, i) => {
-            let rows: AnyObject[] | undefined,
-              aggs: { c: string; l: any; radius: number }[] | undefined,
-              _tableName,
-              _geomColumn,
+            let rows: MapLayerRow[],
               dataSignature = "",
               tableFilterWOExtent: AnyObject = {},
               opts: SelectParams = {};
@@ -103,15 +106,13 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 ...DEFAULT_GET_COLOR,
                 display: undefined,
               });
-            } else if ("tableName" in q) {
-              const { tableName, geomColumn } = { ...q };
+              return;
+            } else if (q.type === "table") {
+              const { tableName, geomColumn } = q;
               const { ...f } = this.getFilter(q, ext4326);
 
-              _tableName = tableName;
-              _geomColumn = geomColumn;
-
-              const columns = tables.find((t) => t.name === tableName)?.columns;
-              if (!columns) {
+              const table = tables.find((t) => t.name === tableName);
+              if (!table) {
                 this.setState({
                   error: "Could not find columns for table: " + tableName,
                 });
@@ -167,7 +168,7 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
               /** Get client download speed */
               const downloadStart = Date.now();
 
-              const select = getMapSelect(q, columns, this.props.myLinks);
+              const select = getMapSelect(q, table, this.props.myLinks);
               const selectGeoJson = { select: pickKeys(select, ["l"]) };
               const oneRow = await tableHandler.findOne(
                 f.finalFilter,
@@ -209,7 +210,7 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 if (size > 0) {
                   opts = {
                     select: {
-                      ...pickKeys(select, ["i"]),
+                      ...select,
                       [MAP_SELECT_COLUMNS.geoJson]: {
                         $ST_Simplify: [geomColumn, size],
                       },
@@ -285,8 +286,10 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                   .range([1, maxRange])
                   .domain([minCount, maxCount]);
 
-                aggs = aggRows.map((a) => ({
+                rows = aggRows.map((a) => ({
                   ...a,
+                  type: "aggregate",
+                  layer: q,
                   radius: radiusScale(+a.c),
                 }));
               } else {
@@ -294,21 +297,23 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                   .domain([20, 4])
                   .range([4, 8])
                   .clamp(true);
-                rows = await tableHandler.find(f.finalFilter, opts);
+                const tableRows = await tableHandler.find(f.finalFilter, opts);
 
                 const radius = scale(zoom);
 
-                rows = rows.map((r) => ({ ...r, type: "table", radius }));
+                rows = tableRows.map(({ i, l, geometryHash, ...display }) => ({
+                  ...display,
+                  l,
+                  i:
+                    geometryHash && Object.values(i).includes(null) ?
+                      geometryHash
+                    : i,
+                  type: "table",
+                  layer: q,
+                  radius,
+                }));
               }
-              if (aggs)
-                aggs = aggs.filter(
-                  (r) => r[MAP_SELECT_COLUMNS.geoJson]?.coordinates?.length,
-                );
-              if (rows)
-                rows = rows.filter(
-                  (r) => r[MAP_SELECT_COLUMNS.geoJson]?.coordinates?.length,
-                );
-            } else if ("sql" in q) {
+            } else {
               if (!sqlHandler) {
                 console.error("Not enough privileges to run query");
                 alert(
@@ -325,41 +330,41 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 return;
               }
 
-              rows = await getSQLData(q, sqlHandler, AGG_LIMIT);
-              rows = rows.map((r) => ({ ...r, type: "sql" }));
-            }
-
-            let data = rows || aggs || ([] as any);
-            data = data.filter((r) => r[MAP_SELECT_COLUMNS.geoJson]);
-            const badRow = data.find(
-              (r) => typeof r[MAP_SELECT_COLUMNS.geoJson] !== "object",
-            );
-            if (badRow) {
-              console.error(
-                "Bad GeoJSON data. Expecting type object but got -> " +
-                  typeof badRow.l,
-                badRow,
+              const sqlRows = await getSQLMapData(
+                q,
+                sqlHandler,
+                tables,
+                AGG_LIMIT,
               );
-              data = [];
+              rows = sqlRows.map((row) => ({ ...row, layer: q }));
             }
 
-            const { fillColor, lineColor } = q;
+            const { lineColor } = q;
             const layerColor = lineColor;
 
             layers.push({
               id: q._id,
               dataSignature,
-              features: data.map((r) => ({
-                type: "Feature",
-                geometry: r[MAP_SELECT_COLUMNS.geoJson],
-                properties: {
-                  radius: +r.radius || 1,
-                  ...r,
-                  layer: q,
-                  tableName: _tableName,
-                  geomColumn: _geomColumn,
+              features: rows.flatMap(
+                ({ l: geometry, ...properties }): GeoJSONFeature[] => {
+                  if (!geometry) return [];
+                  if (
+                    properties.type !== "sql" &&
+                    !("coordinates" in geometry && geometry.coordinates.length)
+                  )
+                    return [];
+                  return [
+                    {
+                      type: "Feature",
+                      geometry,
+                      properties: {
+                        ...properties,
+                        radius: properties.radius ?? 1,
+                      },
+                    },
+                  ];
                 },
-              })),
+              ),
               pickable: true,
               stroked: true,
               filled: true,

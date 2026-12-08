@@ -3,6 +3,10 @@ import React from "react";
 import { usePrgl } from "src/pages/ProjectConnection/PrglContextProvider";
 import type { DBSchemaTableWithRenderInfo } from "../../../Dashboard/getTables";
 import { ViewMoreSmartCardList } from "../../../SmartForm/SmartFormField/ViewMoreSmartCardList";
+import {
+  RenderColumn,
+  type RenderColumnProps,
+} from "../../RenderColumn/RenderColumn";
 import { RenderColumnButton } from "../../RenderColumn/RenderColumnButton";
 import { NESTED_DATA_TYPE } from "../../tableUtils/getColumnsWithInfo";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
@@ -10,7 +14,7 @@ import type { ColumnConfigNested } from "@common/ColumnConfig/ColumnConfig";
 import { getLinkedRecordsFilter } from "./getLinkedRecordsFilter";
 import { LinkedRecordSummary } from "./LinkedRecordSummary";
 import { FlexRow } from "@components/Flex";
-import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
+import "./NestedColumnRenderRecords.css";
 
 export const NestedColumnRenderRecords = ({
   column,
@@ -20,6 +24,7 @@ export const NestedColumnRenderRecords = ({
   parentRow,
   rootTableName,
   shownColumns,
+  barchartVals,
   recordLabel,
 }: {
   column: ColumnConfigNested;
@@ -29,6 +34,7 @@ export const NestedColumnRenderRecords = ({
   parentRow: Record<string, unknown>;
   rootTableName: string;
   shownColumns: ColumnConfigWithInfo[];
+  barchartVals: RenderColumnProps["barchartVals"];
   recordLabel: React.ReactNode;
 }) => {
   const { db, methods, sql } = usePrgl();
@@ -56,7 +62,7 @@ export const NestedColumnRenderRecords = ({
     table,
   });
   return (
-    <div className="NestedColumnRenderRecords flex-row-wrap gap-p25 min-w-0 max-w-full">
+    <div className="NestedColumnRenderRecords flex-row ai-center gap-p25 min-w-0 max-w-full ox-auto ws-nowrap">
       {rows.slice(0, previewLimit).map((row, index) => {
         const filter = getLinkedRecordsFilter({
           column,
@@ -66,6 +72,22 @@ export const NestedColumnRenderRecords = ({
           rootTableName,
           rootTable,
         });
+        const renderColumn = (child: ColumnConfigWithInfo) => (
+          <RenderColumn
+            column={
+              child === singleColumn ?
+                { ...child, style: buttonColumn.style }
+              : child
+            }
+            row={row}
+            table={table}
+            tables={tables}
+            barchartVals={barchartVals}
+            getValues={() => rows.map((row) => row[child.name])}
+            isNested
+            recordLabel={child === singleColumn ? "button" : "inline"}
+          />
+        );
         return (
           <RenderColumnButton
             key={index}
@@ -73,7 +95,7 @@ export const NestedColumnRenderRecords = ({
             row={row}
             table={table}
             tables={tables}
-            barchartVals={undefined}
+            barchartVals={barchartVals}
             relatedRecords={
               filter && {
                 ...filter,
@@ -85,20 +107,18 @@ export const NestedColumnRenderRecords = ({
           >
             {recordLabel ??
               (isAggregate ?
-                <FlexRow className="gap-p5 ai-center">
-                  {shownColumns.map((column) => (
-                    <RenderValue
-                      key={column.name}
-                      column={column}
-                      value={row[column.name]}
-                      style={{ color: "inherit" }}
-                    />
+                <FlexRow className="gap-p5 min-w-0">
+                  {shownColumns.map((child) => (
+                    <React.Fragment key={child.name}>
+                      {renderColumn(child)}
+                    </React.Fragment>
                   ))}
                 </FlexRow>
               : <LinkedRecordSummary
                   row={row}
                   shownNestedColumns={shownColumns}
                   table={table}
+                  renderColumn={renderColumn}
                 />)}
           </RenderColumnButton>
         );

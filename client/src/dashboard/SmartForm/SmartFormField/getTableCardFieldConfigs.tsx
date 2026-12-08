@@ -13,6 +13,7 @@ import {
 } from "@common/ColumnConfig/ColumnConfig";
 import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
 import { isEmptyColumnValue } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
+import { getColumnActions } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 export const getTableCardFieldConfigs = async ({
   table: baseTable,
@@ -23,12 +24,14 @@ export const getTableCardFieldConfigs = async ({
   columnConfig,
   cardMode = "summary",
   hideColumns,
+  hideActions,
 }: Pick<Prgl, "tables" | "db" | "methods"> & {
   table: DBSchemaTableWJoins;
   card?: DBSchemaTableWJoins["card"];
   columnConfig?: ColumnConfig[];
   cardMode?: CardMode;
   hideColumns?: string[];
+  hideActions?: boolean;
 }): Promise<FieldConfig[]> => {
   const table =
     card ? { ...baseTable, card: { ...baseTable.card, ...card } } : baseTable;
@@ -38,6 +41,7 @@ export const getTableCardFieldConfigs = async ({
   });
   const visibleColumns = columns.filter(
     (column) =>
+      !(hideActions && getColumnActions(column)) &&
       !hideColumns?.some(
         (name) =>
           name === column.name ||

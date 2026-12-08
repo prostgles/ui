@@ -6,6 +6,8 @@ import {
 import type { PageViewport } from "pdfjs-dist";
 import type { Highlight, HighlightRect } from "./PdfViewerHighlights";
 
+const highlightPadding = 2;
+
 export const getTextHighlightRects = (
   highlight: Highlight,
   page: number,
@@ -16,7 +18,7 @@ export const getTextHighlightRects = (
     .filter((selection) => selection.page === page)
     .flatMap((selection) => {
       const rects = getSelectionRects(selection, pageElement, viewport);
-      if (rects.length < 2) return rects;
+      if (!rects.length) return [];
 
       let left = Infinity;
       let top = Infinity;
@@ -28,7 +30,14 @@ export const getTextHighlightRects = (
         right = Math.max(right, x + width);
         bottom = Math.max(bottom, y + height);
       }
-      return [{ x: left, y: top, width: right - left, height: bottom - top }];
+      return [
+        {
+          x: left - highlightPadding,
+          y: top - highlightPadding,
+          width: right - left + 2 * highlightPadding,
+          height: bottom - top + 2 * highlightPadding,
+        },
+      ];
     });
 
 const getSelectionRects = (

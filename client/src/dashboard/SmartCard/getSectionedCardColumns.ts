@@ -49,11 +49,7 @@ export const getSectionedCardColumns = <
       return;
     }
     const fieldStyle: CSSProperties & { "--card-field-span": number } = {
-      ...(labelPlacement === "inline" && {
-        flexDirection: "row",
-        alignItems: "baseline",
-        columnGap: ".75em",
-      }),
+      ...(labelPlacement === "inline" && inlineCardLabelStyle),
       ...(cardSection && { minWidth: 0 }),
       maxWidth: "100%",
       "--card-field-span": columnSpan,
@@ -107,3 +103,9 @@ export const getSectionedCardColumns = <
     hasAdditionalFields: !!additionalColumns.length,
   };
 };
+
+export const inlineCardLabelStyle = {
+  flexDirection: "row",
+  alignItems: "baseline",
+  columnGap: ".75em",
+} satisfies CSSProperties;

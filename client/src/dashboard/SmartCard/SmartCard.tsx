@@ -20,7 +20,10 @@ import { useFieldConfigParser } from "./useFieldConfigParser";
 import { getProperty } from "@common/utils";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { SmartCardHeader } from "./SmartCardHeader";
-import type { CardFieldSection } from "./getSectionedCardColumns";
+import {
+  inlineCardLabelStyle,
+  type CardFieldSection,
+} from "./getSectionedCardColumns";
 import { renderSmartCardFields, SmartCardSections } from "./SmartCardSections";
 import {
   CardActionColumnsContext,
@@ -268,7 +271,11 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
         : <SmartCardColumn
             key={name}
             className={fc.className}
-            style={fc.style}
+            style={
+              cardMode === "summary" && variant === "col" ?
+                { ...fc.style, ...inlineCardLabelStyle }
+              : fc.style
+            }
             labelText={labelText}
             valueNode={valueNode}
             renderMode={fc.renderMode ?? "value"}
