@@ -24,6 +24,7 @@ export const LinkedRecordSummary = ({
         (column) => (column.nested?.fallbackColumn ?? column.name) === name,
       )
     : undefined;
+  const avatarColumn = getAvailableColumn(table.card?.avatarColumn);
   const headerColumn =
     getAvailableColumn(table.card?.headerColumn) ?? fallbackColumns[0];
   const subHeaderNames = table.card?.subHeaderColumns ?? [
@@ -39,7 +40,6 @@ export const LinkedRecordSummary = ({
     : fallbackColumns
         .filter((column) => column.name !== headerColumn?.name)
         .slice(0, 1);
-  const avatarColumn = getAvailableColumn(table.card?.avatarColumn);
   const remainingColumns = shownNestedColumns.filter(
     (column) =>
       ![avatarColumn?.name, headerColumn?.name].includes(column.name) &&
@@ -57,9 +57,13 @@ export const LinkedRecordSummary = ({
         subHeaderColumns={subHeaderColumns}
         compact={true}
         renderHeader={(fallback) =>
-          headerColumn ? renderColumn(headerColumn) : fallback
+          headerColumn && headerColumn !== avatarColumn ?
+            renderColumn(headerColumn)
+          : fallback
         }
-        renderSubHeader={renderColumn}
+        renderSubHeader={(column, fallback) =>
+          column === avatarColumn ? fallback : renderColumn(column)
+        }
       />
       {remainingColumns.map((column) => (
         <div key={column.name} className="f-1 max-w-fit text-ellipsis">
