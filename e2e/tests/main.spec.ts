@@ -2071,16 +2071,16 @@ test.describe("Main test", () => {
     );
     await selectInputOption("table-and-column", "receipts.amount");
 
-    await startWorkFlowAndExpectError(
-      `Missing required user input: "Table column value"`,
-    );
-    await selectInputOption("table-column-value", "regular");
+    /* The only available column value is selected automatically. */
+    await expect(
+      page
+        .getByTestId("UserInput")
+        .locator(getDataKey("table-column-value"))
+        .getByRole("button"),
+    ).toHaveText("regular");
 
     await selectFileOrFolderPath("file-or-folder-path");
 
-    await startWorkFlowAndExpectError(
-      `Missing required user input: "Table column values"`,
-    );
     const multiSelectPopup = await openInputSelect("table-column-values");
     /* Multiselects share compact filter rows and keep the popup's focus corners. */
     const multiSelectSearch = multiSelectPopup.locator(
@@ -2106,6 +2106,8 @@ test.describe("Main test", () => {
       "font-size",
       "14px",
     );
+    await expect(regularOption.locator(".ROWINNER")).toHaveCSS("opacity", "1");
+    await regularOption.click();
     await expect(regularOption.locator(".ROWINNER")).toHaveCSS(
       "opacity",
       "0.75",

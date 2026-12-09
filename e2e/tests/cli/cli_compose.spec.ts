@@ -40,6 +40,7 @@ import {
 } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 import { parseOpenAIResponse } from "../../../server/dist/server/src/serverFunctions/askLLM/openAIResponses";
 import {
+  COMPOSE_APP_SERVICE_NAME,
   getDockerRuntime,
   getServiceDockerResources,
 } from "../../../server/dist/server/src/dockerRuntime";
@@ -2629,7 +2630,7 @@ test("runs a generated config project with temporary databases and Docker Compos
       "compose",
       "exec",
       "-T",
-      "app",
+      COMPOSE_APP_SERVICE_NAME,
       "node",
       "-e",
       `const assert = require("node:assert/strict");
@@ -2640,7 +2641,8 @@ test("runs a generated config project with temporary databases and Docker Compos
          assert.equal(existsSync("/var/run/docker.sock"), false);
          await assert.rejects(callBroker("stop", { service: "db" }), /not registered/);
          await assert.rejects(callBroker("sandbox", { files: {}, networkMode: "host" }), /Invalid sandbox/);
-         const files = { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["nslookup", "app"]' };
+         /* A trailing dot keeps BusyBox from appending the runner's DNS search suffix. */
+         const files = { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["nslookup", "${COMPOSE_APP_SERVICE_NAME}."]' };
          const job = await createContainer("workflow-check", { files, networkMode: "bridge-internal", memory: "2g" });
          assert.equal(job.exitCode, 0, JSON.stringify(job.log));
          assert.match(job.command, / --memory 2g /);
