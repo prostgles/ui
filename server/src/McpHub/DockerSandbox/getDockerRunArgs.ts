@@ -96,6 +96,11 @@ export const getDockerRunArgs = ({
   const selectedNetwork = getNetworkName(networkMode);
   runArgs.push("--network", selectedNetwork);
 
+  /** Prevent inheriting host search domain */
+  if (networkMode === "bridge-internal") {
+    runArgs.push("--dns-search=.");
+  }
+
   // User
   if (user) {
     runArgs.push(

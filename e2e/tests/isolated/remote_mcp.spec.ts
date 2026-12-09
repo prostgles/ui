@@ -1,5 +1,5 @@
 import { envNames } from "../../../common/envNames";
-import { execSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { getFreePort } from "@src/utils/isPortFree";
 import {
@@ -21,16 +21,23 @@ import {
 } from "../utils/utils";
 import { expect, test } from "./fixtures";
 
-test("Remote MCP server", async ({ page }) => {
-  test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
-  let deployment: TestDeployment | undefined;
-  const imageName = "mcp-keycloak";
-  const containerName = `mcp-keycloak-e2e-${randomUUID()}`;
+const imageName = "mcp-keycloak";
 
-  execSync(
-    `docker build -t ${imageName} ./e2e/tests/testAskLLM/mockRemoteMcp`,
-    { cwd: ROOT_DIR, stdio: "inherit" },
+test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
+
+test.beforeAll("Build the mock MCP image", () => {
+  execFileSync(
+    "docker",
+    ["build", "-t", imageName, "./e2e/tests/testAskLLM/mockRemoteMcp"],
+    { cwd: ROOT_DIR, stdio: "inherit", timeout: test.info().project.timeout },
   );
+});
+
+test("Remote MCP server", async ({ page }) => {
+  test.setTimeout(4 * 60_000);
+
+  let deployment: TestDeployment | undefined;
+  const containerName = `mcp-keycloak-e2e-${randomUUID()}`;
 
   const [mcpPort, keycloakPort] = await Promise.all([
     getFreePort(),
@@ -58,8 +65,6 @@ test("Remote MCP server", async ({ page }) => {
     { cwd: process.cwd(), stdio: "inherit" },
   );
   try {
-    test.setTimeout(4 * 60_000);
-
     await expect
       .poll(
         async () => {
@@ -295,7 +300,7 @@ test("Remote MCP server", async ({ page }) => {
     try {
       await deployment?.dispose();
     } finally {
-      execSync(`docker rm -f ${containerName}`, { stdio: "ignore" });
+      execFileSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
       container.kill("SIGTERM");
     }
   }

@@ -2642,7 +2642,7 @@ test("runs a generated config project with temporary databases and Docker Compos
          await assert.rejects(callBroker("stop", { service: "db" }), /not registered/);
          await assert.rejects(callBroker("sandbox", { files: {}, networkMode: "host" }), /Invalid sandbox/);
          /* A trailing dot keeps BusyBox from appending the runner's DNS search suffix. */
-         const files = { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["nslookup", "${COMPOSE_APP_SERVICE_NAME}."]' };
+         const files = { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["nslookup", "${COMPOSE_APP_SERVICE_NAME}"]' };
          const job = await createContainer("workflow-check", { files, networkMode: "bridge-internal", memory: "2g" });
          assert.equal(job.exitCode, 0, JSON.stringify(job.log));
          assert.match(job.command, / --memory 2g /);

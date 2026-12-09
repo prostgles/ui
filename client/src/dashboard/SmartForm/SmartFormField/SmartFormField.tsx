@@ -321,7 +321,7 @@ export const SmartFormField = (props: SmartFormFieldProps) => {
                 readOnly={readOnly}
                 onChange={onChange}
                 onAutofill={
-                  autofillLookups ?
+                  autofillLookups && !column.file ?
                     (key) => props.setForeignKeyDefault(column.name, key)
                   : undefined
                 }
