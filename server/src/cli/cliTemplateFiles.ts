@@ -1,4 +1,5 @@
 /* See LICENSE-EXCEPTION for permission to use and distribute the generated app files. */
+import { envNames } from "@common/envNames";
 import { getE2ETemplate } from "./cliE2ETemplate";
 import { fixIndent } from "@common/utils";
 import { randomBytes } from "crypto";
@@ -12,9 +13,13 @@ import { fromEntries, pickKeys } from "prostgles-types";
 import { dirname, join, resolve } from "path";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "fs";
 import { format, getFileInfo, resolveConfig, type Options } from "prettier";
+import { parseDocument } from "yaml";
 import {
+  brokerComposeFileName,
   cliAssetFileNames,
   cliFileNames,
+  cliServicesBuildDir,
+  cliServicesSourceDir,
   type CliFileName,
 } from "./cliFileNames";
 import {
@@ -31,8 +36,8 @@ type CliTemplateOptions = {
   runtimeDependency?: string;
   appLicense?: string;
   environmentDefaults?: {
-    PRGL_PASSWORD?: string;
-    PROSTGLES_DOCKER_DB_PASSWORD?: string;
+    [envNames.adminPassword]?: string;
+    [envNames.dockerDbPassword]?: string;
   };
 };
 
@@ -154,7 +159,7 @@ const getCliTemplateFiles = ({
 
       ## Deployment
 
-      Set strong \`PRGL_PASSWORD\` and \`PROSTGLES_DOCKER_DB_PASSWORD\` values in \`.env\`, then use Docker Compose directly:
+      Set strong \`${envNames.adminPassword}\` and \`${envNames.dockerDbPassword}\` values in \`.env\`, then use Docker Compose directly:
 
       \`\`\`sh
       docker compose up -d --build
@@ -173,6 +178,11 @@ const getCliTemplateFiles = ({
             target: "ES2022",
             module: "Node16",
             moduleResolution: "Node16",
+            paths: {
+              [WORKFLOW_MODULE_NAME]: [
+                `./${generatedFolderName}/${WORKFLOW_TYPES_FILE_NAME}`,
+              ],
+            },
             rootDir: ".",
             outDir: "build",
             esModuleInterop: true,
@@ -184,16 +194,14 @@ const getCliTemplateFiles = ({
             strictFunctionTypes: true,
           },
           include: [srcFolderName, generatedFolderName, testsFolderName],
-          exclude: [
-            `${srcFolderName}/services/**/src`,
-            `${srcFolderName}/workflows`,
-          ],
+          exclude: [`${srcFolderName}/services/**/src`],
         },
         null,
         2,
       ) + "\n",
     [cliFileNames.agents]: getCliAgentsFile(),
     [generatedFolderName]: {
+      [WORKFLOW_TYPES_FILE_NAME]: `export * from "@prostgles/app/workflow";`,
       [cliFileNames.dbGeneratedSchema]: `export type DBGeneratedSchema = Record<string, { columns: Record<string, unknown> }>;
          export type ClientDBSchema = DBGeneratedSchema;
          export type ClientSchemas = [
@@ -204,24 +212,14 @@ const getCliTemplateFiles = ({
       ...fromEntries(srcSubfolderNames.map((folderName) => [folderName, {}])),
       migrations: { ".gitkeep": "" },
       workflows: {
-        [cliFileNames.tsconfig]: JSON.stringify({
-          extends: "../../tsconfig.json",
-          compilerOptions: {
-            noEmit: true,
-            paths: {
-              [WORKFLOW_MODULE_NAME]: [
-                `../../${generatedFolderName}/${WORKFLOW_TYPES_FILE_NAME}`,
-              ],
-            },
-          },
-          include: ["**/*.ts"],
-          exclude: [],
-        }),
+        "workflows.ts": `import type { WorkflowRegistry } from "@prostgles/app";
+          export const workflows = {} satisfies WorkflowRegistry;`,
       },
       "index.ts": `
         import { defineConfig } from "@prostgles/app";
         import type { DBGeneratedSchema } from "../${generatedFolderName}/${cliFileNames.dbGeneratedSchema.slice(0, -3)}";
-        import { serviceManagerConfig } from "./serviceManager";
+        import { services } from "./services/services";
+        import { workflows } from "./workflows/workflows";
         import { tableConfig } from "./tables/tableConfig";
         import { tableOptions } from "./tables/tableOptions";
         import { tableHooks } from "./tables/tableHooks";
@@ -234,7 +232,8 @@ const getCliTemplateFiles = ({
           connection: {
             table_options: tableOptions,
           },
-          services: serviceManagerConfig,
+          services,
+          workflows,
           tableConfig,
           tableHooks,
           workspaces,
@@ -251,7 +250,7 @@ const getCliTemplateFiles = ({
         "tableHooks.ts": `
           import type { TableHooks, ProstglesContext } from "@prostgles/app";
           import type { DBGeneratedSchema } from "../../${generatedFolderName}/${cliFileNames.dbGeneratedSchema.slice(0, -3)}";
-          import type { services } from "../serviceManager";
+          import type { services } from "../services/services";
 
           export const tableHooks = {} satisfies TableHooks<DBGeneratedSchema, ProstglesContext<typeof services>>;`,
       },
@@ -265,6 +264,9 @@ const getCliTemplateFiles = ({
           export const workspaces: WorkspaceInsertModel[] = [];`,
       },
       [servicesFolderName]: {
+        "services.ts": `import type { ServiceRegistry } from "@prostgles/app/services";
+          import { myService } from "./myService/myService.service";
+          export const services = { myService } satisfies ServiceRegistry;`,
         myService: {
           "myService.service.ts": ` 
             import type { ProstglesService } from "@prostgles/app/services";
@@ -298,17 +300,6 @@ const getCliTemplateFiles = ({
           },
         },
       },
-      "serviceManager.ts": `
-        import type { ServiceManagerConfig } from "@prostgles/app/services";
-        import { myService } from "./services/myService/myService.service";
-        import path from "node:path";
-
-        export const services = { myService };
-
-        export const serviceManagerConfig = {
-          services,
-          serviceRoot: path.resolve(__dirname, "..", "..", "src", "services"),
-        } satisfies ServiceManagerConfig<typeof services>;`,
     },
     e2e: getE2ETemplate(configId),
     [testsFolderName]: {
@@ -355,33 +346,33 @@ const getCliTemplateFiles = ({
       *.log`,
     [cliFileNames.environmentExample]: `
       # Fixed admin credentials for CLI development.
-      PRGL_USERNAME=admin
-      PRGL_PASSWORD=${environmentDefaults?.PRGL_PASSWORD ?? randomBytes(24).toString("base64url")}
+      ${envNames.adminUsername}=admin
+      ${envNames.adminPassword}=${environmentDefaults?.[envNames.adminPassword] ?? randomBytes(24).toString("base64url")}
 
       # PostgreSQL server URL, optionally including an existing maintenance database.
-      PROSTGLES_PG_SERVER_URL=postgres://user:password@localhost:5432
+      ${envNames.pgServerUrl}=postgres://user:password@localhost:5432
       # State and app databases are created automatically when missing.
-      PROSTGLES_STATE_DB_NAME=prostgles_state_database
-      PROSTGLES_APP_DB_NAME=${configId}
+      ${envNames.stateDbName}=prostgles_state_database
+      ${envNames.appDbName}=${configId}
 
       # Optional: recreate these test databases on your server and retain them after tests.
-      # PROSTGLES_E2E_PG_SERVER_URL=postgres://user:password@localhost:5432
-      # PROSTGLES_E2E_DB_NAMES_PREFIX=${configId}_e2e
+      # ${envNames.e2ePgServerUrl}=postgres://user:password@localhost:5432
+      # ${envNames.e2eDbNamesPrefix}=${configId}_e2e
       # This recreates ${configId}_e2e_state_db and ${configId}_e2e_app_db before each test.
       # Leave both unset to use disposable Docker databases.
 
       # Used by compose.yaml for its private PostgreSQL instance.
-      PROSTGLES_DOCKER_DB_PASSWORD=${environmentDefaults?.PROSTGLES_DOCKER_DB_PASSWORD ?? randomBytes(24).toString("base64url")}
+      ${envNames.dockerDbPassword}=${environmentDefaults?.[envNames.dockerDbPassword] ?? randomBytes(24).toString("base64url")}
 
       # Optional test-only override. By default npm test builds DB.Dockerfile.
-      # PROSTGLES_TEST_POSTGRES_IMAGE=postgis/postgis:17-3.6-alpine`,
+      # ${envNames.testPostgresImage}=postgis/postgis:17-3.6-alpine`,
   }) as const satisfies FolderFiles &
     Record<
       Exclude<CliFileName, typeof cliFileNames.dbGeneratedSchema>,
       string
     > & {
       [generatedFolderName]: Record<
-        typeof cliFileNames.dbGeneratedSchema,
+        typeof cliFileNames.dbGeneratedSchema | typeof WORKFLOW_TYPES_FILE_NAME,
         string
       >;
     };
@@ -395,10 +386,11 @@ const readCliAsset = (filename: (typeof cliAssetFileNames)[number]) => {
 };
 
 export const getCliComposeFiles = ({ configId }: { configId: string }) => {
-  const containerPort = "${PROSTGLES_UI_PORT:-3004}";
-  const instanceId = "${PROSTGLES_INSTANCE_ID:-${COMPOSE_PROJECT_NAME}}";
+  const containerPort = `\${${envNames.uiPort}:-3004}`;
+  const instanceId = `\${${envNames.instanceId}:-\${COMPOSE_PROJECT_NAME}}`;
   const { networkName, internalNetworkName } =
     getInstanceDockerNetworks(instanceId);
+  const dockerDbPassword = `\${${envNames.dockerDbPassword}:?Set ${envNames.dockerDbPassword} in .env}`;
   const DATA_DIR = "/var/lib/prostgles";
   return {
     [cliFileNames.dbDockerfile]: readCliAsset(cliFileNames.dbDockerfile),
@@ -409,12 +401,27 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
 
       COPY . .
       RUN npm ci
-      RUN npm run build
+      RUN npm run build && mkdir -p ${cliServicesSourceDir} ${cliServicesBuildDir}
 
       ENV NODE_ENV=production
 
-      CMD ["npm", "start"]`)}\n`,
-    [cliFileNames.compose]: `
+      CMD ["npm", "start"]
+
+      FROM node:24-trixie-slim AS app-broker-assets
+      WORKDIR /app
+      ENV NODE_ENV=production
+      COPY --from=app /app/package.json .
+      RUN --mount=type=bind,from=app,source=/app/node_modules,target=/app/node_modules \\
+          --mount=type=bind,from=app,source=/app/${cliServicesSourceDir},target=/app/${cliServicesSourceDir} \\
+          --mount=type=bind,from=app,source=/app/${cliServicesBuildDir},target=/app/${cliServicesBuildDir} \\
+          node node_modules/@prostgles/app/dist/server/src/DockerBroker/prepare.js /opt/prostgles-broker /app
+
+      FROM broker-runtime AS app-broker
+      COPY --from=app-broker-assets /opt/prostgles-broker .
+
+      FROM app AS release-app`)}\n`,
+    [cliFileNames.compose]: addBrokerService(
+      `
       name: ${configId}
 
       services:
@@ -425,28 +432,33 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           init: true
           restart: unless-stopped
           depends_on:
+            broker:
+              condition: service_healthy
             db:
               condition: service_healthy
           env_file:
             - path: .env
               required: false
           environment:
-            IS_DOCKER: "yes"
+            ${envNames.isDocker}: "yes"
+            ${envNames.brokerSocket}: /run/prostgles-broker/control.sock
+            ${envNames.workflowInputRoot}: "\${${envNames.workflowInputRoot}:+/workflow-inputs}"
             NODE_ENV: production
-            PRGL_USERNAME: \${PRGL_USERNAME:-admin}
-            PRGL_PASSWORD: \${PRGL_PASSWORD:?Set PRGL_PASSWORD in .env}
-            PROSTGLES_UI_HOST: "0.0.0.0"
-            PROSTGLES_UI_PORT: "${containerPort}"
-            PROSTGLES_DATA_DIR: ${DATA_DIR}
-            PROSTGLES_PG_SERVER_URL: postgres://postgres:\${PROSTGLES_DOCKER_DB_PASSWORD:?Set PROSTGLES_DOCKER_DB_PASSWORD in .env}@db:5432
-            PROSTGLES_STATE_DB_NAME: prostgles_state
-            PROSTGLES_APP_DB_NAME: ${configId}
-            PROSTGLES_INSTANCE_ID: ${instanceId}
+            ${envNames.adminUsername}: \${${envNames.adminUsername}:-admin}
+            ${envNames.adminPassword}: \${${envNames.adminPassword}:?Set ${envNames.adminPassword} in .env}
+            ${envNames.uiHost}: "0.0.0.0"
+            ${envNames.uiPort}: "${containerPort}"
+            ${envNames.dataDir}: ${DATA_DIR}
+            ${envNames.pgServerUrl}: postgres://postgres:${dockerDbPassword}@db:5432
+            ${envNames.stateDbName}: prostgles_state
+            ${envNames.appDbName}: ${configId}
+            ${envNames.instanceId}: ${instanceId}
           ports:
-            - "\${PROSTGLES_DOCKER_IP:-127.0.0.1}:\${PROSTGLES_DOCKER_PORT:-${containerPort}}:${containerPort}"
+            - "\${${envNames.dockerIp}:-127.0.0.1}:\${${envNames.dockerPort}:-${containerPort}}:${containerPort}"
           volumes:
             - prostgles-data:${DATA_DIR}
-            - /var/run/docker.sock:/var/run/docker.sock
+            - broker-control:/run/prostgles-broker:ro
+            - workflow-inputs:/workflow-inputs:ro
           networks:
             - runtime
             - internal
@@ -458,11 +470,11 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           command: postgres -c shared_preload_libraries=pg_stat_statements -c max_connections=200
           restart: unless-stopped
           environment:
-            POSTGRES_DB: postgres
-            POSTGRES_USER: postgres
-            POSTGRES_PASSWORD: \${PROSTGLES_DOCKER_DB_PASSWORD:?Set PROSTGLES_DOCKER_DB_PASSWORD in .env}
+            ${envNames.postgresDatabase}: postgres
+            ${envNames.postgresUser}: postgres
+            ${envNames.postgresPassword}: ${dockerDbPassword}
           healthcheck:
-            test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+            test: ["CMD-SHELL", "pg_isready -U $$${envNames.postgresUser} -d $$${envNames.postgresDatabase}"]
             interval: 2s
             timeout: 3s
             retries: 30
@@ -472,6 +484,13 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             - runtime
 
       volumes:
+        broker-control:
+        workflow-inputs:
+          driver: local
+          driver_opts:
+            type: "\${${envNames.workflowInputRoot}:+none}"
+            o: "\${${envNames.workflowInputRoot}:+bind}"
+            device: "\${${envNames.workflowInputRoot}:-}"
         database:
         prostgles-data:
 
@@ -483,6 +502,8 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           name: ${internalNetworkName}
           driver: bridge
           internal: true`,
+      instanceId,
+    ),
     [cliFileNames.dockerIgnore]: `
       .env
       .git
@@ -491,6 +512,18 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
       node_modules
       *.log`,
   } as const;
+};
+
+const addBrokerService = (appCompose: string, instanceId: string) => {
+  const compose = parseDocument(fixIndent(appCompose));
+  const brokerCompose = parseDocument(readCliAsset(brokerComposeFileName));
+  const brokerPath = ["services", "broker"];
+  compose.setIn(brokerPath, brokerCompose.getIn(brokerPath));
+  compose.setIn(
+    [...brokerPath, "environment", envNames.instanceId],
+    instanceId,
+  );
+  return compose.toString();
 };
 
 const getPackageJson = ({
@@ -502,6 +535,7 @@ const getPackageJson = ({
   private: true,
   version: "0.0.0",
   main: "build/src/index.js",
+  workspaces: ["src/workflows/*"],
   scripts: {
     build: "npm run lint && tsc --project tsconfig.json",
     dev: "prostgles dev --config .",
@@ -615,6 +649,7 @@ const eslintConfig = `
     },
     {
       files: ["${srcFolderName}/workflows/**/*.ts"],
+      ignores: ["${srcFolderName}/workflows/workflows.ts"],
       extends: [tseslint.configs.disableTypeChecked],
       languageOptions: {
         parserOptions: { projectService: false },
@@ -721,7 +756,7 @@ const getCliAgentsFile = () => `
 
   - Configure durable background work with top-level \`jobs: { definitions, tableName? }\`; the managed table defaults to \`prostgles_jobs\`. CLI config reloads update job definitions. The built-in \`extractFileText\` job name is reserved when file text extraction is enabled.
   - Define jobs with \`createJobDefiner<DBGeneratedSchema, ProstglesContext<typeof services>>()\` from \`@prostgles/app\`. The Jobs card uses the title (or default action text), icon, and color of the job’s startOrRetry control. Set any of these on the CLI job’s optional \`display: { title?, icon?, color? }\` to override the card defaults. Row controls inherit missing function titles and button defaults from the job. Jobs without a configured title show their name. Row triggers use \`{ type: "row", table, on: ["insert", "update"], columns?, jobIdColumn?, when? }\`. Generated \`afterEach\` hooks enqueue jobs before application \`afterEach\` hooks, in the same transaction. Jobs run after commit; rollback removes the queued work and raw SQL bypasses these triggers. On updates, \`columns\` requires an actual value change; restrict it so progress/result writes do not enqueue the job again.
-  - To assign a registered workflow to any job, bind \`const defineWorkflowJob = createWorkflowJobDefiner<DBGeneratedSchema, keyof typeof workflows>();\` once per project. Use \`workflow: { key, getInput: ({ row, params, run }) => ({ ... }) }\`. Row and manual jobs run the workflow as the triggering user. Scheduled jobs run it as the registered workflow owner. The helper forwards cancellation and progress and publishes the workflow key for job controls. Set \`workflow.autoApproveAllTools\` when required.
+  - To assign a registered workflow to any job, bind \`const defineWorkflowJob = createWorkflowJobDefiner<DBGeneratedSchema, typeof workflows>();\` once per project. Use \`workflow: { key, getInput: ({ row, params, run }) => ({ ... }) }\`. Row and manual jobs run the workflow as the triggering user. Scheduled jobs run it as the registered workflow owner. The helper forwards cancellation and progress and publishes the workflow key for job controls. Set \`workflow.autoApproveAllTools\` when required.
   - Set \`jobIdColumn\` to an existing non-primary-key UUID column to store the job ID atomically, including on reruns. Link updates run normal table hooks and can trigger other jobs; the originating job hook prevents its own recursion. Throwing from a transactional link hook rolls back the mutation and queued job. The linked ID is included in mutation results. Guard result updates with \`{ id: row.id, job_id: run.id }\` when a newer run may supersede the current one. Managed file extraction uses \`text_extraction_job_id\` for this guard.
   - Schedule triggers use \`{ type: "schedule", cron, timezone? }\`; missed occurrences while all workers are stopped are not replayed. \`run\` receives \`row\` (re-fetched on each attempt, absent for schedules), \`params\`, \`dbo\`, \`user\`, \`context\`, \`run\`, \`signal\`, \`progress\`, \`progressMessage\`, \`checkpoint\`, and \`fail\`. Use \`await progressMessage("Processing…")\` for the live row-button label. Params use JSONB column definitions and each needs a default or \`optional: true\`.
   - Return a JSON value from \`run\` to store it in the job’s \`output\` when it succeeds. Returning nothing leaves \`output\` null; failed and cancelled jobs have no output.
@@ -807,7 +842,7 @@ const getCliAgentsFile = () => `
 
   - If a server function needs a non-Node.js runtime or system dependencies, implement that work as a service instead of running it directly in the function.
   - Define services under \`src/services/<serviceName>/\`, with the typed \`*.service.ts\` definition beside a \`src/\` Docker build context. Declare a health check and typed endpoints for every operation the app calls.
-  - Register each service in \`src/serviceManager.ts\` and expose its config through the top-level \`services\` property. Service names must not collide with built-in Prostgles services or another app service.
+  - Export the named services map from \`src/services/services.ts\` and import its named export \`services\` in the app config for type inference. Service definitions can share modules inside \`src/services/\` and must load without the app's runtime environment.
   - Prostgles injects the host-owned service manager as \`context.serviceManager\` in \`onMount\`, table hooks, and server functions. In a function's \`run\` callback, destructure it from the function context with \`run: async (input, { context }) => { ... }\`.
   - Call \`context.serviceManager.getServiceWithRetries(serviceName)\` before using an endpoint. This is the instance shown in the Prostgles Services UI; do not construct another \`ServiceManager\`.
 
@@ -850,7 +885,7 @@ const getCliAgentsFile = () => `
   - Each \`*.tableHooks.ts\` exports only its table's hook definition, checked with \`TableHooks<DBGeneratedSchema, ProstglesContext<typeof services>>["tableName"]\`; keep the wrapping table-name keys in \`tableHooks.ts\`. Export a \`SchemaConfigAccessControl[]\` from \`*.accessControl.ts\` and a \`ProstglesService\` from \`*.service.ts\`.
   - Distinguish individual \`*.function.ts\` definitions, \`*.functions.ts\` function maps, and \`*.functionGroup.ts\` permission groups. Their exports are named \`deployProjectFunction\`, \`projectFunctions\`, and \`projectFunctionGroup\` for the corresponding filename stems. Use the existing schema/context-aware function definers to preserve input and return inference.
   - Keep each job in \`src/jobs/<jobName>.job.ts\`: \`processOrder.job.ts\` exports \`processOrderJob\`, a single definition created with \`createJobDefiner<DBGeneratedSchema, ProstglesContext<typeof services>>()\`. Assemble named imports in \`src/jobs/jobs.ts\` as \`export const jobs = { processOrder: processOrderJob }\`, using filename stems as job keys. Inline definitions, spreads, and mismatched imports are rejected. When enabling jobs, import this map in \`src/index.ts\` and pass \`jobs: { definitions: jobs }\`.
-  - Keep each workflow in \`src/workflows/<workflowKey>.workflow.ts\` and import \`defineAgenticWorkflow\` from \`${WORKFLOW_MODULE_NAME}\` and call it at the top level. Point \`workflows.<workflowKey>.source\` at this file. Workflow sources run separately and use their own \`src/workflows/tsconfig.json\` for editor checking. Prostgles generates their shared database and MCP types in \`${generatedFolderName}/${WORKFLOW_TYPES_FILE_NAME}\`; keep workflows excluded from host TypeScript compilation. The workflow SDK is supplied by Prostgles; do not copy it into the project or add it to \`packageDependencies\`.
+  - In a named \`*.workflow.ts\` file, import \`defineAgenticWorkflow\` from \`${WORKFLOW_MODULE_NAME}\` and export \`const workflow = defineAgenticWorkflow(...)\`. Map each key in \`src/workflows/workflows.ts\` to \`() => import("./<key>.workflow.js")\` or \`() => import("./<key>/<key>.workflow.js")\`. Pass the named workflows map to the app config. Put a workflow's npm dependencies in the nested folder's package.json. The project installs them as npm workspaces. The host reads the mapped source without running it. Prostgles generates database and MCP types in \`${generatedFolderName}/${WORKFLOW_TYPES_FILE_NAME}\`.
   - Keep private helpers in their module. Shared helpers may use ordinary sibling files such as \`tables/tasks/categoryColumns.ts\`; helpers used across concerns belong in descriptive domain modules such as \`shared/planningCategories.ts\`. These files may export multiple related values and do not have a configuration-module type requirement. Supporting types and related constants may also be exported alongside a module's primary configuration export.
   - \`npm run lint\`, CLI startup, and CLI reloads check semantic export names and their actual TypeScript types, including unused semantic modules. Run \`npm run lint\` before committing.
 
@@ -865,7 +900,7 @@ const getCliAgentsFile = () => `
   - Do not manually start PostgreSQL containers for tests. Run the existing \`npm test\` workflow directly; it provisions and cleans up its own databases. Build and lint commands do not need a database.
   - Run \`npm test\` before committing. Tests use \`@prostgles/app/testing\` to start the real app against fresh state and project databases without opening the UI.
   - For browser workflows, use \`e2e/AGENTS.md\`, \`npm run test:e2e\`, and the shared \`@prostgles/app/testing/ui\` helpers. Play passing and failing test videos with \`npm run test:e2e:report\`.
-  - Keep deployment tests in \`tests/\`. Each call to \`createTestDeployment\` uses the current app directory and its \`DB.Dockerfile\` when present, starts a disposable PostgreSQL Docker container bound only to \`127.0.0.1\`, creates fresh state and project databases, and removes the container during cleanup. Set \`PROSTGLES_TEST_POSTGRES_IMAGE\` only to override the Dockerfile. To inspect test data, set PROSTGLES_E2E_PG_SERVER_URL and PROSTGLES_E2E_DB_NAMES_PREFIX in the app’s .env: the helper recreates <prefix>_state_db and <prefix>_app_db before each deployment and retains them after success or failure. Run these deployments serially; overlapping use of the same prefix is rejected. With both settings unset, Docker remains the default.
+  - Keep deployment tests in \`tests/\`. Each call to \`createTestDeployment\` uses the current app directory and its \`DB.Dockerfile\` when present, starts a disposable PostgreSQL Docker container bound only to \`127.0.0.1\`, creates fresh state and project databases, and removes the container during cleanup. Set \`${envNames.testPostgresImage}\` only to override the Dockerfile. To inspect test data, set ${envNames.e2ePgServerUrl} and ${envNames.e2eDbNamesPrefix} in the app’s .env: the helper recreates <prefix>_state_db and <prefix>_app_db before each deployment and retains them after success or failure. Run these deployments serially; overlapping use of the same prefix is rejected. With both settings unset, Docker remains the default.
   - \`npm test\` automatically saves each test deployment's stdout and stderr to \`.prostgles/test-logs/<timestamp>-<random>.log\` relative to the app root. Logs remain after cleanup; the exact file is returned as \`deployment.logPath\` and included in deployment startup errors. No custom logging command or output redirection is needed to capture deployment logs.
   - PostgreSQL stdout and stderr are also saved to \`deployment.databaseLogPath\` (the app log path plus \`.postgres.log\`), including database startup failures. These logs remain after cleanup.
   - After a test failure, inspect the existing logs before rerunning tests or requesting custom commands. Use \`ls -t .prostgles/test-logs/\` to find recent logs, then \`tail -n 200 .prostgles/test-logs/<filename>\` or \`rg -n -i 'error|failed' .prostgles/test-logs/<filename>\`. Logs may be large; do not read an entire log unless its size is known to be small.

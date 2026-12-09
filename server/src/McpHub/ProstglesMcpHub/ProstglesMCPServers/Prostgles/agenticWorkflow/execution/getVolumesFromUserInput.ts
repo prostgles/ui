@@ -1,3 +1,5 @@
+import { envNames } from "@common/envNames";
+import { workflowInputsDisabled } from "@common/mcp/userInputSchema";
 import { getObjectEntries, isDefined } from "prostgles-types";
 import type { UserInputItem } from "../runtimeSdk/defineAgenticWorkflow";
 import path from "path";
@@ -8,7 +10,9 @@ import { extname } from "node:path";
 export const getVolumesFromUserInput = async ({
   userInput,
   userInputValues,
+  isElectron,
 }: {
+  isElectron: boolean;
   userInput: Record<string, UserInputItem> | undefined;
   userInputValues: Record<string, any> | undefined;
 }) => {
@@ -31,7 +35,22 @@ export const getVolumesFromUserInput = async ({
     }
 
     // 2) resolve + existence check
+    const root = process.env[envNames.workflowInputRoot];
+    if (!isElectron && !root) throw new Error(workflowInputsDisabled);
     const real = await realpath(inputValue);
+    if (!isElectron && root) {
+      const relative = path.relative(await realpath(root), real);
+      if (
+        !path.isAbsolute(root) ||
+        relative === ".." ||
+        relative.startsWith(".." + path.sep) ||
+        path.isAbsolute(relative)
+      ) {
+        throw new Error(
+          `Workflow input must be inside ${envNames.workflowInputRoot}`,
+        );
+      }
+    }
     const st = await stat(real);
     if (type === "dir" && !st.isDirectory()) {
       throw new Error(`Input "${inputKey}" must point to a directory`);

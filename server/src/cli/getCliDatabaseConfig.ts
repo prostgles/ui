@@ -1,9 +1,10 @@
+import { envNames } from "@common/envNames";
 import { ConnectionString } from "connection-string";
 
 export const getCliDatabaseConfig = (environment: NodeJS.ProcessEnv) => {
-  const serverUrl = getRequiredVariable(environment, "PROSTGLES_PG_SERVER_URL");
-  const stateName = getRequiredVariable(environment, "PROSTGLES_STATE_DB_NAME");
-  const appName = getRequiredVariable(environment, "PROSTGLES_APP_DB_NAME");
+  const serverUrl = getRequiredVariable(environment, envNames.pgServerUrl);
+  const stateName = getRequiredVariable(environment, envNames.stateDbName);
+  const appName = getRequiredVariable(environment, envNames.appDbName);
   if (stateName === appName) {
     throw new Error("The state and app database names must be different.");
   }

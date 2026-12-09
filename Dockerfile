@@ -1,8 +1,13 @@
 FROM docker:29-cli AS docker-cli
 
-FROM node:24-trixie-slim AS runtime
-
+FROM gcr.io/distroless/nodejs24-debian13 AS broker-runtime
 COPY --from=docker-cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker-cli /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+ENV IS_DOCKER=yes PROSTGLES_BROKER_PROCESS=yes
+WORKDIR /opt/prostgles-broker
+CMD ["server.js"]
+
+FROM node:24-trixie-slim AS runtime
 
 # Backup/restore runs in the app container. Match DB.Dockerfile's PostgreSQL 17.
 RUN apt-get update && \
@@ -33,3 +38,11 @@ ENV NODE_ENV=production
 ENV IS_DOCKER=yes
 
 CMD ["node", "/usr/src/app/server/dist/server/src/index.js"]
+
+FROM ui AS ui-broker-assets
+RUN node /usr/src/app/server/dist/server/src/DockerBroker/prepare.js /opt/prostgles-broker
+
+FROM broker-runtime AS ui-broker
+COPY --from=ui-broker-assets /opt/prostgles-broker .
+
+FROM ui AS release

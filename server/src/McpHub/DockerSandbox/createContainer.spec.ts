@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { strict } from "assert";
 import { test } from "node:test";
 import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -125,12 +126,34 @@ void test("createContainer reads the selected workflow file and returns stdout",
   const selectedPath = join(folder, "selected.txt");
   await writeFile(source, expectedOutput, { mode: 0o644 });
   await symlink(source, selectedPath);
-  const inputs = await getVolumesFromUserInput({
+  const input = {
+    isElectron: false,
     userInput: {
       document: { type: "file-path", title: "Document", accessMode: "read" },
     },
     userInputValues: { document: selectedPath },
+  } satisfies Parameters<typeof getVolumesFromUserInput>[0];
+  const previousRoot = process.env[envNames.workflowInputRoot];
+  t.after(() => {
+    if (previousRoot === undefined)
+      delete process.env[envNames.workflowInputRoot];
+    else process.env[envNames.workflowInputRoot] = previousRoot;
   });
+  delete process.env[envNames.workflowInputRoot];
+  await strict.rejects(getVolumesFromUserInput(input), /require Electron/);
+  strict.ok(
+    (await getVolumesFromUserInput({ ...input, isElectron: true }))?.volumes
+      .length,
+  );
+  process.env[envNames.workflowInputRoot] = folder;
+  await strict.rejects(
+    getVolumesFromUserInput({
+      ...input,
+      userInputValues: { document: __filename },
+    }),
+    /must be inside/,
+  );
+  const inputs = await getVolumesFromUserInput(input);
   const volume = inputs?.volumes[0];
   strict.ok(volume);
   strict.equal(volume.host, await realpath(source));

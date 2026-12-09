@@ -1,9 +1,18 @@
+import { envNames } from "@common/envNames";
 import { cliFileNames } from "./cliFileNames";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { isObject } from "prostgles-types";
 import { saveCliComposeFiles, saveCliTemplateFiles } from "./cliTemplateFiles";
 
 void test("new CLI apps include a native Compose deployment", async (context) => {
@@ -23,7 +32,79 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   assert.match(compose, /^name: my-app$/m);
   assert.match(compose, /^ {2}app:$/m);
   assert.match(compose, /^ {2}db:$/m);
-  assert.match(compose, /\/var\/run\/docker\.sock:\/var\/run\/docker\.sock/);
+  assert.ok(compose.includes("broker-control:/run/prostgles-broker:ro"));
+  /* Kloud copies these three generated files into the deployment directory. */
+  const deploymentPath = mkdtempSync(join(targetPath, "deployment-"));
+  for (const file of [
+    cliFileNames.dockerfile,
+    cliFileNames.compose,
+    cliFileNames.dockerIgnore,
+  ]) {
+    copyFileSync(join(targetPath, file), join(deploymentPath, file));
+  }
+  const config = execFileSync(
+    "docker",
+    ["compose", "config", "--format", "json"],
+    {
+      cwd: deploymentPath,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        [envNames.adminPassword]: "test",
+        [envNames.dockerDbPassword]: "test",
+        [envNames.instanceId]: "custom-instance",
+        [envNames.workflowInputRoot]: targetPath,
+      },
+    },
+  );
+  const resolved: unknown = JSON.parse(config);
+  assert.ok(isObject(resolved) && isObject(resolved.services));
+  const workflowInputEnvironment = {
+    [envNames.workflowInputRoot]: "/workflow-inputs",
+  };
+  assert.partialDeepStrictEqual(resolved, {
+    services: {
+      app: {
+        environment: {
+          ...workflowInputEnvironment,
+          [envNames.brokerSocket]: "/run/prostgles-broker/control.sock",
+        },
+      },
+      broker: { environment: workflowInputEnvironment },
+    },
+    volumes: {
+      "workflow-inputs": {
+        driver_opts: { device: targetPath, o: "bind", type: "none" },
+      },
+    },
+  });
+  const dockerSocket = "/var/run/docker.sock";
+  const socketOwners = Object.entries<unknown>(resolved.services).filter(
+    ([, service]) =>
+      isObject(service) &&
+      Array.isArray(service.volumes) &&
+      service.volumes.some(
+        (mount: unknown) => isObject(mount) && mount.source === dockerSocket,
+      ),
+  );
+  assert.deepEqual(
+    socketOwners.map(([name]) => name),
+    ["broker"],
+  );
+  assert.partialDeepStrictEqual(resolved.services, {
+    broker: {
+      network_mode: "none",
+      environment: { PROSTGLES_INSTANCE_ID: "custom-instance" },
+      volumes: [
+        {
+          type: "bind",
+          source: dockerSocket,
+          target: dockerSocket,
+          read_only: true,
+        },
+      ],
+    },
+  });
   assert.ok(dockerfile.includes("AS runtime"));
   assert.ok(dockerfile.includes("FROM runtime AS app"));
   assert.ok(!dockerfile.includes("prostgles/ui-runtime"));
@@ -56,8 +137,8 @@ void test("CLI templates can preserve upgrade inputs", async (context) => {
     targetPath,
     runtimeDependency: "file:../../ui/server",
     environmentDefaults: {
-      PRGL_PASSWORD: "existing-admin-password",
-      PROSTGLES_DOCKER_DB_PASSWORD: "existing-database-password",
+      [envNames.adminPassword]: "existing-admin-password",
+      [envNames.dockerDbPassword]: "existing-database-password",
     },
   });
 

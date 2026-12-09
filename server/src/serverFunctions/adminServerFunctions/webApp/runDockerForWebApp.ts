@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { executeDockerCommand } from "@src/McpHub/DockerSandbox/executeDockerCommand";
 
 export const runDockerForWebApp = async ({
@@ -20,6 +21,8 @@ export const runDockerForWebApp = async ({
   ipc?: "host" | undefined;
   network?: "host" | undefined;
 }) => {
+  if (process.env[envNames.isDocker])
+    throw new Error("The Docker web-app runner is unavailable in Compose.");
   const uid = process.getuid?.();
   const gid = process.getgid?.();
   if (uid === undefined || gid === undefined) {

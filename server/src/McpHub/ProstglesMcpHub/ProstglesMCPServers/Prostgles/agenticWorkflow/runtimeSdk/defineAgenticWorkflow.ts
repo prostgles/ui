@@ -303,7 +303,8 @@ export type JSONBUserInput = (
     >
   | JSONB.TableLookup
   | JSONB.ColumnLookup
-) & JSONB.BaseOptions & { defaultValue?: unknown };
+) &
+  JSONB.BaseOptions & { defaultValue?: unknown };
 
 /**
  * Prefer JSONB fields for new workflows. Use table-filter for filters and
@@ -410,25 +411,33 @@ type LegacyUserInputOutputMapping<Input extends LegacyUserInputItem> =
       custom: unknown;
     }[Input["type"]];
 
-type OptionalInputKeys<U extends Record<string, UserInputItem>> = {
-  [K in keyof U]-?: U[K] extends { optional: true } ? K : never;
+type OptionalInputKeys<U, AdditionalOptional> = {
+  [K in keyof U]-?: U[K] extends { optional: true } | AdditionalOptional ? K
+  : never;
 }[keyof U];
 
-type RequiredInputKeys<U extends Record<string, UserInputItem>> = Exclude<
-  keyof U,
-  OptionalInputKeys<U>
->;
-
-export type ValueOfUserInput<U extends Record<string, UserInputItem>> = {
-  [K in RequiredInputKeys<U>]: UserInputOutputMapping<U[K]>;
+export type ValueOfUserInput<
+  U extends Record<string, UserInputItem>,
+  AdditionalOptional = never,
+> = {
+  [
+    K in Exclude<keyof U, OptionalInputKeys<U, AdditionalOptional>>
+  ]: UserInputOutputMapping<U[K]>;
 } & {
-  [K in OptionalInputKeys<U>]?: UserInputOutputMapping<U[K]>;
+  [K in OptionalInputKeys<U, AdditionalOptional>]?: UserInputOutputMapping<
+    U[K]
+  >;
+};
+
+/** The input type is available to CLI jobs without executing the workflow on the host. */
+export type WorkflowExecution<Input> = Promise<void> & {
+  readonly workflowInputs?: Input;
 };
 
 export type DefineAgenticWorkflow = <
   OrchestrationTools extends McpServerToolsAllowed,
   AgentDefinitions extends Record<string, AgentDefinition>,
-  const UserInput extends Record<string, UserInputItem>,
+  const UserInput extends Record<string, UserInputItem> = Record<never, never>,
   DatabaseAccess extends DatabaseAccessDefinition | undefined = undefined,
 >(
   {
@@ -500,7 +509,9 @@ export type DefineAgenticWorkflow = <
     userInputValues: ValueOfUserInput<UserInput>;
     setProgress: (progressPercent: number, message?: string) => Promise<void>;
   }) => Promise<void>,
-) => void | Promise<void>;
+) => WorkflowExecution<
+  ValueOfUserInput<UserInput, { defaultValue: NonNullable<unknown> | null }>
+>;
 
 /**
  * Example usage:

@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 import { expect, test } from "../utils/fixtures";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
@@ -856,8 +857,8 @@ test("CLI readiness waits for file table configuration before seeding", async ()
       `
 module.exports.tableConfig.startup_checks.onMount = async ({ _db }) => {
   // A saved, unopened sample must not prevent the application from starting.
-  const stateUrl = new URL(process.env.PROSTGLES_PG_SERVER_URL);
-  stateUrl.pathname = process.env.PROSTGLES_STATE_DB_NAME;
+  const stateUrl = new URL(process.env[${JSON.stringify(envNames.pgServerUrl)}]);
+  stateUrl.pathname = process.env[${JSON.stringify(envNames.stateDbName)}];
   const state = new (require("pg").Client)({ connectionString: stateUrl.toString() });
   await state.connect();
   try {
@@ -2038,7 +2039,7 @@ const configTestDirectory = resolve(__dirname, "../configTest");
 
 const getCliEnvironment = (overrides: NodeJS.ProcessEnv = {}) => {
   const environment = { ...process.env, ...overrides };
-  delete environment.PRGL_TEST;
+  delete environment[envNames.test];
   return environment;
 };
 
@@ -2273,7 +2274,7 @@ test.describe("Published config CLI", () => {
         `import { createFunctionsDefinerWithContext, defineFunction } from "@prostgles/app";
 import type { ProstglesContext } from "@prostgles/app";
 import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
-import { services } from "../serviceManager";
+import type { services } from "../services/services";
 
 const defineFunctions = createFunctionsDefinerWithContext<
   DBGeneratedSchema,
@@ -2299,7 +2300,7 @@ export const inferredFunctions = defineFunctions({
 import type { ProstglesContext } from "@prostgles/app";
 import type { DBGeneratedSchema } from "../generated/DBGeneratedSchema";
 import { inferredFunctions } from "./functions/inferred.functions";
-import { serviceManagerConfig, services } from "./serviceManager";
+import { services } from "./services/services";
 const defineFunctionGroup = createFunctionGroupDefinerWithContext<
   DBGeneratedSchema,
   ProstglesContext<typeof services>
@@ -2308,7 +2309,7 @@ const prostgles = defineConfig<DBGeneratedSchema>();
 
 export default prostgles({
   id: "typed-cli-test",
-  services: serviceManagerConfig,
+  services,
   tableConfig: {},
   onInitSQL: "CREATE TABLE IF NOT EXISTS client_schema_items (id SERIAL PRIMARY KEY, name TEXT NOT NULL)",
   accessControl: [{
@@ -2394,10 +2395,10 @@ export default prostgles({
         "dev",
         configDirectory,
         getCliEnvironment({
-          PROSTGLES_PG_SERVER_URL: "postgres://usr:psw@127.0.0.1:5432",
-          PROSTGLES_STATE_DB_NAME: CONFIG_TEST.applicationStateDatabaseName,
-          PROSTGLES_APP_DB_NAME: CONFIG_TEST.applicationDatabaseName,
-          PROSTGLES_UI_PORT: "0",
+          [envNames.pgServerUrl]: "postgres://usr:psw@127.0.0.1:5432",
+          [envNames.stateDbName]: CONFIG_TEST.applicationStateDatabaseName,
+          [envNames.appDbName]: CONFIG_TEST.applicationDatabaseName,
+          [envNames.uiPort]: "0",
         }),
       );
 
@@ -2541,10 +2542,10 @@ export default prostgles({
         configTestDirectory,
       );
       const configEnvironment = getCliEnvironment({
-        PROSTGLES_PG_SERVER_URL: "postgres://usr:psw@127.0.0.1:5432/postgres",
-        PROSTGLES_STATE_DB_NAME: applicationStateDatabaseName,
-        PROSTGLES_APP_DB_NAME: applicationDatabaseName,
-        PROSTGLES_UI_PORT: String(port),
+        [envNames.pgServerUrl]: "postgres://usr:psw@127.0.0.1:5432/postgres",
+        [envNames.stateDbName]: applicationStateDatabaseName,
+        [envNames.appDbName]: applicationDatabaseName,
+        [envNames.uiPort]: String(port),
       });
       configProcess = startConfigScript(
         "start",

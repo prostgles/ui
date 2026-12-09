@@ -30,6 +30,7 @@ export type ChartLink = DBSSchema["links"]["options"];
 export type LinkableCharts = "table" | "map" | "timechart";
 
 export type Link = DBSSchema["links"];
+export type MapLinkOptions = Extract<Link["options"], { type: "map" }>;
 
 export type NewChartOpts = {
   name: string;

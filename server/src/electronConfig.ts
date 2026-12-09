@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import * as fs from "fs";
 import * as path from "path";
@@ -87,10 +88,10 @@ const getDataDir = () => {
     );
   }
   return path.resolve(
-    process.env.PROSTGLES_DATA_DIR ||
+    process.env[envNames.dataDir] ||
       (RUNTIME_MODE === "cli" ?
         path.join(
-          process.env.PROSTGLES_UI_CONFIG || process.cwd(),
+          process.env[envNames.uiConfig] || process.cwd(),
           ".prostgles/data",
         )
       : getRootDir()),

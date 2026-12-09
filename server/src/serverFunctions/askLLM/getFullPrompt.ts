@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { getFilePagesTableName } from "@common/managedTableSchema";
 import { LLM_PROMPT_VARIABLES, wrapCode } from "@common/llmUtils";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
@@ -43,7 +44,7 @@ export const getFullPrompt = async ({
         `original_last_modified is optional (timestamp string). Custom metadata columns may also be written when permitted. Do not supply generated storage fields such as content_type, content_length, extension, url, or storage_key; Prostgles derives them.`,
         `Replace file bytes through ${getProstglesMCPFullToolName("db", "update")} with a filter, original_name and data in the same upload format. Delete through ${getProstglesMCPFullToolName("db", "delete")}.`,
         `In workflows use tableHandlers[${JSON.stringify(fileTableName)}].insert(file, { returning: { id: 1, url: 1 } }) or .insertMany(files, ...), with the file table included in databaseAccessDefinitions.tablePermissions. Read mounted input files with node:fs and pass their bytes; mounting a file alone does not upload it.`,
-        `Read file bytes through the returned url (resolve relative URLs against the Prostgles application URL and use authorized access). The database data column is a placeholder, not the stored bytes. DOCKER_MCP_ENDPOINT is a tool proxy, not the file-serving base URL.`,
+        `Read file bytes through the returned url (resolve relative URLs against the Prostgles application URL and use authorized access). The database data column is a placeholder, not the stored bytes. ${envNames.workflow.mcpEndpoint} is a tool proxy, not the file-serving base URL.`,
         `Text extraction is ${fileTableConfig.extractText ? "enabled" : "disabled"}. When extraction succeeds, query ${JSON.stringify(getFilePagesTableName(fileTableName))} by file_id, file_version (1 for unversioned files), and one-based page_number. Use page_text for annotation anchors. text_format distinguishes plain text from Markdown. The original Docling JSON is stored in docling_metadata.`,
       ].join("\n");
   const schemaWithInfo =

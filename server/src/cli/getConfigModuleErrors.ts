@@ -1,5 +1,6 @@
 import path from "node:path";
 import ts from "typescript";
+import { getWorkflowImports, workflowRegistryPath } from "./getCliWorkflows";
 import { getConfigModules } from "./getConfigModules";
 import { getConfigAggregateErrors } from "./getConfigAggregateErrors";
 
@@ -13,6 +14,18 @@ export const getConfigModuleErrors = (program: ts.Program) => {
     program.getRootFileNames(),
     projectPath,
   );
+  const registry = program.getSourceFile(
+    path.join(projectPath, workflowRegistryPath),
+  );
+  if (registry) {
+    try {
+      getWorkflowImports(registry);
+    } catch (error) {
+      errors.set(registry.fileName, [
+        error instanceof Error ? error.message : String(error),
+      ]);
+    }
+  }
   if (!modules.length) return errors;
 
   const validationPath = path.join(
@@ -22,10 +35,9 @@ export const getConfigModuleErrors = (program: ts.Program) => {
   /* Check imports against the app's types without writing validation files. */
   const lines = [
     'import type { ConfigModuleTypes } from "@prostgles/app/eslint";',
-    'import type { ServiceManagerConfig } from "@prostgles/app/services";',
     'import type { DBGeneratedSchema } from "./generated/DBGeneratedSchema.js";',
     'type AppConfig = typeof import("./src/index.js").default;',
-    "type Services = AppConfig extends { services?: ServiceManagerConfig<infer Registry> } ? Registry : Record<never, never>;",
+    "type Services = AppConfig extends { services?: infer Registry } ? Registry : Record<never, never>;",
     "type ModuleTypes = ConfigModuleTypes<DBGeneratedSchema, Services>;",
     "type CheckedType<Value, Expected> = 0 extends (1 & Value) ? never : [Value] extends [never] ? never : Expected;",
   ];

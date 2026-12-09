@@ -3,6 +3,7 @@ process.on("unhandledRejection", (reason, p) => {
 });
 
 /** Prevent "node --watch" waiting for process graceful exit  */
+import { envNames } from "@common/envNames";
 import inspector from "inspector";
 process.on("SIGTERM", () => {
   inspector.close();
@@ -53,13 +54,13 @@ const isTestingElectron = require.main?.filename.endsWith("testElectron.js");
 const electronConfig = getElectronConfig();
 const PORT =
   electronConfig && !isTestingElectron ? 0 : (
-    +(process.env.PROSTGLES_UI_PORT ?? 3004)
+    +(process.env[envNames.uiPort] ?? 3004)
   );
 export const connectionManager = new ConnectionManager(http, app, io, PORT);
 
 const LOCALHOST = "127.0.0.1";
 const HOST =
-  electronConfig ? LOCALHOST : process.env.PROSTGLES_UI_HOST || LOCALHOST;
+  electronConfig ? LOCALHOST : process.env[envNames.uiHost] || LOCALHOST;
 
 /** Make client wait for everything to load before serving page */
 export const waitForInitialisation =
@@ -195,8 +196,8 @@ const startProstgles = ({ host, port }: { host: string; port: number }) => {
 
 export function restartProc(cb?: VoidFunction) {
   console.warn("Restarting process");
-  if (process.env.process_restarting) {
-    delete process.env.process_restarting;
+  if (process.env[envNames.processRestarting]) {
+    delete process.env[envNames.processRestarting];
     // Give old process  one second to shut down before continuing ...
     setTimeout(() => {
       cb?.();
@@ -212,7 +213,7 @@ export function restartProc(cb?: VoidFunction) {
   }
   const args = process.argv.slice(1);
   spawn(command, args, {
-    env: { process_restarting: "1" },
+    env: { [envNames.processRestarting]: "1" },
     stdio: "ignore",
   }).unref();
 }

@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 import { execSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { getFreePort } from "@src/utils/isPortFree";
@@ -21,7 +22,7 @@ import {
 import { expect, test } from "./fixtures";
 
 test("Remote MCP server", async ({ page }) => {
-  test.skip(!!process.env.ONLY_VIDEO, "Only recording videos");
+  test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
   let deployment: TestDeployment | undefined;
   const imageName = "mcp-keycloak";
   const containerName = `mcp-keycloak-e2e-${randomUUID()}`;

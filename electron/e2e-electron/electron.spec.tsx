@@ -1,3 +1,4 @@
+import { envNames } from "../../common/envNames";
 import {
   _electron as electron,
   ElectronApplication,
@@ -118,10 +119,9 @@ test("renders the first page", async () => {
 
   /** Ensure overflow does not obscure done button */
   await page.getByTestId("NewConnectionForm.MoreOptionsToggle").click();
-  if (process.env.POSTGRES_PORT) {
-    await page
-      .getByLabel("port", { exact: true })
-      .fill(process.env.POSTGRES_PORT);
+  const postgresPort = process.env[envNames.postgresPort];
+  if (postgresPort) {
+    await page.getByLabel("port", { exact: true }).fill(postgresPort);
   }
   const doneBtn = await page.getByTestId("ElectronSetup.Done");
   await expect(doneBtn).toBeVisible();

@@ -1,3 +1,4 @@
+import type { WorkflowRegistry } from "@src/schemaConfig";
 import type { DBS } from "@src/index";
 import { getSchemaConfig } from "@src/ConnectionManager/getSchemaConfig";
 import type { DBSSchema } from "@common/publishUtils";
@@ -29,7 +30,7 @@ export const getConfiguredWorkflowSource = async (
     $existsJoined: { connections: { id: connectionId } },
   });
   const loaded = getSchemaConfig(databaseConfig?.config_sync);
-  const config = loaded?.config.workflows?.[name];
+  const config = loaded?.workflowSources?.[name];
   if (!loaded || !config) throw new Error(`Workflow ${name} is not registered`);
   const projectPath = await realpath(loaded.configPath);
   const sourcePath = await realpath(path.resolve(projectPath, config.source));
@@ -105,7 +106,7 @@ export const getAgenticWorkflowAccessFilter = (
 export const writeWorkflowTypes = async (
   dbs: DBS,
   connectionId: string,
-  workflows: Record<string, WorkflowConfig>,
+  workflows: WorkflowRegistry,
   configPath: string,
 ) => {
   if (!Object.keys(workflows).length) return;

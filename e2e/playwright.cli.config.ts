@@ -1,3 +1,4 @@
+import { envNames } from "../common/envNames";
 import { defineConfig, devices } from "@playwright/test";
 import config from "./playwright.config";
 
@@ -14,7 +15,7 @@ export default defineConfig({
       testIgnore: packagingTests,
       /* Reusing a database pair requires sequential deployments. */
       workers:
-        process.env.PROSTGLES_E2E_DB_NAMES_PREFIX?.trim() ? 1 : undefined,
+        process.env[envNames.e2eDbNamesPrefix]?.trim() ? 1 : undefined,
     },
     {
       name: "cli-packaging",

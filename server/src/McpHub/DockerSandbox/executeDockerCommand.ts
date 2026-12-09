@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { resolveBinary } from "@src/ServiceManager/resolveBinary";
 import { spawn, type SpawnOptionsWithoutStdio } from "child_process";
 import { getSerialisableError } from "prostgles-types";
@@ -49,14 +50,26 @@ export const executeDockerCommand = async (
       });
       return;
     }
-    const child = spawn(resolveBinary("docker"), args, {
-      ...options,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const inBroker = Boolean(process.env[envNames.brokerProcess]);
+    const child = spawn(
+      inBroker ? "/usr/local/bin/docker" : resolveBinary("docker"),
+      args,
+      {
+        ...options,
+        detached: inBroker,
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
     let timedOut = false;
     let ended = false;
 
     const log: ProcessLog[] = [];
+
+    const appendLog = (item: ProcessLog) => {
+      log.push(item);
+      if (inBroker && log.length > 128) log.shift();
+      onLogs?.(log);
+    };
 
     const timeoutId =
       timeout === undefined ? undefined : (
@@ -86,6 +99,19 @@ export const executeDockerCommand = async (
         clearTimeout(timeoutId);
       }
 
+      /* Buildx is a Docker CLI child. Cancel the whole group before accepting another job. */
+      if (
+        inBroker &&
+        child.pid &&
+        (reason.type === "aborted" || reason.type === "timed-out")
+      ) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH")
+            console.error(error);
+        }
+      }
       const executionTime = Date.now() - startTime;
 
       resolve({
@@ -108,14 +134,12 @@ export const executeDockerCommand = async (
 
     child.stdout.on("data", (data: Buffer) => {
       const text = sanitizeForPostgres(data.toString());
-      log.push({ type: "stdout", text });
-      onLogs?.(log);
+      appendLog({ type: "stdout", text });
     });
 
     child.stderr.on("data", (data: Buffer) => {
       const text = sanitizeForPostgres(data.toString());
-      log.push({ type: "stderr", text });
-      onLogs?.(log);
+      appendLog({ type: "stderr", text });
     });
 
     child.on("close", (code) => {

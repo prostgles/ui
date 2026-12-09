@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { ProstglesInitState } from "@common/electronInitTypes";
@@ -57,17 +58,17 @@ export const startProstgles = async ({
     if (!con.db_conn && !con.db_user && !con.db_name) {
       const error = `
         Make sure .env file contains superuser postgres credentials:
-          POSTGRES_URL
+          ${envNames.postgresUrl}
           or
-          POSTGRES_DB
-          POSTGRES_USER
+          ${envNames.postgresDatabase}
+          ${envNames.postgresUser}
 
         Example:
-          POSTGRES_USER=myusername 
-          POSTGRES_PASSWORD=exampleText 
-          POSTGRES_DB=mydatabase  
-          POSTGRES_HOST=exampleText 
-          POSTGRES_PORT=exampleText 
+          ${envNames.postgresUser}=myusername
+          ${envNames.postgresPassword}=exampleText
+          ${envNames.postgresDatabase}=mydatabase
+          ${envNames.postgresHost}=exampleText
+          ${envNames.postgresPort}=exampleText
 
         To create a superuser and database on linux:
           sudo -su postgres createuser -P --superuser myusername

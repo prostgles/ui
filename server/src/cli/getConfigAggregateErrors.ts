@@ -77,7 +77,7 @@ export const getConfigAggregateErrors = (
   });
 };
 
-const unwrapExpression = (expression: ts.Expression): ts.Expression => {
+export const unwrapExpression = (expression: ts.Expression): ts.Expression => {
   if (
     ts.isSatisfiesExpression(expression) ||
     ts.isAsExpression(expression) ||

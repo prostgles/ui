@@ -1,10 +1,11 @@
+import { envNames } from "../../../common/envNames";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { closeWorkspaceWindows, runDbSql } from "../utils/utils";
 import { test } from "./fixtures";
 
 test("SQL Autocomplete", async ({ page }) => {
-  test.skip(!!process.env.ONLY_VIDEO, "Only recording videos");
+  test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
   test.setTimeout(9 * 60_000);
   const configId = "sql-autocomplete-e2e";
   const deployment = await createTestDeployment({

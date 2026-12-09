@@ -7,18 +7,31 @@ import type {
 } from "prostgles-server";
 import type { DBSchema } from "prostgles-types";
 import type { ProstglesContext } from "../../schemaConfig";
+import type { WorkflowExecution } from "../../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/defineAgenticWorkflow";
+
+type WorkflowLoader = () => Promise<{
+  workflow: WorkflowExecution<Record<string, unknown>>;
+}>;
+export type WorkflowRegistry = Record<string, WorkflowLoader>;
+type WorkflowInput<Loader extends WorkflowLoader> = NonNullable<
+  Awaited<ReturnType<Loader>>["workflow"]["workflowInputs"]
+>;
 
 /* Config projects can load a separate copy of the SDK. */
 export const workflowJobRunner = Symbol.for("@prostgles/app/workflowJobRunner");
 export type WorkflowJobRunner = { readonly [workflowJobRunner]: true };
 const workflowJobMarker: WorkflowJobRunner = { [workflowJobRunner]: true };
 
-/** Bind to the database schema and the keys of the configured workflow registry. */
+/** Bind to the database schema and typeof workflows. */
 export const createWorkflowJobDefiner =
-  <Schema extends DBSchema, WorkflowKey extends string>() =>
+  <Schema extends DBSchema, Registry extends WorkflowRegistry>() =>
   <
     const Trigger extends JobDefinition<Schema>["trigger"],
     const Params extends ParamsSchema = {},
+    const Key extends keyof Registry & string = keyof Registry & string,
+    Input extends WorkflowInput<Registry[NoInfer<Key>]> = WorkflowInput<
+      Registry[NoInfer<Key>]
+    >,
   >({
     workflow,
     ...job
@@ -29,14 +42,18 @@ export const createWorkflowJobDefiner =
       params?: Params;
       display?: Partial<JobDisplay>;
       workflow: {
-        key: WorkflowKey;
+        key: Key;
         autoApproveAllTools?: boolean;
         getInput: (
           ctx: Pick<
             JobContext<Schema, WorkflowTable<Schema, Trigger>, Params>,
             "row" | "params" | "run"
           >,
-        ) => Record<string, unknown>;
+        ) => Input &
+          Record<
+            Exclude<keyof Input, keyof WorkflowInput<Registry[NoInfer<Key>]>>,
+            never
+          >;
       };
     }) => {
     const runAs: JobDefinition["runAs"] =

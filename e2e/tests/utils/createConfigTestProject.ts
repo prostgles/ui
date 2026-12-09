@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import sdkPackage from "../../../server/package.json";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 
 export const createConfigTestProject = (
@@ -54,4 +55,51 @@ export const redirectConfigTestFetch = (
     globalThis.fetch = (url, options) => nativeFetch(routes.get(String(url)) ?? url, options);
     `,
   );
+};
+
+/** Add a named workflow to a single-workflow CLI test project. */
+export const writeTestWorkflow = (
+  configPath: string,
+  name: string,
+  source: string,
+) => {
+  const directory = join(configPath, "src/workflows");
+  mkdirSync(directory, { recursive: true });
+  const sourcePath = join(directory, `${name}.workflow.ts`);
+  writeFileSync(sourcePath, source);
+  writeFileSync(
+    join(directory, "workflows.ts"),
+    `export const workflows = { ${name}: () => import("./${name}.workflow.js") };`,
+  );
+  appendFileSync(
+    join(configPath, "index.js"),
+    '\nmodule.exports.workflows = require("./src/workflows/workflows").workflows;',
+  );
+  writeFileSync(
+    join(configPath, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        allowJs: true,
+        rootDir: ".",
+        outDir: "build",
+        target: "ES2022",
+        module: "Node16",
+        types: ["node"],
+        strict: true,
+        skipLibCheck: true,
+        paths: {
+          "#prostgles/workflow": [
+            "./generated/workflows.d.ts",
+            resolve(
+              __dirname,
+              "../../../server",
+              sdkPackage.exports["./workflow"].types,
+            ),
+          ],
+        },
+      },
+      include: ["index.js", "src/workflows/workflows.ts"],
+    }),
+  );
+  return sourcePath;
 };

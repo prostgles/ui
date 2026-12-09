@@ -6,7 +6,10 @@ import type {
   GeoJsonLayerProps,
 } from "../Map/DeckGLMap";
 import { blend } from "../W_Table/colorBlend";
-import { MAP_SELECT_COLUMNS } from "./fetchData/getMapData";
+import {
+  MAP_SELECT_COLUMNS,
+  toMapColorRuleValue,
+} from "./fetchData/getMapData";
 import { isEqual } from "prostgles-types";
 import type { LayerQuery } from "./W_Map";
 import { asRGB } from "@common/ColumnConfig/colorUtils";
@@ -32,8 +35,13 @@ const parseFeatureColor = (
     return mapColorMode.colorArr as DeckGlColor;
   if (mapColorMode.type === "conditional") {
     const { columnName, conditions } = mapColorMode;
-    const val = f.properties[columnName];
-    const condition = conditions.find((c) => c.value === val);
+    const value = toMapColorRuleValue(
+      f.properties[MAP_SELECT_COLUMNS.props]?.[columnName],
+    );
+    if (value === undefined) return;
+    const condition = conditions.find(
+      (condition) => toMapColorRuleValue(condition.value) === value,
+    );
     return condition?.colorArr as DeckGlColor;
   }
 

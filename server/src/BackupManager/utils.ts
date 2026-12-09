@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 
 import type { DBSSchema } from "@common/publishUtils";
@@ -80,21 +81,21 @@ export function addOptions(
 // });
 
 type ConnectionEnvVars = {
-  PGHOST: string;
-  PGPORT: string;
-  PGDATABASE: string;
-  PGUSER: string;
-  PGPASSWORD: string;
+  [envNames.pgHost]: string;
+  [envNames.pgPort]: string;
+  [envNames.pgDatabase]: string;
+  [envNames.pgUser]: string;
+  [envNames.pgPassword]: string;
 };
 
 export const getConnectionEnvVars = (c: Connections): ConnectionEnvVars => {
   const conDetails = getConnectionDetails(c);
   return {
-    PGHOST: conDetails.host,
-    PGPORT: conDetails.port + "",
-    PGDATABASE: conDetails.database,
-    PGUSER: conDetails.user,
-    PGPASSWORD: conDetails.password,
+    [envNames.pgHost]: conDetails.host,
+    [envNames.pgPort]: conDetails.port + "",
+    [envNames.pgDatabase]: conDetails.database,
+    [envNames.pgUser]: conDetails.user,
+    [envNames.pgPassword]: conDetails.password,
   };
 };
 

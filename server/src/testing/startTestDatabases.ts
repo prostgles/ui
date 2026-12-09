@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client, escapeIdentifier } from "pg";
@@ -8,24 +9,24 @@ export const startTestDatabases = async (
   options: Parameters<typeof startTemporaryDatabases>[0],
   environment: NodeJS.ProcessEnv,
 ) => {
-  const serverUrl = environment.PROSTGLES_E2E_PG_SERVER_URL?.trim();
-  const prefix = environment.PROSTGLES_E2E_DB_NAMES_PREFIX?.trim();
+  const serverUrl = environment[envNames.e2ePgServerUrl]?.trim();
+  const prefix = environment[envNames.e2eDbNamesPrefix]?.trim();
   if (!serverUrl && !prefix) {
     return startTemporaryDatabases({
       ...options,
       postgresImage:
-        options.postgresImage ?? environment.PROSTGLES_TEST_POSTGRES_IMAGE,
+        options.postgresImage ?? environment[envNames.testPostgresImage],
     });
   }
   if (!serverUrl || !prefix) {
     throw new Error(
-      "Set both PROSTGLES_E2E_PG_SERVER_URL and PROSTGLES_E2E_DB_NAMES_PREFIX, or neither to use temporary Docker databases.",
+      `Set both ${envNames.e2ePgServerUrl} and ${envNames.e2eDbNamesPrefix}, or neither to use temporary Docker databases.`,
     );
   }
   const databases = getCliDatabaseConfig({
-    PROSTGLES_PG_SERVER_URL: serverUrl,
-    PROSTGLES_STATE_DB_NAME: `${prefix}_state_db`,
-    PROSTGLES_APP_DB_NAME: `${prefix}_app_db`,
+    [envNames.pgServerUrl]: serverUrl,
+    [envNames.stateDbName]: `${prefix}_state_db`,
+    [envNames.appDbName]: `${prefix}_app_db`,
   });
   const maintenance = new Client({ connectionString: databases.serverUrl });
   try {
@@ -38,7 +39,7 @@ export const startTestDatabases = async (
     );
     if (!lock?.acquired) {
       throw new Error(
-        `Test databases for ${prefix} are already in use. Run tests serially or use another PROSTGLES_E2E_DB_NAMES_PREFIX.`,
+        `Test databases for ${prefix} are already in use. Run tests serially or use another ${envNames.e2eDbNamesPrefix}.`,
       );
     }
     const {
@@ -50,7 +51,7 @@ export const startTestDatabases = async (
       [databases.state.name, databases.project.name].includes(current!.name)
     ) {
       throw new Error(
-        "PROSTGLES_E2E_PG_SERVER_URL must use a maintenance database, not either test database.",
+        `${envNames.e2ePgServerUrl} must use a maintenance database, not either test database.`,
       );
     }
     await mkdir(path.dirname(options.logPath), { recursive: true });

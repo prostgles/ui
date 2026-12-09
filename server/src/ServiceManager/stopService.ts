@@ -1,3 +1,4 @@
+import { brokerSocket, callBroker } from "../DockerBroker/client";
 import { executeDockerCommand } from "@src/McpHub/DockerSandbox/executeDockerCommand";
 import type { ServiceManager } from "./ServiceManager";
 import { getContainerName } from "./startService";
@@ -12,6 +13,16 @@ export async function stopService(
       service.stop();
     }
   } catch {}
+  if (brokerSocket) {
+    await callBroker("stop", { service: serviceName });
+  } else {
+    await stopLocalService(serviceName);
+  }
+  this.activeServices.delete(serviceName);
+  this.onServiceLog(serviceName, []);
+}
+
+const stopLocalService = async (serviceName: string) => {
   const containerName = getContainerName(serviceName);
   const stopResult = await executeDockerCommand(
     ["stop", "-t", "0", containerName],
@@ -41,6 +52,4 @@ export async function stopService(
       );
     }
   }
-  this.activeServices.delete(serviceName);
-  this.onServiceLog(serviceName, []);
-}
+};

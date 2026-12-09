@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { envNames } from "@common/envNames";
 import { cliFileNames } from "./cliFileNames";
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import { randomBytes } from "node:crypto";
@@ -90,7 +91,7 @@ const initialiseCompose = async (configPath: string) => {
   const configId = getExistingConfigId(configPath);
   await saveCliComposeFiles({ configId, targetPath: configPath });
   console.log(
-    `Added Dockerfile, compose.yaml and .dockerignore to ${configPath}. Set PROSTGLES_DOCKER_DB_PASSWORD in .env, then run docker compose up -d --build.`,
+    `Added Dockerfile, compose.yaml and .dockerignore to ${configPath}. Set ${envNames.dockerDbPassword} in .env, then run docker compose up -d --build.`,
   );
 };
 
@@ -120,7 +121,7 @@ const runServer = (
     env: {
       ...environment,
       NODE_ENV: mode,
-      PROSTGLES_UI_CONFIG: configPath,
+      [envNames.uiConfig]: configPath,
     },
   });
 
@@ -162,15 +163,16 @@ const run = async (configPath: string, isDev: boolean, temporary: boolean) => {
       })
     : undefined;
   if (databases) {
-    environment.PROSTGLES_PG_SERVER_URL = databases.state.url;
-    environment.PROSTGLES_STATE_DB_NAME = databases.state.name;
-    environment.PROSTGLES_APP_DB_NAME = databases.project.name;
-    environment.PROSTGLES_UI_HOST = "127.0.0.1";
-    environment.PRGL_USERNAME ||= "admin";
-    if (!environment.PRGL_PASSWORD) {
-      environment.PRGL_PASSWORD = randomBytes(24).toString("base64url");
+    environment[envNames.pgServerUrl] = databases.state.url;
+    environment[envNames.stateDbName] = databases.state.name;
+    environment[envNames.appDbName] = databases.project.name;
+    environment[envNames.uiHost] = "127.0.0.1";
+    environment[envNames.adminUsername] ||= "admin";
+    if (!environment[envNames.adminPassword]) {
+      environment[envNames.adminPassword] =
+        randomBytes(24).toString("base64url");
       console.log(
-        `Temporary admin login: ${environment.PRGL_USERNAME} / ${environment.PRGL_PASSWORD}`,
+        `Temporary admin login: ${environment[envNames.adminUsername]} / ${environment[envNames.adminPassword]}`,
       );
     }
     console.log(

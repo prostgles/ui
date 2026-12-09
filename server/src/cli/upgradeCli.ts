@@ -14,6 +14,7 @@ import { createInterface } from "node:readline/promises";
 import { dirname, join } from "node:path";
 import { parse } from "dotenv";
 import { saveCliTemplateFiles } from "./cliTemplateFiles";
+import { WORKFLOW_TYPES_FILE_NAME } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/workflowConstants";
 import { cliFileNames } from "./cliFileNames";
 import packageJson from "../../package.json";
 
@@ -172,7 +173,10 @@ export const applyCliUpgradeFiles = async (
         copyFileSync(incoming, target);
         console.log(`Wrote ${target}`);
       }
-    } else if (entry.name === cliFileNames.dbGeneratedSchema) {
+    } else if (
+      entry.name === cliFileNames.dbGeneratedSchema ||
+      entry.name === WORKFLOW_TYPES_FILE_NAME
+    ) {
       continue;
     } else if (fileContentsDiffer(target, incoming)) {
       const action = await chooseAction(

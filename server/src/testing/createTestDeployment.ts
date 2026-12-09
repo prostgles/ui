@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdir, open, readFile } from "node:fs/promises";
@@ -304,18 +305,18 @@ export const createTestDeployment = async <
   const environment: NodeJS.ProcessEnv = {
     ...configuredEnvironment,
     NODE_ENV: "production",
-    PRGL_PASSWORD: randomBytes(32).toString("base64url"),
-    PRGL_USERNAME: `prostgles_test_bootstrap_${randomBytes(4).toString("hex")}`,
-    PROSTGLES_PG_SERVER_URL: databases.state.url,
-    PROSTGLES_STATE_DB_NAME: databases.state.name,
-    PROSTGLES_APP_DB_NAME: databases.project.name,
-    PROSTGLES_INSTANCE_ID: instanceId,
-    PROSTGLES_UI_HOST: "127.0.0.1",
-    PROSTGLES_UI_PORT: String(port),
+    [envNames.adminPassword]: randomBytes(32).toString("base64url"),
+    [envNames.adminUsername]: `prostgles_test_bootstrap_${randomBytes(4).toString("hex")}`,
+    [envNames.pgServerUrl]: databases.state.url,
+    [envNames.stateDbName]: databases.state.name,
+    [envNames.appDbName]: databases.project.name,
+    [envNames.instanceId]: instanceId,
+    [envNames.uiHost]: "127.0.0.1",
+    [envNames.uiPort]: String(port),
   };
-  delete environment.IS_DOCKER;
-  delete environment.PRGL_TEST;
-  delete environment.PRGL_TEST_LOG_PATH;
+  delete environment[envNames.isDocker];
+  delete environment[envNames.test];
+  delete environment[envNames.testLogPath];
 
   const child = spawn(
     process.execPath,

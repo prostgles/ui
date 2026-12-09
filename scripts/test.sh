@@ -40,6 +40,7 @@ cd ../e2e
 npm run test:cli
 
 export PRGL_TEST=true
+export PROSTGLES_WORKFLOW_INPUT_ROOT="$(cd .. && pwd)"
 export PRGL_TEST_LOG_PATH="$PWD/.test-artifacts/latest-app-logs.log"
 rm -f "$PRGL_TEST_LOG_PATH"
 

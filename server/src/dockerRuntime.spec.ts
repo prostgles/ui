@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -29,7 +30,7 @@ void test("uses the runtime network without publishing managed service ports", (
 
 void test("preserves loopback publishing outside a Docker runtime", () => {
   const { networkName } = getServiceDockerResources("myService", {
-    PROSTGLES_INSTANCE_ID: "local-test",
+    [envNames.instanceId]: "local-test",
   });
   assert.deepEqual(
     getServiceDockerRunArgs({
@@ -52,8 +53,8 @@ void test("preserves loopback publishing outside a Docker runtime", () => {
 void test("namespaces service Docker resources in a configured runtime", () => {
   assert.deepEqual(
     getServiceDockerResources("myService", {
-      IS_DOCKER: "yes",
-      PROSTGLES_INSTANCE_ID: "My App",
+      [envNames.isDocker]: "yes",
+      [envNames.instanceId]: "My App",
     }),
     {
       containerName: "my-app-service-my-service",
@@ -66,7 +67,7 @@ void test("namespaces service Docker resources in a configured runtime", () => {
 
 void test("rejects an unusable configured instance id", () => {
   assert.throws(
-    () => getDockerRuntime({ PROSTGLES_INSTANCE_ID: "---" }),
+    () => getDockerRuntime({ [envNames.instanceId]: "---" }),
     /must contain a letter or number/,
   );
   assert.equal(DEFAULT_DOCKER_NETWORK_NAME, "prostgles-bridge-net");

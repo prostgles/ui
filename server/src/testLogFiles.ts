@@ -1,15 +1,18 @@
+import { envNames } from "@common/envNames";
 import { basename, dirname, join } from "path";
 
 export const getTestLogFiles = (filePath: string) => {
   const directory = dirname(filePath);
   const fileName = basename(filePath);
   if (!fileName.endsWith(".log")) {
-    throw new Error("PRGL_TEST_LOG_PATH must end with .log");
+    throw new Error(`${envNames.testLogPath} must end with .log`);
   }
 
   const name = fileName.slice(0, -4);
   if (!name) {
-    throw new Error("PRGL_TEST_LOG_PATH must include a file name before .log");
+    throw new Error(
+      `${envNames.testLogPath} must include a file name before .log`,
+    );
   }
   const archivePrefix = `${name}.`;
   const isManagedFileName = (candidate: string) => {
@@ -19,8 +22,7 @@ export const getTestLogFiles = (filePath: string) => {
     }
     const index = candidate.slice(archivePrefix.length, -4);
     return (
-      Boolean(index) &&
-      [...index].every((char) => char >= "0" && char <= "9")
+      Boolean(index) && [...index].every((char) => char >= "0" && char <= "9")
     );
   };
 

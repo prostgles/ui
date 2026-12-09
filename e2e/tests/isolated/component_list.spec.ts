@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 import { USER_TYPES } from "../../../common/authTypesAndConstants";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
@@ -6,7 +7,7 @@ import { expect, test } from "./fixtures";
 test("Component previews preserve button heights, filters and JSONB interactions", async ({
   page,
 }) => {
-  test.skip(!!process.env.ONLY_VIDEO, "Only recording videos");
+  test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
   const configId = "component-list-e2e";
   const deployment = await createTestDeployment({
     configId,

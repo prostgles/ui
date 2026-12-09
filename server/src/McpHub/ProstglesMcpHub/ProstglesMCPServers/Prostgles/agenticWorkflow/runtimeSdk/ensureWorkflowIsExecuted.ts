@@ -1,8 +1,9 @@
+import { workflowEnvNames } from "./workflowEnvNames";
 import { WORKFLOW_ENV_VARS } from "./defineAgenticWorkflowHandlers.types";
 import { WORKFLOW_MODULE_NAME } from "./workflowConstants";
 
 export const assertWorkflowStarted = (runState: { wasStarted: boolean }) => {
-  if (!WORKFLOW_ENV_VARS.DOCKER_MCP_ENDPOINT) {
+  if (!WORKFLOW_ENV_VARS[workflowEnvNames.mcpEndpoint]) {
     // Not running inside container
     return;
   }

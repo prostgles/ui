@@ -31,6 +31,7 @@ export type Point = [number, number];
 
 import type { GeoJsonLayer, PickingInfo } from "deck.gl";
 import type { Feature } from "geojson";
+import type { MapFeatureAttributes } from "../W_Map/fetchData/getMapData";
 import type { SQLMapProperties } from "../W_Map/fetchData/getSQLMapData";
 import type { LayerSQL, LayerTable } from "../W_Map/W_Map";
 import { InMapControls } from "./InMapControls";
@@ -55,9 +56,10 @@ export type GeoJSONFeature = Omit<Feature, "properties"> & {
       }
     | { type: "aggregate"; c: string; layer: LayerTable }
     | (SQLMapProperties & { layer: LayerSQL })
-  ) & {
-    radius?: number;
-  };
+  ) &
+    MapFeatureAttributes & {
+      radius?: number;
+    };
 };
 
 export type GeoJsonLayerProps = {

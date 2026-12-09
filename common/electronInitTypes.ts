@@ -21,6 +21,7 @@ export type ProstglesState<
   T extends Record<string, unknown> = Record<string, unknown>,
 > = {
   isElectron: boolean;
+  workflowFileInputsEnabled?: boolean;
   xRealIpSpoofable?: boolean;
   electronCredsProvided?: boolean;
   electronCreds?: Required<

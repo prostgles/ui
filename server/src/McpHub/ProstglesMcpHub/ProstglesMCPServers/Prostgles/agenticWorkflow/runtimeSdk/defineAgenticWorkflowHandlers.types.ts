@@ -1,3 +1,5 @@
+import { pickKeys } from "prostgles-types";
+import { workflowEnvNames } from "./workflowEnvNames";
 import type {
   DeleteParams,
   InsertParams,
@@ -60,17 +62,8 @@ export type ProxyCallData =
     }
   | ProxyDbCallData;
 
-const {
-  DOCKER_MCP_ENDPOINT,
-  MODE,
-  USER_INPUT,
-  EXECUTION_MODE,
-  REQUIRE_PROGRESS,
-} = process.env;
-export const WORKFLOW_ENV_VARS = {
-  DOCKER_MCP_ENDPOINT,
-  MODE,
-  USER_INPUT,
-  EXECUTION_MODE,
-  REQUIRE_PROGRESS,
-};
+export const WORKFLOW_ENV_VARS = pickKeys(
+  process.env,
+  Object.values(workflowEnvNames),
+  false,
+);

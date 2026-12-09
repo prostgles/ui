@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 const DEFAULT_INSTANCE_ID = "prostgles";
 
 export const DEFAULT_DOCKER_NETWORK_NAME = "prostgles-bridge-net";
@@ -13,15 +14,15 @@ const toDockerName = (value: string) =>
 export const getDockerRuntime = (
   environment: NodeJS.ProcessEnv = process.env,
 ) => {
-  const configuredInstanceId = environment.PROSTGLES_INSTANCE_ID;
+  const configuredInstanceId = environment[envNames.instanceId];
   const instanceId = toDockerName(configuredInstanceId ?? "") || undefined;
   if (configuredInstanceId?.trim() && !instanceId) {
-    throw new Error("PROSTGLES_INSTANCE_ID must contain a letter or number.");
+    throw new Error(`${envNames.instanceId} must contain a letter or number.`);
   }
 
   /* Compose interpolates the instance ID verbatim in network names. */
   const networks =
-    environment.IS_DOCKER && configuredInstanceId ?
+    environment[envNames.isDocker] && configuredInstanceId ?
       getInstanceDockerNetworks(configuredInstanceId)
     : undefined;
   return {
@@ -46,7 +47,10 @@ export const getServiceDockerResources = (
 
   return {
     containerName,
-    imageName: instanceId ? containerName : serviceId,
+    imageName:
+      environment[envNames.brokerProcess] ? `${containerName}-broker`
+      : instanceId ? containerName
+      : serviceId,
     networkName,
     volumePrefix: containerName,
   };

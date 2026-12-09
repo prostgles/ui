@@ -1,7 +1,7 @@
-import type { AnyObject, SelectParams } from "prostgles-types";
+import { isDefined, type AnyObject, type SelectParams } from "prostgles-types";
 import type {
   DBSchemaTableWJoins,
-  LinkSyncItem,
+  MapLinkOptions,
 } from "../../Dashboard/dashboardUtils";
 import { getTableIdentityColumnGroups } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import { isGeoCol } from "../../W_Table/TableMenu/getChartCols";
@@ -14,14 +14,17 @@ export const MAP_SELECT_COLUMNS = {
   geometryHash: "geometryHash",
 } as const;
 
-export const getMapSelect = (
-  { geomColumn, linkId }: Pick<LayerTable, "geomColumn" | "linkId">,
-  table: DBSchemaTableWJoins,
-  myLinks: LinkSyncItem[],
-) => {
+export type MapFeatureAttributes = {
+  [MAP_SELECT_COLUMNS.props]?: Record<string, unknown>;
+};
+
+export const getMapSelect = (layer: LayerTable, table: DBSchemaTableWJoins) => {
+  const { geomColumn } = layer;
   const keyColumns = getMapKeyColumns(table);
   const geometryHash = getGeometryHashSelect(geomColumn);
-  const opts = myLinks.find((link) => link.id === linkId)?.options;
+  const propertyColumns = getMapPropertyColumns(layer).filter((name) =>
+    table.columns.some((column) => column.name === name && column.select),
+  );
   return {
     [MAP_SELECT_COLUMNS.idObj]:
       keyColumns.length ?
@@ -32,14 +35,36 @@ export const getMapSelect = (
       [MAP_SELECT_COLUMNS.geometryHash]: geometryHash,
     }),
     [MAP_SELECT_COLUMNS.geoJson]: { $ST_AsGeoJSON: [geomColumn] },
-    ...(opts?.type === "map" && opts.mapShowText?.columnName ?
-      {
-        [MAP_SELECT_COLUMNS.props]: {
-          $jsonb_build_object: [opts.mapShowText.columnName],
-        },
-      }
-    : {}),
+    ...(propertyColumns.length && {
+      [MAP_SELECT_COLUMNS.props]: { $jsonb_build_object: propertyColumns },
+    }),
   } as const satisfies SelectParams["select"];
+};
+
+export const getMapPropertyColumns = ({
+  mapColorMode,
+  mapShowText,
+}: Pick<MapLinkOptions, "mapColorMode" | "mapShowText">) =>
+  Array.from(
+    new Set(
+      [
+        mapShowText?.columnName,
+        mapColorMode?.type === "conditional" ?
+          mapColorMode.columnName
+        : undefined,
+      ].filter(isDefined),
+    ),
+  );
+
+export const toMapColorRuleValue = (
+  value: unknown,
+): string | null | undefined => {
+  if (value === null || typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
 };
 
 export const getMapKeyColumns = (

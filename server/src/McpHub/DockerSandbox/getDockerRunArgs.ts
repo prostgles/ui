@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { isDocker } from "@src/McpHub/utils";
 import { existsSync, readFileSync } from "fs";
 import { join } from "path";
@@ -26,7 +27,7 @@ if (
   existsSync(repositoryDockerComposeFile)
 ) {
   const dockerComposeFile = readFileSync(repositoryDockerComposeFile, "utf8");
-  const networksSection = dockerComposeFile.split("networks:")[1];
+  const networksSection = dockerComposeFile.split("\nnetworks:")[1];
   if (!networksSection?.includes(`name: ${DEFAULT_DOCKER_NETWORK_NAME}`)) {
     throw new Error(
       `Docker compose file must include a network named ${DEFAULT_DOCKER_NETWORK_NAME}`,
@@ -35,6 +36,10 @@ if (
 }
 
 const LABEL = "prostgles-docker-sandbox";
+export const brokerSandboxLabel =
+  process.env[envNames.brokerProject] ?
+    "io.prostgles.broker.sandbox=" + process.env[envNames.brokerProject]
+  : undefined;
 
 export type LocalDockerParams = {
   user?: string;
@@ -43,6 +48,7 @@ export type LocalDockerParams = {
     host: string;
     container: string;
     readOnly?: boolean;
+    subpath?: string;
   }>;
   localDir: string;
   name: string;
@@ -92,7 +98,21 @@ export const getDockerRunArgs = ({
 
   // User
   if (user) {
-    runArgs.push("--user", user);
+    runArgs.push(
+      "--user",
+      process.env[envNames.brokerProcess] ? "65534:65534" : user,
+    );
+  }
+
+  if (process.env[envNames.brokerProcess]) {
+    runArgs.push(
+      "--pids-limit",
+      "128",
+      "--memory-swap",
+      memory,
+      "--tmpfs",
+      "/tmp:size=64m,nosuid,nodev,noexec",
+    );
   }
 
   if (readOnly) {
@@ -105,9 +125,15 @@ export const getDockerRunArgs = ({
   });
 
   if (volumes) {
-    volumes.forEach(({ host, container, readOnly }) => {
+    volumes.forEach(({ host, container, readOnly, subpath }) => {
       const mount = [
-        "type=bind",
+        ...(subpath ?
+          [
+            "type=volume",
+            "volume-nocopy",
+            `"volume-subpath=${subpath.replaceAll('"', '""')}"`,
+          ]
+        : ["type=bind"]),
         `"src=${host.replaceAll('"', '""')}"`,
         `"dst=${container.replaceAll('"', '""')}"`,
         ...(readOnly ? ["readonly"] : []),
@@ -116,6 +142,9 @@ export const getDockerRunArgs = ({
     });
   }
 
+  if (brokerSandboxLabel) {
+    runArgs.push("--label", brokerSandboxLabel);
+  }
   runArgs.push("--label", LABEL, "--name", name);
 
   // Security options

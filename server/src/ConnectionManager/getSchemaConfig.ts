@@ -5,13 +5,18 @@ import type { DatabaseConfigs } from "..";
 import { validateAuthEmailTemplate } from "../authConfig/emailProvider/validateAuthEmailTemplate";
 import { actualRootDir } from "../electronConfig";
 import type { SchemaConfig } from "../schemaConfig";
+import { getCliWorkflows } from "../cli/getCliWorkflows";
 import { validateTableCardOptions } from "./validateTableCardOptions";
 
 type ConfigSync = Omit<
   NonNullable<DatabaseConfigs["config_sync"]>,
   "toggleableProperties"
 >;
-type LoadedSchemaConfig = { config: SchemaConfig; configPath: string };
+type LoadedSchemaConfig = {
+  config: SchemaConfig;
+  workflowSources: ReturnType<typeof getCliWorkflows> | undefined;
+  configPath: string;
+};
 type CachedSchemaConfig = LoadedSchemaConfig & {
   lastSynced: ConfigSync["lastSynced"];
   commit: () => void;
@@ -130,6 +135,8 @@ export const loadSchemaConfig = (
   validateAuthEmailTemplate(config.databaseConfig?.auth_providers?.email);
   const loaded: CachedSchemaConfig = {
     config,
+    workflowSources:
+      config.workflows && getCliWorkflows(configPath, config.workflows),
     configPath,
     lastSynced,
     commit: () => {

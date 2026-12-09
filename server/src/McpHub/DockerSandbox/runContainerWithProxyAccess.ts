@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import { DOCKER_USER_AGENT } from "@common/OAuthUtils";
 import { upsertSession } from "@src/authConfig/upsertSession";
@@ -11,7 +12,6 @@ import {
 import { getOrCreateDockerMCPServerProxy } from "./dockerMCPServerProxy/dockerMCPServerProxy";
 import type { ProcessLog } from "./executeDockerCommand";
 
-export const DOCKER_MCP_ENDPOINT_ENV_VAR = "DOCKER_MCP_ENDPOINT";
 export const runContainerWithProxyAccess = async (
   dbs: DBS,
   {
@@ -82,7 +82,7 @@ export const runContainerWithProxyAccess = async (
           environment: {
             ...npmVars,
             ...args.environment,
-            [DOCKER_MCP_ENDPOINT_ENV_VAR]:
+            [envNames.workflow.mcpEndpoint]:
               proxy.getBaseUrl(args.networkMode ?? "bridge") +
               "/mcp-proxy/" +
               secret,

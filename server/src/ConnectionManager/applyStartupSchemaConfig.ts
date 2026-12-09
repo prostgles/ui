@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { DBS } from "..";
 import { connectionManager } from "..";
 import type { ConnectionInsert } from "../connectionUtils/validateConnection";
@@ -8,9 +9,10 @@ import type { DB } from "prostgles-server/dist/Prostgles";
 import { getCliDatabaseConfig } from "../cli/getCliDatabaseConfig";
 import { isEmpty, pickKeys } from "prostgles-types";
 import { SHARED_LOGIN_FIELDS } from "../tableConfig/tableConfigDatabaseConfig";
+import { getCliServiceManagerConfig } from "../cli/loadCliServices";
 
 export const getStartupSchemaConfig = () => {
-  const configPath = process.env.PROSTGLES_UI_CONFIG;
+  const configPath = process.env[envNames.uiConfig];
   if (!configPath) return;
 
   const loadedSchemaConfig = loadSchemaConfig({
@@ -30,6 +32,10 @@ export const getStartupSchemaConfig = () => {
     configPath: loadedSchemaConfig.configPath,
     databaseUrl,
     schemaConfig,
+    services: getCliServiceManagerConfig(
+      loadedSchemaConfig.configPath,
+      schemaConfig.services,
+    ),
   };
 };
 

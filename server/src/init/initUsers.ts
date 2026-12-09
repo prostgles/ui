@@ -1,4 +1,5 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
+import { envNames } from "@common/envNames";
 import {
   ELECTRON_USER_AGENT,
   PASSWORDLESS_ADMIN_USERNAME,
@@ -8,13 +9,13 @@ import type { DB } from "prostgles-server/dist/initProstgles";
 import type { DBS, Users } from "..";
 import { makeSession } from "../authConfig/sessionUtils";
 import { getElectronConfig } from "../electronConfig";
-import { PRGL_PASSWORD, PRGL_USERNAME } from "../envVars";
+import { adminPassword, adminUsername } from "../envVars";
 import { getPasswordHash } from "@src/authConfig/authUtils";
 
 const EMPTY_PASSWORD = "";
 
 const NoInitialAdminPasswordProvided = Boolean(
-  !PRGL_USERNAME || !PRGL_PASSWORD,
+  !adminUsername || !adminPassword,
 );
 export const activePasswordlessAdminFilter = {
   username: PASSWORDLESS_ADMIN_USERNAME,
@@ -42,8 +43,8 @@ export const getPasswordlessAdmin = async (
  *
  */
 export const initUsers = async (db: DBS, _db: DB) => {
-  let username = PRGL_USERNAME,
-    password = PRGL_PASSWORD;
+  let username = adminUsername,
+    password = adminPassword;
 
   if (NoInitialAdminPasswordProvided) {
     username = PASSWORDLESS_ADMIN_USERNAME;
@@ -56,7 +57,7 @@ export const initUsers = async (db: DBS, _db: DB) => {
   if (!(await db.users.count({ username }))) {
     if (NoInitialAdminPasswordProvided) {
       console.warn(
-        `PRGL_USERNAME or PRGL_PASSWORD missing. Creating a passwordless admin user: ${username}`,
+        `${envNames.adminUsername} or ${envNames.adminPassword} missing. Creating a passwordless admin user: ${username}`,
       );
     }
 

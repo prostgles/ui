@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -24,7 +25,7 @@ export const startTemporaryDatabases = async ({
 }) => {
   await mkdir(path.dirname(logPath), { recursive: true });
   const configuredImage =
-    postgresImage ?? process.env.PROSTGLES_TEST_POSTGRES_IMAGE;
+    postgresImage ?? process.env[envNames.testPostgresImage];
   const dbDockerfile = path.join(configPath, "DB.Dockerfile");
   let image = configuredImage;
   if (!image && existsSync(dbDockerfile)) {
@@ -64,11 +65,11 @@ export const startTemporaryDatabases = async ({
     "--publish",
     "127.0.0.1::5432",
     "--env",
-    `POSTGRES_USER=${username}`,
+    `${envNames.postgresUser}=${username}`,
     "--env",
-    `POSTGRES_PASSWORD=${password}`,
+    `${envNames.postgresPassword}=${password}`,
     "--env",
-    "POSTGRES_DB=postgres",
+    `${envNames.postgresDatabase}=postgres`,
     image,
   ];
   const runResult = await runDocker(runArgs);

@@ -1,3 +1,4 @@
+import { workflowEnvNames } from "./workflowEnvNames";
 import ts from "typescript";
 import { callWorkflowProxy } from "./callWorkflowProxy";
 import { type DefineAgenticWorkflow } from "./defineAgenticWorkflow";
@@ -12,7 +13,7 @@ export const definitionHandler = async (
     usedTables,
   });
   console.log(
-    "Definitions sent to MCP proxy, exiting due to MODE=definitions-only",
+    `Definitions sent to MCP proxy, exiting due to ${workflowEnvNames.mode}=definitions-only`,
   );
   process.exit(0);
 };

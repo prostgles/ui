@@ -1,8 +1,9 @@
+import { workflowEnvNames } from "./workflowEnvNames";
 import {
   WORKFLOW_ENV_VARS,
   type ProxyCallData,
 } from "./defineAgenticWorkflowHandlers.types";
-const { DOCKER_MCP_ENDPOINT } = WORKFLOW_ENV_VARS;
+const mcpEndpoint = WORKFLOW_ENV_VARS[workflowEnvNames.mcpEndpoint];
 
 const startTime = Date.now();
 export const callWorkflowProxy = async (args: ProxyCallData) => {
@@ -47,7 +48,7 @@ export const callWorkflowProxy = async (args: ProxyCallData) => {
     args.type === "tool" ?
       [args.serverName, args.toolName].join("/")
     : args.type;
-  const result = await fetch(`${DOCKER_MCP_ENDPOINT}/${route}`, {
+  const result = await fetch(`${mcpEndpoint}/${route}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",

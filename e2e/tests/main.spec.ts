@@ -1,3 +1,4 @@
+import { envNames } from "../../common/envNames";
 import { chromium, expect, test, type Locator } from "./utils/fixtures";
 import type { Route } from "@playwright/test";
 import { generate } from "otplib";
@@ -99,7 +100,7 @@ test.use({
 test.describe.configure({ mode: "serial" });
 
 test.describe("Main test", () => {
-  if (process.env.ONLY_VIDEO) {
+  if (process.env[envNames.onlyVideo]) {
     test.skip();
   }
   let smtp: Awaited<ReturnType<typeof startMockSMTPServer>> | undefined;

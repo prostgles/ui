@@ -1,3 +1,6 @@
+import { envNames } from "@common/envNames";
+import { workflowInputsDisabled } from "@common/mcp/userInputSchema";
+import { getElectronConfig } from "@src/electronConfig";
 import {
   getUserInputFieldSchema,
   getUserInputJSONBValue,
@@ -26,6 +29,18 @@ export const validateUserInput = async (
       return {
         isValid: false,
         error: `Missing required user input: ${JSON.stringify(definition.title || key)}`,
+        inputKey: key,
+      } as const;
+    }
+    if (
+      "accessMode" in definition &&
+      value !== undefined &&
+      !getElectronConfig() &&
+      !process.env[envNames.workflowInputRoot]
+    ) {
+      return {
+        isValid: false,
+        error: workflowInputsDisabled,
         inputKey: key,
       } as const;
     }

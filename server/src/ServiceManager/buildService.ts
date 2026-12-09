@@ -1,16 +1,18 @@
+import { brokerSocket, callBroker } from "../DockerBroker/client";
+import { buildServiceImage } from "./serviceDockerCommands";
 import { filterArr } from "@common/llmUtils";
 import { getEntries } from "@common/utils";
-import {
-  executeDockerCommand,
-  type ExecutionResult,
-} from "@src/McpHub/DockerSandbox/executeDockerCommand";
-import { join, resolve } from "path";
+import type { ExecutionResult } from "@src/McpHub/DockerSandbox/executeDockerCommand";
 import { isEqual, pickKeys } from "prostgles-types";
 import { dockerInspect } from "./dockerInspect";
 import { getDockerBuildHash } from "./getDockerBuildHash";
 import { getSelectedConfigEnvs } from "./getSelectedConfigEnvs";
 import type { ServiceManager } from "./ServiceManager";
-import { OnServiceLogs, ServiceInstance } from "./ServiceManagerTypes";
+import {
+  resolveServiceBuildContext,
+  type OnServiceLogs,
+  type ServiceInstance,
+} from "./ServiceManagerTypes";
 import { getServiceDockerResources } from "@src/dockerRuntime";
 
 export async function buildService(
@@ -43,14 +45,15 @@ export async function buildService(
   if (!service) {
     throw new Error(`Service ${serviceName} not found in service registry`);
   }
-  const serviceCwd = resolve(
+  const serviceCwd = resolveServiceBuildContext(
     this.getServiceRoot(serviceName),
-    service.buildContext ?? join(serviceName, "src"),
+    serviceName,
+    service,
   );
 
   const { imageName } = getServiceDockerResources(serviceName);
 
-  const { buildArgs } = await getSelectedConfigEnvs(this, serviceName);
+  const { buildArgs, options } = await getSelectedConfigEnvs(this, serviceName);
   const buildHash = await getDockerBuildHash(serviceCwd, buildArgs);
   const buildLabels = {
     "prostgles-build-hash": buildHash,
@@ -61,7 +64,9 @@ export async function buildService(
     `${key}=${value}`,
   ]);
   const matchingDockerImage =
-    service.pullBaseImages ? undefined : await dockerInspect(imageName);
+    brokerSocket || service.pullBaseImages ?
+      undefined
+    : await dockerInspect(imageName);
   if (
     matchingDockerImage &&
     isEqual(
@@ -81,22 +86,22 @@ export async function buildService(
 
   const instance: ServiceInstance = {
     status: "building",
-    building: executeDockerCommand(
-      [
+    building: (brokerSocket ?
+      callBroker(
         "build",
-        ...(service.pullBaseImages ? ["--pull"] : []),
-        ...buildArgs,
-        "-t",
-        imageName,
-        ...labelArgs,
-        ".",
-      ],
-      {
-        timeout: 600_000,
-        signal: abortController.signal,
+        { service: serviceName, options },
+        abortController.signal,
+        onLogsCombined,
+      )
+    : buildServiceImage({
         cwd: serviceCwd,
-      },
-      onLogsCombined,
+        pull: !!service.pullBaseImages,
+        imageName,
+        buildArgs,
+        labelArgs,
+        signal: abortController.signal,
+        onLogs: onLogsCombined,
+      })
     )
       .then((result) => {
         this.getActiveService(serviceName, "building");

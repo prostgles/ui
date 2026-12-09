@@ -79,10 +79,8 @@ export const prostglesOnReady = async (
       const { serviceManager, isNew: isNewServiceManager } =
         await initializeServiceManager(db);
       const startupSchemaConfig = getStartupSchemaConfig();
-      if (isNewServiceManager && startupSchemaConfig?.schemaConfig.services) {
-        await serviceManager.addServices(
-          startupSchemaConfig.schemaConfig.services,
-        );
+      if (isNewServiceManager && startupSchemaConfig?.services) {
+        await serviceManager.addServices(startupSchemaConfig.services);
       }
       finishServiceSetup();
       await applyStartupSchemaConfig({

@@ -1,0 +1,30 @@
+services:
+  broker:
+    build:
+      context: .
+      target: app-broker
+    restart: unless-stopped
+    init: true
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    tmpfs:
+      - /tmp:size=64m,mode=1777,nosuid,nodev,noexec
+    environment:
+      PROSTGLES_BROKER_PROJECT: "${COMPOSE_PROJECT_NAME}"
+      HOME: /tmp
+      BUILDKIT_NO_CLIENT_TOKEN: "true"
+      PROSTGLES_WORKFLOW_INPUT_ROOT: "${PROSTGLES_WORKFLOW_INPUT_ROOT:+/workflow-inputs}"
+      PROSTGLES_WORKFLOW_INPUT_VOLUME: "${COMPOSE_PROJECT_NAME}_workflow-inputs"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - broker-control:/run/prostgles-broker
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "const s=require('node:net').connect('/run/prostgles-broker/control.sock',()=>s.end());s.on('error',()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 5

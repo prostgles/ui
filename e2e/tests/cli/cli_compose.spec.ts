@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 import { expect, test } from "@playwright/test";
 import {
   createTestDeployment,
@@ -26,9 +27,9 @@ import { parse } from "../../../server/node_modules/dotenv";
 import {
   createConfigTestProject,
   redirectConfigTestFetch,
+  writeTestWorkflow,
 } from "../utils/createConfigTestProject";
 import { Client } from "pg";
-import ts from "../../../server/node_modules/typescript";
 import type {
   SchemaConfig,
   LLMCred,
@@ -38,7 +39,10 @@ import {
   DEFAULT_AGENT_MODEL,
 } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 import { parseOpenAIResponse } from "../../../server/dist/server/src/serverFunctions/askLLM/openAIResponses";
-import { getDockerRuntime } from "../../../server/dist/server/src/dockerRuntime";
+import {
+  getDockerRuntime,
+  getServiceDockerResources,
+} from "../../../server/dist/server/src/dockerRuntime";
 
 type RunOptions = {
   capture?: boolean;
@@ -120,42 +124,18 @@ childProcess.spawn = function (...args) {
 });
 
 test("dev ignores generated workflow declarations and reloads workflow source edits", async () => {
-  const config = {
-    id: "workflow-dev-reload",
-    workflows: { example: { source: "src/workflows/example.ts" } },
-  };
   const configPath = createConfigTestProject(
-    config,
+    { id: "workflow-dev-reload" },
     test.info().outputPath("config"),
   );
-  const workflowDirectory = join(configPath, "src/workflows");
-  mkdirSync(workflowDirectory, { recursive: true });
-  writeFileSync(
-    join(configPath, "src/index.ts"),
-    `export default ${JSON.stringify(config)};`,
-  );
-  writeFileSync(
-    join(configPath, "tsconfig.json"),
-    JSON.stringify({
-      compilerOptions: {
-        target: "ES2022",
-        module: "commonjs",
-        outDir: "build",
-        types: ["node"],
-        skipLibCheck: true,
-      },
-      include: ["src/index.ts"],
-    }),
-  );
-  const sourcePath = join(workflowDirectory, "example.ts");
   const declarationPath = join(configPath, "generated/workflows.d.ts");
   const workflowSource = `import { defineAgenticWorkflow } from "#prostgles/workflow";
-void defineAgenticWorkflow(
+export const workflow = defineAgenticWorkflow(
   { name: "Dev reload test", containerConfiguration: { timeout: 60_000 } },
   async () => {},
 );
 `;
-  writeFileSync(sourcePath, workflowSource);
+  const sourcePath = writeTestWorkflow(configPath, "example", workflowSource);
   const child = spawn(
     process.execPath,
     [
@@ -166,7 +146,7 @@ void defineAgenticWorkflow(
       "--temp-db",
     ],
     {
-      env: { ...process.env, PROSTGLES_UI_PORT: "0" },
+      env: { ...process.env, [envNames.uiPort]: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -190,7 +170,7 @@ void defineAgenticWorkflow(
       "export declare const defineAgenticWorkflow",
     );
     /* Generated type changes must not restart the server that writes them. */
-    writeFileSync(declarationPath, "export {};\n");
+    appendFileSync(declarationPath, "\n");
     await new Promise((resolve) => setTimeout(resolve, 5_000));
     expect(logs.split("express listening on port").length - 1).toBe(1);
     writeFileSync(
@@ -332,9 +312,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
   expect(readFileSync(join(appRoot, "src/jobs/jobs.ts"), "utf8")).toContain(
     "export const jobs = {};",
   );
-  expect(readdirSync(join(appRoot, "src/workflows"))).toEqual([
-    "tsconfig.json",
-  ]);
+  expect(readdirSync(join(appRoot, "src/workflows"))).toEqual(["workflows.ts"]);
   const agentInstructions = readFileSync(join(appRoot, "AGENTS.md"), "utf8");
   expect(agentInstructions).toContain(
     "import `defineAgenticWorkflow` from `#prostgles/workflow`",
@@ -445,7 +423,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import type { TableHooks, ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../../generated/DBGeneratedSchema";
-    import type { services } from "../../serviceManager";
+    import type { services } from "../../services/services";
     export const tasksTableHooks = {
       afterEach: [{ commands: { insert: 1 }, validate: async ({ row, context }) => {
         await context.serviceManager.getServiceWithRetries("myService");
@@ -459,7 +437,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import type { TableHooks, ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
-    import type { services } from "../serviceManager";
+    import type { services } from "../services/services";
     import { tasksTableHooks as tasks } from "./tasks/tasks.tableHooks";
     export const tableHooks = {
       tasks,
@@ -471,7 +449,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import { createJobDefiner, type ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
-    import type { services } from "../serviceManager";
+    import type { services } from "../services/services";
     export const defineJob = createJobDefiner<DBGeneratedSchema, ProstglesContext<typeof services>>();
   `,
   );
@@ -510,13 +488,49 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
   `,
   );
   const workflowSource = `import { defineAgenticWorkflow } from "#prostgles/workflow";
-    void defineAgenticWorkflow({ name: "Process task" }, async () => {});`;
-  writeFileSync(
-    join(appRoot, "generated/workflows.d.ts"),
-    `export declare const defineAgenticWorkflow: (config: { name: string }, run: () => Promise<void>) => Promise<void>;`,
-  );
+    export const workflow = defineAgenticWorkflow({
+      name: "Process task", containerConfiguration: { timeout: 1000 },
+      userInput: { title: { type: "string" }, priority: { enum: ["high", "low"], defaultValue: "low" } },
+    }, async () => {});`;
   writeModule("workflows/processTask.workflow.ts", workflowSource);
-  writeModule("workflows/reports/monthly.workflow.ts", workflowSource);
+  writeModule(
+    "workflows/monthly/monthly.workflow.ts",
+    workflowSource.replace(
+      'title: { type: "string" }',
+      'month: { type: "number" }',
+    ),
+  );
+  writeFileSync(
+    join(appRoot, "src/workflows/monthly/package.json"),
+    JSON.stringify({
+      name: "monthly-report",
+      dependencies: { cheerio: "1.1.2" },
+    }),
+  );
+  writeModule(
+    "workflows/workflows.ts",
+    `export const workflows = {
+    processTask: () => import("./processTask.workflow.js"),
+    monthly: () => import("./monthly/monthly.workflow.js"),
+  };`,
+  );
+  writeModule(
+    "jobs/workflowInputs.ts",
+    `
+    import { createWorkflowJobDefiner } from "@prostgles/app";
+    import type { workflows } from "../workflows/workflows";
+    import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
+    const defineJob = createWorkflowJobDefiner<DBGeneratedSchema, typeof workflows>();
+    const trigger = { type: "row", table: "tasks", on: ["insert"] } satisfies import("prostgles-server").RowTrigger<DBGeneratedSchema, "tasks">;
+    defineJob({ trigger, workflow: { key: "processTask", getInput: ({ row }) => ({ title: String(row.id) }) } });
+    /* @ts-expect-error The monthly workflow requires a numeric month. */
+    defineJob({ trigger, workflow: { key: "monthly", getInput: () => ({ title: "May" }) } });
+    /* @ts-expect-error Workflow inputs reject unknown fields alongside valid ones. */
+    defineJob({ trigger, workflow: { key: "processTask", getInput: () => ({ title: "Run", extra: true }) } });
+    /* @ts-expect-error A defaulted enum still restricts supplied values. */
+    defineJob({ trigger, workflow: { key: "processTask", getInput: () => ({ title: "Run", priority: "later" }) } });
+  `,
+  );
   writeModule(
     "workspaces/task-overview.workspace.ts",
     `
@@ -537,38 +551,6 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `import { taskOverviewWorkspace } from "./task-overview.workspace";
     ${readFileSync(join(appRoot, "src", workspacesPath), "utf8").replace("= [];", "= [taskOverviewWorkspace];")}`,
   );
-  await test.step("workflow editor config resolves the shared SDK in nested folders", () => {
-    const workflowTsconfigPath = join(appRoot, "src/workflows/tsconfig.json");
-    const workflowTsconfig = ts.getParsedCommandLineOfConfigFile(
-      workflowTsconfigPath,
-      {},
-      {
-        ...ts.sys,
-        onUnRecoverableConfigFileDiagnostic: (diagnostic) => {
-          throw new Error(
-            ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-          );
-        },
-      },
-    );
-    if (!workflowTsconfig) throw new Error("Workflow tsconfig was not loaded");
-    expect(workflowTsconfig.errors).toEqual([]);
-    expect(workflowTsconfig.options.noEmit).toBe(true);
-    expect(workflowTsconfig.fileNames).toEqual(
-      expect.arrayContaining([
-        join(appRoot, "src/workflows/processTask.workflow.ts"),
-        join(appRoot, "src/workflows/reports/monthly.workflow.ts"),
-      ]),
-    );
-    const diagnostics = ts.getPreEmitDiagnostics(
-      ts.createProgram(workflowTsconfig.fileNames, workflowTsconfig.options),
-    );
-    expect(
-      diagnostics.map((diagnostic) =>
-        ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
-      ),
-    ).toEqual([]);
-  });
   writeModule(
     "accessControl/task-readers.accessControl.ts",
     `
@@ -588,7 +570,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import { createFunctionsDefinerWithContext, createJobControlFunctionDefiner, defineFunction, type ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
-    import type { services } from "../serviceManager";
+    import type { services } from "../services/services";
     import { processTaskJob } from "../jobs/processTask.job";
     const defineFunctions = createFunctionsDefinerWithContext<DBGeneratedSchema, ProstglesContext<typeof services>>();
     const defineJobControl = createJobControlFunctionDefiner<DBGeneratedSchema, ProstglesContext<typeof services>>()({ processTask: processTaskJob });
@@ -615,7 +597,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import { createFunctionGroupDefinerWithContext, type ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
-    import type { services } from "../serviceManager";
+    import type { services } from "../services/services";
     import { taskFunctions } from "./task.functions";
     const defineGroup = createFunctionGroupDefinerWithContext<DBGeneratedSchema, ProstglesContext<typeof services>>();
     export const taskFunctionGroup = defineGroup({
@@ -659,11 +641,28 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     encoding: "utf8",
   });
   expect(build.status, build.stdout + build.stderr).toBe(0);
-  expect(readdirSync(join(appRoot, "build/src"))).not.toContain("workflows");
+  expect(readdirSync(join(appRoot, "build/src/workflows"))).toContain(
+    "workflows.js",
+  );
   const { default: builtConfig } = createRequire(join(appRoot, "package.json"))(
     "./build/src/index.js",
   ) as { default: SchemaConfig };
   expect(builtConfig.workspaces).toMatchObject([{ name: "Task overview" }]);
+  const { loadCliServices } =
+    await import("../../../server/dist/server/src/cli/loadCliServices");
+  expect(loadCliServices(appRoot)?.services).toBe(builtConfig.services);
+  const { getCliWorkflows } =
+    await import("../../../server/dist/server/src/cli/getCliWorkflows");
+  expect(getCliWorkflows(appRoot, builtConfig.workflows ?? {})).toEqual({
+    processTask: {
+      source: join("src", "workflows", "processTask.workflow.ts"),
+      packageDependencies: undefined,
+    },
+    monthly: {
+      source: join("src", "workflows", "monthly", "monthly.workflow.ts"),
+      packageDependencies: { cheerio: "1.1.2" },
+    },
+  });
 
   await test.step("annotated configs preserve service types in hooks and jobs", () => {
     const originalConfig = readFileSync(join(appRoot, "src/index.ts"), "utf8");
@@ -673,12 +672,12 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
       import type { SchemaConfig } from "@prostgles/app";
       import type { SessionUser } from "prostgles-server";
       import type { DBGeneratedSchema } from "../generated/DBGeneratedSchema";
-      import { serviceManagerConfig, services } from "./serviceManager";
+      import { services } from "./services/services";
       import { jobs } from "./jobs/jobs";
 
       const config: SchemaConfig<DBGeneratedSchema, SessionUser, typeof services> = {
         id: "module-conventions",
-        services: serviceManagerConfig,
+        services,
         jobs: { definitions: jobs },
         tableConfigMigrations: { baseline: 0 },
       };
@@ -739,6 +738,14 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     [
       "migrations/4_invalid_args.migration.ts",
       "export default (input: string) => { void input; };",
+    ],
+    [
+      "workflows/workflows.ts",
+      `export const workflows = {
+      processTask: () => import("./processTask.workflow.js"),
+      monthly: () => import("./monthly/monthly.workflow.js"),
+      other: () => import("./processTask.workflow.js"),
+    };`,
     ],
     ["workflows/missingSuffix.ts", workflowSource],
     [
@@ -919,6 +926,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
   expect(lint.stdout).toContain('Expected named export "wrongJob"');
   expect(lint.stdout).toContain("imported from inline.job.ts");
   expect(lint.stdout).toContain("imported from other.job.ts");
+  expect(lint.stdout).toContain("map each key to () => import");
   expect(lint.stdout).toContain("Use the .workflow.ts suffix");
   expect(lint.stdout).toContain(
     "Workflow files must call defineAgenticWorkflow",
@@ -2240,8 +2248,8 @@ test("Compose loads custom app settings from .env and applies container override
         encoding: "utf8",
         env: {
           ...process.env,
-          PROSTGLES_UI_PORT: uiPort,
-          PROSTGLES_DOCKER_PORT: dockerPort,
+          [envNames.uiPort]: uiPort,
+          [envNames.dockerPort]: dockerPort,
         },
       },
     );
@@ -2251,7 +2259,7 @@ test("Compose loads custom app settings from .env and applies container override
           environment: {
             BILLING_REGION: "eu-west-1",
             NODE_ENV: "production",
-            PROSTGLES_UI_PORT: String(target),
+            [envNames.uiPort]: String(target),
           },
           ports: [{ published, target }],
         },
@@ -2279,15 +2287,15 @@ test("Compose and the app derive both Docker networks from the instance ID", asy
         encoding: "utf8",
         env: {
           ...process.env,
-          PROSTGLES_INSTANCE_ID: configuredInstanceId,
-          PROSTGLES_DOCKER_DB_PASSWORD: "test",
-          PRGL_PASSWORD: "test",
+          [envNames.instanceId]: configuredInstanceId,
+          [envNames.dockerDbPassword]: "test",
+          [envNames.adminPassword]: "test",
         },
       },
     );
     const { networkName, internalNetworkName, mcpHostname } = getDockerRuntime({
-      IS_DOCKER: "yes",
-      PROSTGLES_INSTANCE_ID: instanceId,
+      [envNames.isDocker]: "yes",
+      [envNames.instanceId]: instanceId,
     });
     expect(networkName).toBe(`${instanceId}-runtime`);
     expect(internalNetworkName).toBe(`${instanceId}-runtime-internal`);
@@ -2319,6 +2327,9 @@ test("runs a generated config project with temporary databases and Docker Compos
   const configId = `compose-${Date.now()}`;
   const appRoot = join(testRoot, configId);
   const packageArchive = join(testRoot, "prostgles.tgz");
+  const workflowInputRoot = join(testRoot, "workflow-inputs");
+  mkdirSync(workflowInputRoot);
+  writeFileSync(join(workflowInputRoot, "receipt.txt"), "selected receipt");
   const serviceContainer = `${configId}-service-my-service`;
   const webSearchContainer = `${configId}-service-web-search-searxng`;
   const freePort = await new Promise<number>((resolvePromise, reject) => {
@@ -2338,8 +2349,9 @@ test("runs a generated config project with temporary databases and Docker Compos
   });
   const environment = {
     ...process.env,
-    PROSTGLES_DOCKER_PORT: String(freePort),
-    PROSTGLES_INSTANCE_ID: configId,
+    [envNames.dockerPort]: String(freePort),
+    [envNames.workflowInputRoot]: workflowInputRoot,
+    [envNames.instanceId]: configId,
   };
   const run = (command: string, args: string[], options: RunOptions = {}) =>
     new Promise<{ stderr: string; stdout: string }>(
@@ -2455,17 +2467,23 @@ test("runs a generated config project with temporary databases and Docker Compos
     writeFileSync(packageFile, `${JSON.stringify(packageConfig, null, 2)}\n`);
 
     await run("npm", ["install", "--no-audit", "--no-fund"], { capture: true });
+    const runtimeEnvName = "TEST_APP_RUNTIME_ONLY";
+    appendFileSync(join(appRoot, ".env"), `\n${runtimeEnvName}=${configId}\n`);
     writeFileSync(
       join(appRoot, "src/index.ts"),
       `import { createFunctionGroupDefinerWithContext, defineConfig, defineFunction } from "@prostgles/app";
        import type { ProstglesContext } from "@prostgles/app";
-       import { serviceManagerConfig, services } from "./serviceManager";
+       import { services } from "./services/services";
+
+       if (process.env[${JSON.stringify(runtimeEnvName)}] !== ${JSON.stringify(configId)}) {
+         throw new Error("The app config requires a runtime environment variable");
+       }
 
        const defineFunctionGroup = createFunctionGroupDefinerWithContext<void, ProstglesContext<typeof services>>();
 
        export default defineConfig()({
          id: ${JSON.stringify(configId)},
-         services: serviceManagerConfig,
+         services,
          llmCredentials: undefined,
          tableConfig: {},
          functions: {
@@ -2605,21 +2623,56 @@ test("runs a generated config project with temporary databases and Docker Compos
       "the generated app",
     );
 
-    /* A workflow container can resolve the app's MCP proxy on its isolated network. */
+    /* The app can run a workflow through the broker with no host Docker socket. */
     const appServerPath = "./node_modules/@prostgles/app/dist/server/src";
-    await run("docker", [
+    const brokerCheckArgs = [
       "compose",
       "exec",
       "-T",
       "app",
-      "sh",
-      "-ec",
-      `network=$(node -p 'require("${appServerPath}/McpHub/DockerSandbox/getDockerRunArgs").getNetworkName("bridge-internal")')
-       hostname=$(node -p 'require("${appServerPath}/dockerRuntime").getDockerRuntime().mcpHostname')
-       test "$(docker network inspect --format '{{.Internal}}' "$network")" = true
-       image=$(docker inspect --format '{{.Image}}' "$HOSTNAME")
-       docker run --rm --network "$network" "$image" node -e 'require("node:dns").promises.lookup(process.argv[1])' "$hostname"`,
-    ]);
+      "node",
+      "-e",
+      `const assert = require("node:assert/strict");
+       const { existsSync } = require("node:fs");
+       const { callBroker } = require("${appServerPath}/DockerBroker/client");
+       const { createContainer } = require("${appServerPath}/McpHub/DockerSandbox/createContainer");
+       (async () => {
+         assert.equal(existsSync("/var/run/docker.sock"), false);
+         await assert.rejects(callBroker("stop", { service: "db" }), /not registered/);
+         await assert.rejects(callBroker("sandbox", { files: {}, networkMode: "host" }), /Invalid sandbox/);
+         await assert.rejects(callBroker("sandbox", { files: {}, memory: "2g" }), /Sandbox limits/);
+         const files = { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["nslookup", "app"]' };
+         const job = await createContainer("workflow-check", { files, networkMode: "bridge-internal" });
+         assert.equal(job.exitCode, 0, JSON.stringify(job.log));
+         const inputJob = {
+           files: { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["cat", "/inputs/receipt"]' },
+           volumes: [{ host: "/workflow-inputs/receipt.txt", container: "/inputs/receipt", readOnly: true }],
+         };
+         const receipt = await callBroker("sandbox", inputJob);
+         assert.equal(receipt.exitCode, 0, JSON.stringify(receipt.log));
+         assert.match(JSON.stringify(receipt.log), /selected receipt/);
+         inputJob.volumes[0].host = "/unrelated/receipt.txt";
+         await assert.rejects(callBroker("sandbox", inputJob), /Invalid workflow input/);
+         const service = "myService";
+         try {
+           const built = await callBroker("build", { service, options: {} });
+           assert.equal(built.exitCode, 0, JSON.stringify(built.log));
+           const running = callBroker("run", { service, options: {} });
+           const { containerName } = require("${appServerPath}/dockerRuntime").getServiceDockerResources(service);
+           const ready = async () => {
+             for (let i = 0; i < 60; i++) {
+               if (await fetch("http://" + containerName + ":8080/health").then(r => r.ok, () => false)) return;
+               await new Promise(resolve => setTimeout(resolve, 250));
+             }
+             throw new Error("Service did not become healthy");
+           };
+           await Promise.race([ready(), running.then(result => { throw new Error(JSON.stringify(result.log)); })]);
+           await callBroker("stop", { service });
+           await running;
+         } finally { await callBroker("stop", { service }); }
+       })().catch(error => { console.error(error); process.exitCode = 1; });`,
+    ];
+    await run("docker", brokerCheckArgs, { capture: true });
 
     // Verify the app image includes working PostgreSQL backup/restore tools.
     const backupRestore = await run(
@@ -2694,9 +2747,15 @@ test("runs a generated config project with temporary databases and Docker Compos
         "--remove-orphans",
       ]).catch(() => undefined);
     }
-    await run("docker", ["image", "rm", serviceContainer, webSearchContainer], {
-      capture: true,
-    }).catch(() => undefined);
+    const brokerServiceImage = getServiceDockerResources("myService", {
+      ...environment,
+      [envNames.brokerProcess]: "yes",
+    }).imageName;
+    await run(
+      "docker",
+      ["image", "rm", serviceContainer, webSearchContainer, brokerServiceImage],
+      { capture: true },
+    ).catch(() => undefined);
     rmSync(testRoot, { force: true, recursive: true });
   }
 });
@@ -2729,7 +2788,7 @@ const checkTemporaryDatabases = async (
   const environment = readFileSync(envPath, "utf8");
   writeFileSync(
     envPath,
-    "PROSTGLES_PG_SERVER_URL=invalid\nPROSTGLES_STATE_DB_NAME=invalid\nPROSTGLES_APP_DB_NAME=invalid\n",
+    `${environment}\nPROSTGLES_PG_SERVER_URL=invalid\nPROSTGLES_STATE_DB_NAME=invalid\nPROSTGLES_APP_DB_NAME=invalid\n`,
   );
   try {
     for (const mode of ["dev", "start"] as const) {
@@ -2738,10 +2797,10 @@ const checkTemporaryDatabases = async (
         detached: true,
         env: {
           ...process.env,
-          PROSTGLES_UI_PORT: String(port),
-          PROSTGLES_PG_SERVER_URL: "invalid",
-          PROSTGLES_STATE_DB_NAME: "invalid",
-          PROSTGLES_APP_DB_NAME: "invalid",
+          [envNames.uiPort]: String(port),
+          [envNames.pgServerUrl]: "invalid",
+          [envNames.stateDbName]: "invalid",
+          [envNames.appDbName]: "invalid",
         },
         stdio: ["ignore", "pipe", "pipe"],
       });

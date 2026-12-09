@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import {
   getConnectionDetails,
@@ -130,7 +131,7 @@ export const testDBConnection = (
 
         let prostgles_error_hint = "";
         if (
-          process.env.IS_DOCKER &&
+          process.env[envNames.isDocker] &&
           localHosts.includes(validatedConnection.db_host)
         ) {
           prostgles_error_hint = [

@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import type {
   GeoJsonLayer,
@@ -1510,6 +1511,205 @@ test("Map hovers show inline summary fields and SQL values without popup control
   }
 });
 
+test("Map color rules match table and SQL values and keep the layer color as fallback", async ({
+  page,
+}) => {
+  const configId = "map-color-rules-e2e";
+  const deployment = await createTestDeployment({
+    configId,
+    configPath: createConfigTestProject({
+      id: configId,
+      onInitSQL: "CREATE EXTENSION IF NOT EXISTS postgis",
+      tableConfig: {
+        map_markers: {
+          columns: {
+            id: "integer PRIMARY KEY",
+            category: "text",
+            score: "bigint",
+            location: "geometry(Point, 4326)",
+          },
+        },
+      },
+      workspaces: [
+        {
+          name: "Map color rules",
+          layout: {
+            id: "root",
+            type: "col",
+            size: 1,
+            items: [
+              {
+                id: "markers",
+                type: "item",
+                tableName: "map_markers",
+                viewType: "map",
+                size: 1,
+              },
+            ],
+          },
+          windows: [
+            {
+              id: "markers",
+              type: "map",
+              layers: [
+                {
+                  type: "local-table",
+                  table_name: "map_markers",
+                  geoColumn: "location",
+                },
+                {
+                  type: "sql",
+                  sql: `SELECT score AS "Style value", ST_Translate(location, 0, 0.25) AS location FROM map_markers`,
+                  geoColumn: "location",
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    }),
+    logPath: test.info().outputPath("map-color-rules-server.log"),
+    seed: async ({ stateDatabase, projectDatabase }) => {
+      await projectDatabase.query(`
+        INSERT INTO map_markers VALUES
+          (1, 'Harbour', 9007199254740993, ST_Point(-0.25, 0, 4326)),
+          (2, NULL, 9007199254740992, ST_Point(0, 0, 4326)),
+          (3, 'Other', 0, ST_Point(0.25, 0, 4326))`);
+      await stateDatabase.query(
+        `UPDATE links SET options = options || $1
+         WHERE options->'dataSource'->>'type' = 'local-table'`,
+        [
+          {
+            mapColorMode: { type: "fixed", colorArr: [20, 30, 40, 255] },
+          } satisfies Pick<
+            Extract<DBSSchema["links"]["options"], { type: "map" }>,
+            "mapColorMode"
+          >,
+        ],
+      );
+      await stateDatabase.query(
+        "UPDATE windows SET options = options || $1 WHERE type = 'map'",
+        [
+          {
+            latitude: 0,
+            longitude: 0,
+            zoom: 8,
+            extent: [-1, -1, 1, 1],
+            extentBehavior: "freeRoam",
+            tileURLs: [],
+          } satisfies WindowData<"map">["options"],
+        ],
+      );
+    },
+  });
+  try {
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    const canvas = page.locator(".DeckGLMapDiv canvas");
+    const getLayerColors = () =>
+      canvas.evaluate((element: HTMLCanvasElement) => {
+        const colors: Record<string, number[][]> = {};
+        for (const layer of element._deckgl?.props.layers ?? []) {
+          if (!layer || !("props" in layer)) continue;
+          const { data, getFillColor } = (layer as GeoJsonLayer).props;
+          if (
+            !data ||
+            typeof data !== "object" ||
+            !("features" in data) ||
+            typeof getFillColor !== "function"
+          )
+            continue;
+          const source = data.features[0]?.properties?.type;
+          if (source !== "table" && source !== "sql") continue;
+          colors[source] = data.features
+            .flatMap((feature, index) =>
+              feature.geometry.type === "Point" ?
+                [
+                  {
+                    longitude: feature.geometry.coordinates[0] ?? 0,
+                    color: Array.from(
+                      getFillColor(feature, {
+                        index,
+                        data: data.features,
+                        target: [],
+                      }),
+                    ).slice(0, 3),
+                  },
+                ]
+              : [],
+            )
+            .sort((first, second) => first.longitude - second.longitude)
+            .map(({ color }) => color);
+        }
+        return colors;
+      });
+    await expect
+      .poll(
+        async () => Object.keys(await getLayerColors()).sort(),
+        TWENTY_SECONDS_OR_MORE,
+      )
+      .toEqual(["sql", "table"]);
+    const originalColors = await getLayerColors();
+    const legend = page.locator(".DataLayerManager_Legend .LayerQuery");
+    const tableStyle = legend
+      .filter({ hasText: "map_markers (location)" })
+      .getByTitle("Layer styling");
+    const sqlStyle = legend
+      .filter({ hasNotText: "map_markers (location)" })
+      .getByTitle("Layer styling");
+    const selectColorColumn = async (columnName: string) => {
+      await page
+        .getByRole("button", { name: "Single color", exact: true })
+        .click();
+      await getSearchListItem(page, { dataKey: columnName }).click();
+    };
+    const addRule = () =>
+      page.getByRole("button", { name: "Add rule" }).click();
+    const applyColors = () =>
+      page.getByRole("button", { name: "Apply colors" }).click();
+
+    await tableStyle.click();
+    await selectColorColumn("category");
+    await addRule();
+    await page.getByLabel("Match value").fill("Harbour");
+    await page.getByTitle("Rule color", { exact: true }).click();
+    await page.getByTitle("#EF4444", { exact: true }).click();
+    await addRule();
+    await page.getByTitle("Set to null").last().click();
+    await applyColors();
+    const tableColors = [
+      [239, 68, 68],
+      [255, 107, 44],
+      originalColors.table?.[2],
+    ];
+    await expect
+      .poll(getLayerColors)
+      .toEqual({ ...originalColors, table: tableColors });
+
+    await sqlStyle.click();
+    await selectColorColumn("Style value");
+    await addRule();
+    await page.getByLabel("Match value").fill("9007199254740993");
+    await applyColors();
+    const sqlColors = [[46, 125, 255], ...originalColors.sql!.slice(1)];
+    const configuredColors = { table: tableColors, sql: sqlColors };
+    await expect.poll(getLayerColors).toEqual(configuredColors);
+    await page.reload();
+    await expect
+      .poll(getLayerColors, TWENTY_SECONDS_OR_MORE)
+      .toEqual(configuredColors);
+
+    await tableStyle.click();
+    await page.getByTitle("Reset selection", { exact: true }).click();
+    await applyColors();
+    await expect
+      .poll(getLayerColors)
+      .toEqual({ ...originalColors, sql: sqlColors });
+  } finally {
+    await deployment.dispose();
+  }
+});
+
 test("Time chart tooltips survive SVG captures in both themes", async ({
   page,
 }) => {
@@ -1592,7 +1792,7 @@ test("Time chart tooltips survive SVG captures in both themes", async ({
 });
 
 test("Table tests", async ({ page }) => {
-  test.skip(!!process.env.ONLY_VIDEO, "Only recording videos");
+  test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
   const configId = "table-views-e2e";
   const deployment = await createTestDeployment({
     configId,

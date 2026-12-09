@@ -168,7 +168,7 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
               /** Get client download speed */
               const downloadStart = Date.now();
 
-              const select = getMapSelect(q, table, this.props.myLinks);
+              const select = getMapSelect(q, table);
               const selectGeoJson = { select: pickKeys(select, ["l"]) };
               const oneRow = await tableHandler.findOne(
                 f.finalFilter,

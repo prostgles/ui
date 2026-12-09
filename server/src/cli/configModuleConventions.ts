@@ -3,7 +3,7 @@ import type {
   ServerFunctionDefinition,
   SessionUser,
 } from "prostgles-server";
-import type { ProstglesService, ServiceRegistry } from "../services";
+import type { ServiceRegistry } from "../services";
 import type {
   SchemaConfig,
   SchemaConfigAccessControl,
@@ -75,7 +75,7 @@ export const configModuleConventions: readonly {
   {
     folder: "services",
     type: "service",
-    aggregateName: undefined,
+    aggregateName: "services",
     legacySuffix: undefined,
   },
   {
@@ -102,6 +102,6 @@ export type ConfigModuleTypes<Schema, Services extends ServiceRegistry> = {
   >[string];
   functions: ConfigModuleTypes<Schema, Services>["functionGroup"]["functions"];
   function: ServerFunctionDefinition;
-  service: ProstglesService;
+  service: ServiceRegistry;
   workspace: NonNullable<SchemaConfig<Schema>["workspaces"]>[number];
 };

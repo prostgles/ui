@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 import * as assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -3318,13 +3319,13 @@ test("CLI text extraction persists Docling profiling without annotations", async
           enable: true,
         });
         await assertServiceOpenApi("documents", documentsService, {
-          PROSTGLES_INSTANCE_ID: otherDeployment.instanceId,
+          [envNames.instanceId]: otherDeployment.instanceId,
         });
       } finally {
         await otherDeployment.dispose();
       }
       await assertServiceOpenApi("documents", documentsService, {
-        PROSTGLES_INSTANCE_ID: deployment!.instanceId,
+        [envNames.instanceId]: deployment!.instanceId,
       });
     });
     const { timings } = extractionJob.output;

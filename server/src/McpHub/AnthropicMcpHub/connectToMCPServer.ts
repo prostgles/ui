@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { tout } from "@src/utils/tout";
@@ -62,6 +63,11 @@ export const connectToMCPServer = async ({
       return { success: true, connection };
     }
 
+    if (process.env[envNames.isDocker] && parameters.command === "docker") {
+      throw new Error(
+        "Docker-based stdio MCP servers are unavailable in Compose.",
+      );
+    }
     playwrightOutput = await getPlaywrightOutputDirectory(parameters);
     const transport = new StdioClientTransport({
       command: parameters.command,

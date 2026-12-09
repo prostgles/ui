@@ -1,3 +1,5 @@
+import { workflowInputsDisabled } from "@common/mcp/userInputSchema";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { UserInputItem } from "@common/mcp/userInputSchema";
 import Btn from "@components/Btn";
 import { FileTree } from "@components/FileTree/FileTree";
@@ -23,6 +25,10 @@ export const UserInputFile = ({
   labelStyle: React.CSSProperties;
   onChange: (value: unknown) => void;
 }) => {
+  const { serverState } = usePrgl();
+  if (!serverState.isElectron && !serverState.workflowFileInputsEnabled) {
+    return <InfoRow>{workflowInputsDisabled}</InfoRow>;
+  }
   const currentValue =
     typeof rawValue === "string" ? rawValue
     : Array.isArray(rawValue) ?

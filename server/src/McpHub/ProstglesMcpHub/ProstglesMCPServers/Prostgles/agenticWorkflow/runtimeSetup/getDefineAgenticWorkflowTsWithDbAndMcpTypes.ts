@@ -1,3 +1,4 @@
+import { workflowEnvNames } from "../runtimeSdk/workflowEnvNames";
 import type { DBS } from "@src/index";
 import { getToolTypescriptSchemas } from "./getToolTypescriptSchemas";
 import { END_OF_SCHEMA_PLACEHOLDER } from "../runtimeSdk/defineAgenticWorkflow";
@@ -182,6 +183,8 @@ export const getAgenticWorkflowFiles = async (
     });
   return {
     ...Object.fromEntries(allFilesInDirectory),
+    /* The standalone SDK cannot import from the server's shared source. */
+    "workflowEnvNames.ts": `export const workflowEnvNames = ${JSON.stringify(workflowEnvNames, null, 2)} as const;\n`,
     [WORKFLOW_SDK_FILE_NAME]: defineAgenticWorkflowTsWithSchemas,
     "defineAgenticWorkflowHandlers.ts": defineAgenticWorkflowHandlersTs,
   };

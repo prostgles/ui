@@ -1,3 +1,4 @@
+import { envNames } from "../../../common/envNames";
 export enum USERS {
   test_user = "test_user",
   default_user = "default_user",
@@ -9,7 +10,7 @@ export enum USERS {
 }
 export const TEST_DB_NAME = "Prostgles UI automated tests database";
 
-export const localNoAuthSetup = !!process.env.PRGL_DEV_ENV;
+export const localNoAuthSetup = !!process.env[envNames.devEnv];
 export const QUERIES = {
   orders: `CREATE TABLE orders ( id SERIAL PRIMARY KEY, user_id UUID NOT NULL, status TEXT );`,
 };

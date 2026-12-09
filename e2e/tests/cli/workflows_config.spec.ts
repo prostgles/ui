@@ -7,11 +7,11 @@ import {
   createJobControlFunctionDefiner,
   type ProstglesContext,
   type SchemaConfig,
+  type WorkflowRegistry,
 } from "../../../server/dist/server/src/schemaConfig";
 import {
   appendFileSync,
   existsSync,
-  mkdirSync,
   readFileSync,
   writeFileSync,
 } from "node:fs";
@@ -25,6 +25,7 @@ import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import {
   createConfigTestProject,
   redirectConfigTestFetch,
+  writeTestWorkflow,
 } from "../utils/createConfigTestProject";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 
@@ -104,7 +105,7 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   >["definitions"];
   const defineJob = createWorkflowJobDefiner<
     NoticeSchema,
-    keyof typeof noticeWorkflows
+    Pick<WorkflowRegistry, "updateNotice">
   >();
   const definitions = {
     ordinary: createJobDefiner<NoticeSchema, ProstglesContext>()({
@@ -150,16 +151,16 @@ test("declared scheduled workflows run as their owner and ordinary jobs cannot s
   test.setTimeout(180_000);
   const config = {
     id: "scheduled-workflow-test",
-    workflows: { heartbeat: { source: "heartbeat.ts" } },
   } satisfies SchemaConfig;
   const configPath = createConfigTestProject(
     config,
     test.info().outputPath("config"),
   );
-  writeFileSync(
-    join(configPath, config.workflows.heartbeat.source),
+  writeTestWorkflow(
+    configPath,
+    "heartbeat",
     `import { defineAgenticWorkflow } from "#prostgles/workflow";
-void defineAgenticWorkflow({ name: "Heartbeat", containerConfiguration: { timeout: 60_000 } },
+export const workflow = defineAgenticWorkflow({ name: "Heartbeat", containerConfiguration: { timeout: 60_000 } },
   async ({ setProgress }) => { await setProgress(100, "Checked"); });
 `,
   );
@@ -227,9 +228,9 @@ module.exports.jobs = { definitions: {
         },
       });
     /* Removing a workflow still referenced by a job must fail config sync. */
-    appendFileSync(
-      join(configPath, "index.js"),
-      "\nmodule.exports.workflows = {};",
+    writeFileSync(
+      join(configPath, "src/workflows/workflows.ts"),
+      "export const workflows = {};",
     );
     await expect(deployment.syncSchema()).rejects.toMatchObject({
       message: expect.stringContaining(
@@ -360,7 +361,6 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         },
       },
     ],
-    workflows: noticeWorkflows,
     audit: {
       tableName: "audit_history",
       tables: { notices: 1, agent_results: 1 } as const,
@@ -393,11 +393,11 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     "https://api.openai.com/v1/responses": `${providerUrl}/v1/responses`,
     "https://models.dev/api.json": `${providerUrl}/catalog`,
   });
-  const sourcePath = join(configPath, config.workflows.updateNotice.source);
-  mkdirSync(join(configPath, "src/workflows/updateNotice/src"), {
-    recursive: true,
-  });
-  writeFileSync(sourcePath, workflowSource);
+  const sourcePath = writeTestWorkflow(
+    configPath,
+    "updateNotice",
+    workflowSource,
+  );
   const runtimePath = resolve(__dirname, "../../../server/dist/server/src");
   appendFileSync(
     join(configPath, "index.js"),
@@ -1122,7 +1122,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     /* Audit rejects write-capable SQL workflows while read-only SQL remains a valid definition. */
     const sqlWorkflow = (mode: "execute_sql" | "execute_readonly_sql") =>
       `import { defineAgenticWorkflow } from "#prostgles/workflow";
-void defineAgenticWorkflow({ name: "SQL access", containerConfiguration: { timeout: 60_000 }, databaseAccessDefinitions: { mode: "${mode}" } }, async () => {});`;
+export const workflow = defineAgenticWorkflow({ name: "SQL access", containerConfiguration: { timeout: 60_000 }, databaseAccessDefinitions: { mode: "${mode}" } }, async () => {});`;
     await expect(save(sqlWorkflow("execute_sql"))).rejects.toBeTruthy();
     await save(sqlWorkflow("execute_readonly_sql"));
     await save(workflowSource, sqlWorkflow("execute_readonly_sql"));
@@ -1162,14 +1162,14 @@ test("CLI workflows upload large buffers without expanding JSON byte arrays", as
           extractText: false,
         },
       },
-      workflows: { uploadFiles: { source: "uploadFiles.ts" } },
     },
     test.info().outputPath("uploads-config"),
   );
-  writeFileSync(
-    join(configPath, "uploadFiles.ts"),
+  writeTestWorkflow(
+    configPath,
+    "uploadFiles",
     `import { defineAgenticWorkflow } from "#prostgles/workflow";
-void defineAgenticWorkflow({
+export const workflow = defineAgenticWorkflow({
   name: "Upload files",
   containerConfiguration: { timeout: 60_000 },
   databaseAccessDefinitions: {
@@ -1238,13 +1238,9 @@ void defineAgenticWorkflow({
   }
 });
 
-const noticeWorkflows = {
-  updateNotice: { source: "src/workflows/updateNotice/src/index.ts" },
-} satisfies NonNullable<SchemaConfig["workflows"]>;
-
 const workflowModelName = "workflow-test-model";
 const workflowSource = `import { defineAgenticWorkflow } from "#prostgles/workflow";
-void defineAgenticWorkflow({
+export const workflow = defineAgenticWorkflow({
   name: "Update notice",
   containerConfiguration: { timeout: 60_000 },
   databaseAccessDefinitions: { mode: "custom", tablePermissions: { tags: { select: true }, notices: { select: true, update: true }, agent_results: { select: true, insert: true } } },

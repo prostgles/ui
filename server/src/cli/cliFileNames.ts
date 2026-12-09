@@ -17,8 +17,13 @@ export const cliFileNames = {
 
 export type CliFileName = (typeof cliFileNames)[keyof typeof cliFileNames];
 
+export const brokerComposeFileName = "broker.compose.yml";
+export const cliServicesSourceDir = "src/services";
+export const cliServicesBuildDir = `build/${cliServicesSourceDir}`;
+
 export const cliAssetFileNames = [
   cliFileNames.dockerfile,
+  brokerComposeFileName,
   cliFileNames.dbDockerfile,
   cliFileNames.prettierConfig,
 ] as const;

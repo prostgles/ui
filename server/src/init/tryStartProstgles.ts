@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { ProstglesState } from "@common/electronInitTypes";
 import { tout } from "@src/utils/tout";
 import type { Express } from "express";
@@ -182,6 +183,8 @@ export const getProstglesState = (): ProstglesState<InitExtra> => {
   const credentials = eConfig?.getCredentialsResult();
   return {
     isElectron,
+    workflowFileInputsEnabled:
+      isElectron || Boolean(process.env[envNames.workflowInputRoot]),
     initState:
       credentials?.hasError ?
         {

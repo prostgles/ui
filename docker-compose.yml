@@ -76,15 +76,41 @@ services:
     container_name: prostgles-ui-docker-mcp
     environment:
       <<: *ui-environment
-      DOCKER_HOST: unix:///var/run/docker.sock
+      PROSTGLES_BROKER_SOCKET: /run/prostgles-broker/control.sock
+      PROSTGLES_WORKFLOW_INPUT_ROOT: "${PROSTGLES_WORKFLOW_INPUT_ROOT:+/workflow-inputs}"
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+    networks:
+      - default
+      - internal-bridge
     ports:
       - "${PRGL_DOCKER_IP:-127.0.0.1}:${PRGL_DOCKER_PORT:-3004}:3004"
       - "${PRGL_DOCKER_IP:-127.0.0.1}:3089:3089"
     volumes:
       - ui-data:/var/lib/prostgles
-      - /var/run/docker.sock:/var/run/docker.sock
+      - broker-control:/run/prostgles-broker:ro
+      - workflow-inputs:/workflow-inputs:ro
+
+  broker:
+    profiles: ["docker-mcp"]
+    extends:
+      file: broker.compose.yml
+      service: broker
+    image: prostgles/ui-broker:v2.3.5
+    build:
+      target: ui-broker
 
 volumes:
+  broker-control:
+  workflow-inputs:
+    driver: local
+    driver_opts:
+      type: "${PROSTGLES_WORKFLOW_INPUT_ROOT:+none}"
+      o: "${PROSTGLES_WORKFLOW_INPUT_ROOT:+bind}"
+      device: "${PROSTGLES_WORKFLOW_INPUT_ROOT:-}"
   db:
   ui-data:
 # Used for docker mcp

@@ -10,16 +10,25 @@ export const getSelectedConfigEnvs = async (
   ] as ProstglesService;
   const dbs = serviceManager.dbs;
   const serviceRecord = await dbs?.services.findOne({ name: serviceName });
+  const options = serviceRecord?.selected_config_options ?? {};
+  return { ...getServiceConfigOptions(serviceConfig, options), options };
+};
+
+export const getServiceConfigOptions = (
+  serviceConfig: Pick<ProstglesService, "env" | "gpus" | "configs">,
+  options: Record<string, string>,
+) => {
   let env = serviceConfig.env || {};
   const buildArgs: string[] = [];
   let gpus = serviceConfig.gpus;
   const { configs } = serviceConfig;
   if (configs) {
     for (const [configKey, config] of Object.entries(configs)) {
-      const selectedConfig =
-        serviceRecord?.selected_config_options?.[configKey] ??
-        config.defaultOption;
-      const option = config.options[selectedConfig];
+      const selectedConfig = options[configKey] ?? config.defaultOption;
+      const option =
+        Object.hasOwn(config.options, selectedConfig) ?
+          config.options[selectedConfig]
+        : undefined;
       if (option) {
         env = {
           ...env,

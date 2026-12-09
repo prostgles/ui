@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import * as fs from "fs";
 import type { Connections } from "..";
 import type { EnvVars } from "../BackupManager/pipeFromCommand";
@@ -49,19 +50,19 @@ const getCertPath = (conId: string, type?: "ca" | "cert" | "key") => {
 export function getSSLEnvVars(c: Connections): EnvVars {
   const result: Record<string, string> = {};
   if ((c as any).db_ssl) {
-    result.PGSSLMODE = c.db_ssl;
+    result[envNames.pgSslMode] = c.db_ssl;
   }
   if (c.db_pass) {
-    result.PGPASSWORD = c.db_pass;
+    result[envNames.pgPassword] = c.db_pass;
   }
   if (c.ssl_client_certificate) {
-    result.PGSSLCERT = getCertPath(c.id, "cert");
+    result[envNames.pgSslCert] = getCertPath(c.id, "cert");
   }
   if (c.ssl_client_certificate_key) {
-    result.PGSSLKEY = getCertPath(c.id, "key");
+    result[envNames.pgSslKey] = getCertPath(c.id, "key");
   }
   if (c.ssl_certificate) {
-    result.PGSSLROOTCERT = getCertPath(c.id, "ca");
+    result[envNames.pgSslRootCert] = getCertPath(c.id, "ca");
   }
 
   return result;

@@ -1,3 +1,4 @@
+import { envNames } from "../envNames";
 import { fixIndent } from "../utils";
 import type { JSONB } from "prostgles-types";
 
@@ -8,6 +9,8 @@ const fieldOptions = {
   nullable: { type: "boolean", optional: true },
   defaultValue: { type: "unknown", optional: true },
 } as const;
+
+export const workflowInputsDisabled = `Local file and folder inputs require Electron or an administrator-configured ${envNames.workflowInputRoot} directory.`;
 
 export const userInputSchema = {
   optional: true,

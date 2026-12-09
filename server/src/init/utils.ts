@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { RequestHandler } from "express";
 import type e from "express";
 import type { IncomingMessage, ServerResponse } from "http";
@@ -39,6 +40,6 @@ export const setNonceHandler = (app: e.Express, enable: boolean) => {
   upsertNamedExpressMiddleware(app, nonceHandler, cspNonceHandlerName);
 };
 
-export const isTesting = !!process.env.PRGL_TEST;
+export const isTesting = !!process.env[envNames.test];
 export const IS_DEV = process.env.NODE_ENV === "development";
 export const IS_PROD = process.env.NODE_ENV === "production";

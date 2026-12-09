@@ -42,19 +42,17 @@ export { createJobDefiner } from "./cli/overrides/createJobDefiner";
 export {
   createWorkflowJobDefiner,
   type WorkflowJobRunner,
+  type WorkflowRegistry,
 } from "./cli/overrides/createWorkflowJobDefiner";
 export { createJobControlFunctionDefiner } from "./cli/overrides/createJobControlFunctionDefiner";
 export {
   defineFunction,
   type ServerFunctionDefinitions,
 } from "./cli/overrides/defineFunction";
-import type { WorkflowConfig } from "./McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
+import type { WorkflowRegistry } from "./cli/overrides/createWorkflowJobDefiner";
 import type { getStartAgenticWorkflow } from "./McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getStartAgenticWorkflow";
 import type { getStartAgent } from "./McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/getStartAgent";
-import type {
-  ServiceManager,
-  ServiceManagerConfig,
-} from "./ServiceManager/ServiceManager";
+import type { ServiceManager } from "./ServiceManager/ServiceManager";
 export {
   createFunctionGroupDefiner,
   createFunctionGroupDefinerWithContext,
@@ -243,10 +241,10 @@ export type SchemaConfig<
   publish?: never;
   onInitSQL?: string;
   onMount?: ProstglesOnMount<S, Services>;
-  /** Docker-backed services managed by the host Prostgles instance. */
-  services?: ServiceManagerConfig<Services>;
+  /** Import the typed CLI service registry from src/services/services.ts. */
+  services?: keyof Services extends never ? ServiceRegistry : Services;
   /** Standalone defineAgenticWorkflow entrypoints, keyed by stable workflow name. */
-  workflows?: Record<string, WorkflowConfig>;
+  workflows?: WorkflowRegistry;
   workspaces?: WorkspaceInsertModel[];
 };
 
@@ -263,7 +261,7 @@ export const defineConfig = <
     T extends SchemaConfig<S, SUser, Services>,
   >(
     config: ConfigWithKnownKeys<T> & {
-      services: ServiceManagerConfig<Services>;
+      services: Services;
       onMount?: ProstglesOnMount<S, Services>;
     },
   ): T;

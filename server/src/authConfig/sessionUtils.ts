@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
 import * as crypto from "crypto";
@@ -10,7 +11,7 @@ import type {
 } from "prostgles-server/dist/Auth/AuthTypes";
 import type { DBHandlerServer } from "prostgles-server";
 import type { DB } from "prostgles-server/dist/initProstgles";
-import { PROSTGLES_STRICT_COOKIE } from "../envVars";
+import { strictCookie } from "../envVars";
 import type { DBS, Users } from "../index";
 
 export type Sessions = DBSSchema["sessions"];
@@ -68,7 +69,7 @@ export type SUser = {
 };
 
 export const authCookieOpts =
-  process.env.PROSTGLES_STRICT_COOKIE || PROSTGLES_STRICT_COOKIE ?
+  process.env[envNames.strictCookie] || strictCookie ?
     {}
   : {
       secure: false,

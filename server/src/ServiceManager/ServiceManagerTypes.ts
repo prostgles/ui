@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import type {
   ExecutionResult,
   ProcessLog,
@@ -96,6 +97,12 @@ export type ProstglesService = {
   >;
 };
 export type ServiceRegistry = Record<string, ProstglesService>;
+
+export const resolveServiceBuildContext = (
+  serviceRoot: string,
+  name: string,
+  { buildContext }: Pick<ProstglesService, "buildContext">,
+) => resolve(serviceRoot, buildContext ?? join(name, "src"));
 
 export const prostglesServices = {
   speechToText: speechToTextService,

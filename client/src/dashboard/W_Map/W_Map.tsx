@@ -10,7 +10,7 @@ import {
 } from "prostgles-types";
 import React from "react";
 import type { CommonWindowProps } from "../Dashboard/Dashboard";
-import type { WindowSyncItem } from "../Dashboard/dashboardUtils";
+import type { MapLinkOptions, WindowSyncItem } from "../Dashboard/dashboardUtils";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
 import type {
   DeckGlColor,
@@ -66,7 +66,7 @@ export type LayerBase = {
   tooltipRender?: (row: AnyObject) => React.ReactNode;
 
   disabled: boolean;
-};
+} & Pick<MapLinkOptions, "mapColorMode" | "mapShowText">;
 
 export type LayerOSM = LayerBase & {
   type: "osm";

@@ -1,3 +1,5 @@
+import { workflowEnvNames } from "../runtimeSdk/workflowEnvNames";
+import { getElectronConfig } from "@src/electronConfig";
 import type { DBSSchema } from "@common/publishUtils";
 import { startAgenticWorkflowSchema } from "@common/mcp/startAgenticWorkflowSchema";
 import type { DBS } from "@src/index";
@@ -72,6 +74,7 @@ export const startAgenticWorkflowContainer = async (
     mode.type === "definitions-only" ?
       undefined
     : await getVolumesFromUserInput({
+        isElectron: Boolean(getElectronConfig()),
         userInput: mode.workflow.definition_data.userInput,
         userInputValues: mode.userInputValue,
       });
@@ -260,14 +263,19 @@ export const startAgenticWorkflowContainer = async (
         connection_id,
       }),
       environment: {
-        MODE: mode.type,
-        REQUIRE_PROGRESS: mode.type === "full" && mode.onProgress ? "1" : "",
-        USER_INPUT:
+        [workflowEnvNames.mode]: mode.type,
+        [workflowEnvNames.requireProgress]:
+          mode.type === "full" && mode.onProgress ? "1" : "",
+        [workflowEnvNames.userInput]:
           mode.type === "full" ?
             JSON.stringify(parsedUserInputValue?.userInputWithOverrides ?? {})
           : "{}",
-        EXECUTION_MODE: mode.type === "full" ? mode.executionMode : "series",
-      } satisfies Omit<typeof WORKFLOW_ENV_VARS, "DOCKER_MCP_ENDPOINT">,
+        [workflowEnvNames.executionMode]:
+          mode.type === "full" ? mode.executionMode : "series",
+      } satisfies Omit<
+        typeof WORKFLOW_ENV_VARS,
+        typeof workflowEnvNames.mcpEndpoint
+      >,
     },
     (log) => {
       if (!workflowRun) return;

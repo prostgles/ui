@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { EventInfo } from "prostgles-server/dist/Logging";
 import type { TableConfig } from "prostgles-server";
 import { existsSync } from "fs";
@@ -56,7 +57,7 @@ const logRecords: {
   created: Date;
 }[] = [];
 const testLogPath =
-  process.env.PRGL_TEST ? process.env.PRGL_TEST_LOG_PATH : undefined;
+  process.env[envNames.test] ? process.env[envNames.testLogPath] : undefined;
 const testLogFiles = testLogPath ? getTestLogFiles(testLogPath) : undefined;
 const maxTestLogBytes = 10_000_000;
 const maxTestLogFiles = 10;

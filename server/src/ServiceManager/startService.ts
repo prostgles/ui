@@ -1,3 +1,5 @@
+import { brokerSocket, callBroker } from "../DockerBroker/client";
+import { runServiceContainer } from "./serviceDockerCommands";
 import {
   executeDockerCommand,
   type ExecutionResult,
@@ -16,7 +18,7 @@ import { getServiceEndpoints } from "./getServiceEndpoints";
 import { resolveBinary } from "./resolveBinary";
 import {
   getServiceDockerResources,
-  getServiceDockerRunArgs,
+  DEFAULT_DOCKER_NETWORK_NAME,
 } from "@src/dockerRuntime";
 
 const STOPPED_REASON = "stopped";
@@ -52,36 +54,29 @@ export async function startService(
   const isStarting = () =>
     !abortController.signal.aborted &&
     this.activeServices.get(serviceName) === startingService;
-  const { containerName, imageName, networkName, volumePrefix } =
-    getServiceDockerResources(serviceName);
+  const {
+    containerName,
+    networkName = brokerSocket ? DEFAULT_DOCKER_NETWORK_NAME : undefined,
+  } = getServiceDockerResources(serviceName);
 
   const cleanup = () => {
     spawn(resolveBinary("docker"), ["stop", "-t", "0", containerName], {
       stdio: "ignore",
     });
   };
-  process.once("exit", cleanup);
-  process.once("SIGINT", cleanup);
-  process.once("SIGTERM", cleanup);
-  process.once("uncaughtException", cleanup);
-
+  if (!brokerSocket) {
+    process.once("exit", cleanup);
+    process.once("SIGINT", cleanup);
+    process.once("SIGTERM", cleanup);
+    process.once("uncaughtException", cleanup);
+  }
   const {
     port,
     hostPort: preferredHostPort = port,
-    volumes = {},
     healthCheck,
     endpoints,
   } = serviceConfig;
-  const volumeArgs: string[] = [];
-  for (const [volumeName, containerPath] of Object.entries(volumes)) {
-    const hostPath = `${volumePrefix}-${volumeName}`;
-    await executeDockerCommand(["volume", "create", hostPath], {
-      timeout: 10_000,
-    });
-    volumeArgs.push("-v", `${hostPath}:${containerPath}`);
-  }
-
-  const { env, gpus = "none" } = await getSelectedConfigEnvs(this, serviceName);
+  const { env, gpus, options } = await getSelectedConfigEnvs(this, serviceName);
 
   const onStopped = (
     res: ExecutionResult | { type: "error"; error: unknown },
@@ -107,40 +102,28 @@ export async function startService(
     this.onServiceLog(serviceName, logs);
   };
 
-  const runArgs = [
-    "run",
-    "-i",
-    "--rm",
-    "--init",
-    ...labelArgs,
-    "--name",
-    containerName,
-    ...(gpus !== "none" ?
-      [
-        "--gpus",
-        Array.isArray(gpus) ? `"device=${gpus.join(",")}"` : gpus.toString(),
-      ]
-    : []),
-    ...volumeArgs,
-    ...Object.entries(env).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
-  ];
+  const onContainerLogs = (newLogs: ProcessLog[]) => {
+    logs = newLogs;
+    onLogsCombined(logs);
+  };
   const runContainer = (hostPort: number | undefined) =>
-    executeDockerCommand(
-      [
-        ...runArgs,
-        ...getServiceDockerRunArgs({
-          containerPort: port,
-          hostPort,
-          networkName,
-        }),
-        imageName,
-      ],
-      { signal: abortController.signal },
-      (newLogs) => {
-        logs = newLogs;
-        onLogsCombined(logs);
-      },
-    );
+    brokerSocket ?
+      callBroker(
+        "run",
+        { service: serviceName, options },
+        abortController.signal,
+        onContainerLogs,
+      )
+    : runServiceContainer({
+        serviceName,
+        service: serviceConfig,
+        hostPort,
+        env,
+        gpus,
+        labelArgs,
+        signal: abortController.signal,
+        onLogs: onContainerLogs,
+      });
 
   let baseUrl = networkName ? `http://${containerName}:${port}` : undefined;
   const containerStopped = runContainer(preferredHostPort)

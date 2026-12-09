@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import { throttle } from "@common/utils";
 import { asName } from "prostgles-types";
 import type { Readable } from "stream";
@@ -82,7 +83,8 @@ export async function pgRestore(
           opts: addOptions(
             [],
             [
-              [true, "--dbname=" + ConnectionEnvVars.PGDATABASE], // Prevent error: "d -f/--file must be specified"
+              /* Prevent error: "d -f/--file must be specified" */
+              [true, "--dbname=" + ConnectionEnvVars[envNames.pgDatabase]],
               [true, "-w"], // Do not ask for password
               [o.clean, "--clean"],
               [o.create, "--create"],

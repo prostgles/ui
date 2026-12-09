@@ -1,3 +1,4 @@
+import { envNames } from "../common/envNames";
 import { defineConfig, devices } from "@playwright/test";
 
 const timeoutMinutes = 6;
@@ -17,7 +18,7 @@ export default defineConfig({
   retries: 0,
   /* A configured database pair can only be used by one deployment at a time. */
   workers:
-    process.env.PROSTGLES_E2E_DB_NAMES_PREFIX?.trim() ? 1
+    process.env[envNames.e2eDbNamesPrefix]?.trim() ? 1
     : process.env.CI ? 2
     : 4,
   reporter: [["html", { noCopyPrompt: true }]],
