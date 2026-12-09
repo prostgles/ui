@@ -1,4 +1,7 @@
+import { envNames } from "common/envNames";
 import { getMCPFullToolName } from "common/mcpUtils";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { omitKeys } from "prostgles-types";
 import type { editor } from "../../../client/src/dashboard/W_SQL/monacoEditorTypes";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
@@ -16,71 +19,78 @@ test("Saved workflow definition edits persist and report validation errors", asy
 }) => {
   const configId = "workflow-definition-e2e";
   const selectedPageText = `Second page\n${"Long page text. ".repeat(100)}`;
+  const configPath = createConfigTestProject({
+    id: configId,
+    connection: {
+      table_options: {
+        workflow_items: {
+          label: "Workflow records",
+          icon: "ClipboardListOutline",
+          sort: [{ key: "id", asc: false }],
+          card: {
+            avatarColumn: "avatar",
+            headerColumn: "label",
+            subHeaderColumns: ["subtitle"],
+            summaryFields: ["group_id"],
+            layoutSections: [
+              { header: "Record details", items: ["id", "pages"] },
+            ],
+          },
+          columns: {
+            avatar: {
+              format: {
+                type: "Avatar",
+                params: { firstNameColumn: "subtitle" },
+              },
+            },
+            group_id: { label: "Group" },
+          },
+        },
+        workflow_items_without_key: { label: "workflow_items_without_key" },
+        workflow_items_single_key: { label: "workflow_items_single_key" },
+        workflow_items_unique_keys: { label: "workflow_items_unique_keys" },
+      },
+    },
+    tableConfig: {
+      workflow_items: {
+        columns: {
+          avatar: "text",
+          group_id: "integer NOT NULL",
+          id: "integer NOT NULL",
+          label: "text",
+          subtitle: "text",
+          pages: "text[]",
+        },
+        constraints: { workflow_items_pkey: "PRIMARY KEY (group_id, id)" },
+      },
+      workflow_items_without_key: { columns: { label: "text" } },
+      workflow_items_single_key: {
+        columns: { id: "integer PRIMARY KEY" },
+      },
+      workflow_items_unique_keys: {
+        columns: {
+          missing_key: "text",
+          group_id: "integer",
+          id: "integer",
+          label: "text",
+        },
+        constraints: {
+          a_missing_key: "UNIQUE (missing_key)",
+          b_available_key: "UNIQUE (group_id, id)",
+          c_label_key: "UNIQUE (label)",
+        },
+      },
+    },
+  });
+  const workflowInputRoot = join(configPath, "workflow-inputs");
+  mkdirSync(workflowInputRoot);
+  writeFileSync(
+    join(configPath, ".env"),
+    `${envNames.workflowInputRoot}="${workflowInputRoot}"`,
+  );
   const deployment = await createTestDeployment({
     configId,
-    configPath: createConfigTestProject({
-      id: configId,
-      connection: {
-        table_options: {
-          workflow_items: {
-            label: "Workflow records",
-            icon: "ClipboardListOutline",
-            sort: [{ key: "id", asc: false }],
-            card: {
-              avatarColumn: "avatar",
-              headerColumn: "label",
-              subHeaderColumns: ["subtitle"],
-              summaryFields: ["group_id"],
-              layoutSections: [
-                { header: "Record details", items: ["id", "pages"] },
-              ],
-            },
-            columns: {
-              avatar: {
-                format: {
-                  type: "Avatar",
-                  params: { firstNameColumn: "subtitle" },
-                },
-              },
-              group_id: { label: "Group" },
-            },
-          },
-          workflow_items_without_key: { label: "workflow_items_without_key" },
-          workflow_items_single_key: { label: "workflow_items_single_key" },
-          workflow_items_unique_keys: { label: "workflow_items_unique_keys" },
-        },
-      },
-      tableConfig: {
-        workflow_items: {
-          columns: {
-            avatar: "text",
-            group_id: "integer NOT NULL",
-            id: "integer NOT NULL",
-            label: "text",
-            subtitle: "text",
-            pages: "text[]",
-          },
-          constraints: { workflow_items_pkey: "PRIMARY KEY (group_id, id)" },
-        },
-        workflow_items_without_key: { columns: { label: "text" } },
-        workflow_items_single_key: {
-          columns: { id: "integer PRIMARY KEY" },
-        },
-        workflow_items_unique_keys: {
-          columns: {
-            missing_key: "text",
-            group_id: "integer",
-            id: "integer",
-            label: "text",
-          },
-          constraints: {
-            a_missing_key: "UNIQUE (missing_key)",
-            b_available_key: "UNIQUE (group_id, id)",
-            c_label_key: "UNIQUE (label)",
-          },
-        },
-      },
-    }),
+    configPath,
     logPath: test.info().outputPath("workflow-definition-server.log"),
     seed: async ({ stateDatabase, projectDatabase }) => {
       await stateDatabase.query(`
