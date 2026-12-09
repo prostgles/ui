@@ -11,9 +11,11 @@ import { getColumnFormat } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getFo
 import { isEmptyColumnValue } from "../W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 import { RenderColumnValue } from "../W_Table/RenderColumn/RenderColumn";
 
-export const RecordSummary = <
-  Column extends Omit<ColumnConfigWithInfo, "label">,
->({
+type RecordSummaryColumn = Omit<ColumnConfigWithInfo, "label"> & {
+  label?: React.ReactNode;
+};
+
+export const RecordSummary = <Column extends RecordSummaryColumn>({
   row,
   table,
   avatarColumn,
@@ -43,7 +45,7 @@ export const RecordSummary = <
   headerColumn:
     | Pick<
         ColumnConfigWithInfo,
-        "name" | "label" | "tsDataType" | "udt_name" | "nested"
+        "name" | "label" | "info" | "tsDataType" | "udt_name" | "nested"
       >
     | undefined;
   subHeaderColumns: Column[];
@@ -102,9 +104,7 @@ export const RecordSummary = <
         {headerColumn && (
           <div
             className={compact ? "text-ellipsis ws-nowrap" : "w-full f-1"}
-            title={
-              compact ? undefined : headerColumn.label || headerColumn.name
-            }
+            title={compact ? undefined : getColumnLabel(headerColumn)}
             style={
               compact ? undefined : { fontWeight: "bold", fontSize: "1.1em" }
             }
@@ -122,7 +122,7 @@ export const RecordSummary = <
                 {index > 0 && <span className="f-0">·</span>}
                 <div
                   className={compact ? "text-ellipsis" : "min-w-0"}
-                  title={column.info?.label || column.name}
+                  title={getColumnLabel(column)}
                 >
                   {renderSubHeader ?
                     renderSubHeader(
@@ -134,7 +134,7 @@ export const RecordSummary = <
                   : column.name === avatarColumn?.name ?
                     <RenderValue column={column} value={row[column.name]} />
                   : <RenderColumnValue
-                      column={{ ...column, label: column.info?.label }}
+                      column={{ ...column, label: getColumnLabel(column) }}
                       row={row}
                       table={table}
                       getValues={() => [row[column.name]]}
@@ -151,3 +151,10 @@ export const RecordSummary = <
     </>
   );
 };
+
+const getColumnLabel = ({
+  label,
+  info,
+  name,
+}: Pick<RecordSummaryColumn, "label" | "info" | "name">) =>
+  (typeof label === "string" && label) || info?.label || name;

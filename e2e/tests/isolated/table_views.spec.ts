@@ -1511,7 +1511,7 @@ test("Map hovers show inline summary fields and SQL values without popup control
   }
 });
 
-test("Map color rules match table and SQL values and keep the layer color as fallback", async ({
+test("Map color rules search table values, match SQL values, and keep the layer color as fallback", async ({
   page,
 }) => {
   const configId = "map-color-rules-e2e";
@@ -1671,7 +1671,10 @@ test("Map color rules match table and SQL values and keep the layer color as fal
     await tableStyle.click();
     await selectColorColumn("category");
     await addRule();
-    await page.getByLabel("Match value").fill("Harbour");
+    await page.getByLabel("Match value").fill("bour");
+    const matches = page.getByTestId("SearchList.List");
+    await expect(matches.getByRole("option")).toHaveCount(1);
+    await matches.getByTitle("Harbour", { exact: true }).click();
     await page.getByTitle("Rule color", { exact: true }).click();
     await page.getByTitle("#EF4444", { exact: true }).click();
     await addRule();

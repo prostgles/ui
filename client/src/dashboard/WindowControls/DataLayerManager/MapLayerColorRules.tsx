@@ -9,11 +9,15 @@ import { Select } from "@components/Select/Select";
 import { mdiClose, mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { usePromise } from "prostgles-client";
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 import type {
   DBSchemaTableWJoins,
   MapLinkOptions,
 } from "../../Dashboard/dashboardUtils";
+import {
+  getFilterableCols,
+  SmartSearch,
+} from "../../SmartFilter/SmartSearch/SmartSearch";
 import { ColorPicker } from "../../W_Table/ColumnMenu/ColorPicker";
 import { isGeoCol } from "../../W_Table/TableMenu/getChartCols";
 import { toMapColorRuleValue } from "../../W_Map/fetchData/getMapData";
@@ -38,7 +42,8 @@ export const MapLayerColorRules = ({
   conditionalMode: ConditionalMode | undefined;
   onApply: (mode: ConditionalMode | undefined) => void;
 }) => {
-  const { sql } = usePrgl();
+  const { db, sql, tables } = usePrgl();
+  const searchId = useId();
   const sqlColumns = usePromise(async () => {
     if (layer.type !== "sql" || !sql) return [];
     const { columns } = await getSQLMapSource(layer, sql);
@@ -64,6 +69,9 @@ export const MapLayerColorRules = ({
     setConditions((current) =>
       current.map((item, itemIndex) => (itemIndex === index ? rule : item)),
     );
+  const canSearchColumn =
+    table &&
+    getFilterableCols(table.columns).some(({ name }) => name === columnName);
 
   if (!columns.length && !conditionalMode) return null;
   return (
@@ -94,18 +102,53 @@ export const MapLayerColorRules = ({
       {columnName &&
         conditions.map((condition, index) => {
           const value = toMapColorRuleValue(condition.value);
+          const setValue = (newValue: string | null) =>
+            updateRule(index, { ...condition, value: newValue });
           return (
             <FlexRow key={index} className="ai-center gap-p5">
-              <FormField
-                type="text"
-                label="Match value"
-                nullable={true}
-                rawValue={value}
-                value={value}
-                onChange={(newValue) =>
-                  updateRule(index, { ...condition, value: newValue })
-                }
-              />
+              {layer.type === "table" && canSearchColumn ?
+                <>
+                  <SmartSearch
+                    key={JSON.stringify([columnName, value])}
+                    id={`${searchId}-${index}`}
+                    className="f-1 min-w-0"
+                    label="Match value"
+                    placeholder={value === null ? "NULL" : "Search values"}
+                    defaultValue={value ?? ""}
+                    variant="search-no-shadow"
+                    db={db}
+                    tables={tables}
+                    tableName={layer.tableName}
+                    column={columnName}
+                    extraFilters={layer.externalFilters}
+                    searchOptions={{ hideMatchCase: true }}
+                    onPressEnter={setValue}
+                    onChange={(match) => {
+                      const matchValue = toMapColorRuleValue(
+                        match?.columnValue,
+                      );
+                      if (matchValue !== undefined) setValue(matchValue);
+                    }}
+                  />
+                  {value !== null && (
+                    <Btn
+                      size="small"
+                      title="Set to null"
+                      onClick={() => setValue(null)}
+                    >
+                      NULL
+                    </Btn>
+                  )}
+                </>
+              : <FormField
+                  type="text"
+                  label="Match value"
+                  nullable={true}
+                  rawValue={value}
+                  value={value}
+                  onChange={setValue}
+                />
+              }
               <ColorPicker
                 title="Rule color"
                 btnProps={{ title: "Rule color" }}

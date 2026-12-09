@@ -1,9 +1,4 @@
 import { startAgenticWorkflowSchema } from "@common/mcp/startAgenticWorkflowSchema";
-import { instrumentWorkflowFile } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/addInstrumentationToTsLogic";
-import {
-  renderSummary,
-  summariseWorkflowFile,
-} from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/getTsLogicSummary";
 import { getAgenticWorkflowFiles } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSetup/getDefineAgenticWorkflowTsWithDbAndMcpTypes";
 import { getWorkflowDeclaration } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSetup/getWorkflowDeclaration";
 import {
@@ -207,22 +202,13 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
             )
           ).definition
         : undefined;
-      const astInfo = summariseWorkflowFile(
-        sourceDefinition ?? workflow?.definition ?? "",
-      );
-      const summary = renderSummary(astInfo);
-      const instrumentedFile = instrumentWorkflowFile(
-        files[WORKFLOW_SDK_FILE_NAME],
-      );
+
       return {
         files: {
           ...files,
           [WORKFLOW_TYPES_FILE_NAME]: `declare module "${WORKFLOW_MODULE_NAME}" {\n${getWorkflowDeclaration(files[WORKFLOW_SDK_FILE_NAME])}\n}`,
         },
         sourceDefinition,
-        astNodes: astInfo as any,
-        summary,
-        instrumentedFile,
       };
     },
   }),

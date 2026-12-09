@@ -81,7 +81,11 @@ const testsFolderName = "tests";
 
 const servicesFolderName = "services";
 export const srcSubfolderNames = [
-  ...new Set(configModuleConventions.map(({ folder }) => folder)),
+  ...new Set(
+    configModuleConventions
+      .filter(({ type }) => type !== "migration")
+      .map(({ folder }) => folder),
+  ),
   "workflows",
 ];
 
@@ -210,7 +214,6 @@ const getCliTemplateFiles = ({
     },
     [srcFolderName]: {
       ...fromEntries(srcSubfolderNames.map((folderName) => [folderName, {}])),
-      migrations: { ".gitkeep": "" },
       workflows: {
         "workflows.ts": `import type { WorkflowRegistry } from "@prostgles/app";
           export const workflows = {} satisfies WorkflowRegistry;`,

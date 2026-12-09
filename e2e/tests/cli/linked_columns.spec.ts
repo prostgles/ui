@@ -1294,9 +1294,10 @@ test("cards align header controls and wrap content-sized actions only when space
     await page.goto("about:blank");
     ({ project } = await deployment.syncSchema());
   };
+  const emailLabel = "Contact email";
   const columns: ColumnConfig[] = [
     { name: "name", show: true },
-    { name: "email", show: true },
+    { name: "email", show: true, label: emailLabel },
     { name: "id", show: true },
     { name: "manager_id", show: false },
     { name: "action", show: false },
@@ -1424,6 +1425,13 @@ test("cards align header controls and wrap content-sized actions only when space
     await card.getByRole("button", { name: longName, exact: true }).click();
     const unconfiguredDetails = page.getByRole("dialog").last();
     await expect(unconfiguredDetails.locator(".SmartCard")).toBeVisible();
+    const detailsHeader = unconfiguredDetails.locator(".SmartCardHeader");
+    await expect(detailsHeader.getByTitle("Name", { exact: true })).toHaveText(
+      longName,
+    );
+    await expect(
+      detailsHeader.getByTitle(emailLabel, { exact: true }),
+    ).toHaveText(originalAlice!.email);
     expect(
       (await unconfiguredDetails.boundingBox())!.width,
     ).toBeLessThanOrEqual(700);
@@ -5822,7 +5830,7 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     await expect(entityButtons).toHaveCount(1);
     await expect(entityButtons).toHaveText("Open oneopen1");
     await expect(entityButtons).toHaveCSS("font-weight", "400");
-    await expect(entityButtons.locator("..")).toHaveCSS("flex-wrap", "nowrap");
+    await expect(entityButtons.locator("..")).toHaveCSS("flex-wrap", "wrap");
     const status = entityButtons.locator(".RecordSummary_subHeader");
     await expect(status.locator("..")).toHaveCSS("flex-direction", "row");
     await expect(

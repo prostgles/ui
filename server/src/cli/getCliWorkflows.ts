@@ -117,8 +117,9 @@ const readWorkflowDependencies = (
     throw new Error("Workflow package.json must be inside the config project");
   }
   const pkg: unknown = JSON.parse(readFileSync(resolved, "utf8"));
-  if (!isObject(pkg))
+  if (!isObject(pkg)) {
     throw new Error(`Invalid workflow package.json: ${manifest}`);
+  }
   const dependencies: unknown = pkg.dependencies;
   if (dependencies === undefined) return;
   if (

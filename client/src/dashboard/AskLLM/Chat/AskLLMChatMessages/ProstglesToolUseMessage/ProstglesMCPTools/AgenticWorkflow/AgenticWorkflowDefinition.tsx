@@ -3,10 +3,7 @@ import { getEntries } from "@common/utils";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol } from "@components/Flex";
 import Loading from "@components/Loader/Loading";
-import {
-  MONACO_READONLY_DEFAULT_OPTIONS,
-  MonacoEditor,
-} from "@components/MonacoEditor/MonacoEditor";
+import { MONACO_READONLY_DEFAULT_OPTIONS } from "@components/MonacoEditor/MonacoEditor";
 import { useMonacoScrollToLastLine } from "@components/MonacoLogs/MonacoLogs";
 import { mdiGraph, mdiLanguageTypescript, mdiText } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
@@ -180,19 +177,11 @@ export const AgenticWorkflowDefinition = ({
           onMount={onMount}
           {...codeEditorProps}
         />
-      : tab === "ASTSummary" ?
-        <div className="p-1 ws-pre-line">{agentFiles?.summary}</div>
       : tab === "TextSummary" ?
         <div className="p-1 ws-pre-line">
           {workflow_function_definition_summary}
         </div>
-      : <MonacoEditor
-          language={"json"}
-          loadedSuggestions={undefined}
-          className="f-1"
-          value={JSON.stringify(agentFiles?.astNodes, null, 2)}
-        />
-      }
+      : null}
     </FlexCol>
   );
 };

@@ -76,15 +76,3 @@ export const getToolTypescriptSchemas = async (
 
   return result;
 };
-const escapeForJsDoc = (text: string) => {
-  return text
-    .replace(/\r\n?/g, "\n") // normalize newlines
-    .replace(/\*\//g, "*\\/"); // prevent closing the comment
-};
-
-export const getPropertySafe = <T extends object>(
-  obj: T,
-  key: string,
-): T[keyof T] | undefined => {
-  return key in obj ? obj[key as keyof T] : undefined;
-};

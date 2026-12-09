@@ -61,12 +61,13 @@ RUN node - <<'EOF'
 const dns = require('dns').promises;
 const https = require('https');
 
-function withTimeout(ms, p, label) {
-  return Promise.race([
-    p,
-    new Promise((_, rej) => setTimeout(() => rej(new Error(label + ' timeout')), ms))
-  ]);
-}
+const withTimeout = (ms, operation, label) => {
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(label + ' timeout')), ms);
+  });
+  return Promise.race([operation, deadline]).finally(() => clearTimeout(timer));
+};
 
 (async () => {
   try {
@@ -191,11 +192,9 @@ export default defineConfig(
       "@typescript-eslint/no-non-null-assertion": "off",
       "@typescript-eslint/ban-types": "off",
       "@typescript-eslint/ban-ts-comment": "off",
-      "@typescript-eslint/no-unused-expressions": "off",
-      "@typescript-eslint/no-require-imports": "off",
+      "@typescript-eslint/no-unused-expressions": "off", 
       "@typescript-eslint/no-empty-object-type": "off",
-      "no-async-promise-executor": "off",
-      "@typescript-eslint/no-var-requires": "off",
+      "no-async-promise-executor": "off", 
       "@typescript-eslint/no-floating-promises": "off",
       "@typescript-eslint/no-misused-promises": "off",
       "no-useless-escape": "off",

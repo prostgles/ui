@@ -318,7 +318,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     "import `defineAgenticWorkflow` from `#prostgles/workflow`",
   );
   expect(agentInstructions).toContain("`generated/workflows.d.ts`");
-  expect(readdirSync(join(appRoot, "src/migrations"))).toEqual([".gitkeep"]);
+  expect(existsSync(join(appRoot, "src/migrations"))).toBe(false);
   expect(agentInstructions).toContain("`satisfies OnMigrate`");
   for (const [name, target] of [
     ["@prostgles/app", serverRoot],
@@ -2640,10 +2640,10 @@ test("runs a generated config project with temporary databases and Docker Compos
          assert.equal(existsSync("/var/run/docker.sock"), false);
          await assert.rejects(callBroker("stop", { service: "db" }), /not registered/);
          await assert.rejects(callBroker("sandbox", { files: {}, networkMode: "host" }), /Invalid sandbox/);
-         await assert.rejects(callBroker("sandbox", { files: {}, memory: "2g" }), /Sandbox limits/);
          const files = { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["nslookup", "app"]' };
-         const job = await createContainer("workflow-check", { files, networkMode: "bridge-internal" });
+         const job = await createContainer("workflow-check", { files, networkMode: "bridge-internal", memory: "2g" });
          assert.equal(job.exitCode, 0, JSON.stringify(job.log));
+         assert.match(job.command, / --memory 2g /);
          const inputJob = {
            files: { Dockerfile: 'FROM busybox:1.37.0\\nCMD ["cat", "/inputs/receipt"]' },
            volumes: [{ host: "/workflow-inputs/receipt.txt", container: "/inputs/receipt", readOnly: true }],

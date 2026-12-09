@@ -62,7 +62,7 @@ export const NestedColumnRenderRecords = ({
     table,
   });
   return (
-    <div className="NestedColumnRenderRecords flex-row ai-center gap-p25 min-w-0 max-w-full ox-auto ws-nowrap">
+    <div className="NestedColumnRenderRecords flex-row-wrap ai-center gap-p25 min-w-0 max-w-full ox-auto ws-nowrap">
       {rows.slice(0, previewLimit).map((row, index) => {
         const filter = getLinkedRecordsFilter({
           column,

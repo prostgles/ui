@@ -108,10 +108,6 @@ const getValidWorkflowDefinition = async (
             package_dependencies,
             definition_data: {
               ...definition_data,
-              databaseAccessDefinitions:
-                definition_data.databaseAccessDefinitions,
-              containerConfiguration: definition_data.containerConfiguration,
-              orchestrationTools: definition_data.orchestrationTools,
               newTables: newTables
                 .map((t) => {
                   return {
