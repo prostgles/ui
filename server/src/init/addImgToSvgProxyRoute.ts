@@ -1,11 +1,12 @@
 import type e from "express";
 import { IS_DEV } from "./utils";
+import { IMG_TO_SVG_FETCH_PROXY_PATH } from "@common/constants";
 
-export const addDevImageProxyRoute = (app: e.Express): void => {
+export const addImgToSvgProxyRoute = (app: e.Express): void => {
   if (!IS_DEV) {
     return;
   }
-  app.get("/dev-proxy/image", async (req, res) => {
+  app.get(IMG_TO_SVG_FETCH_PROXY_PATH, async (req, res) => {
     const rawUrl =
       Array.isArray(req.query.url) ? req.query.url[0] : req.query.url;
     if (typeof rawUrl !== "string" || !rawUrl) {

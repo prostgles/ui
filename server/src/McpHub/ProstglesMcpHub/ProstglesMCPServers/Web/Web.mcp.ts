@@ -3,15 +3,7 @@ import {
   PROSTGLES_MCP_SERVERS_AND_TOOLS,
 } from "@common/prostglesMcp";
 import { fromEntries, getEntries } from "@common/utils";
-import { McpHub } from "@src/McpHub/AnthropicMcpHub/McpHub";
-import {
-  PLAYWRIGHT_SERVER_NAME,
-  playwrightMcpConfig,
-} from "@src/McpHub/DefaultMCPServers/playwrightMcp";
-import type {
-  McpServerParameters,
-  McpTool,
-} from "@src/McpHub/AnthropicMcpHub/McpTypes";
+import type { McpTool } from "@src/McpHub/AnthropicMcpHub/McpTypes";
 import { getServiceManager } from "@src/ServiceManager/getServiceManager";
 import { getJSONBSchemaAsJSONSchema } from "prostgles-types";
 import type {
@@ -19,9 +11,9 @@ import type {
   ProstglesMcpServerHandler,
   ProstglesMcpServerHandlerTyped,
 } from "../../ProstglesMCPServerTypes";
-import { CONVERT_DOCUMENT_DEFAULT_OPTIONS } from "@src/ServiceManager/services/documents/documents.service";
-import { checkConfigAccess } from "./checkConfigAccess";
-import { getDocumentText } from "./getDocumentText";
+import { getSnapshotTool } from "./tools/getSnapshot.tool";
+import { getDocumentTextTool } from "./tools/getDocumentText.tool";
+import { fetchTool } from "./tools/fetch.tool";
 
 const tools = PROSTGLES_MCP_SERVERS_AND_TOOLS["web"];
 
@@ -33,79 +25,16 @@ const definition = {
   tools,
 } as const satisfies ProstglesMcpServerDefinition;
 
+export type WebMcpDefinition = typeof definition;
+
 const handler = {
   start: () => {
     const serviceManager = getServiceManager();
 
     return {
-      stop: () => serviceManager.stopService("webSearchSearxng"),
+      stop: () => {},
       tools: {
-        fetch: async (
-          {
-            url,
-            mode = "raw",
-            max_length = 5_000,
-            start_index = 0,
-            headers,
-            method = "GET",
-            body,
-            timeout = 15_000,
-          },
-          _,
-          config,
-        ) => {
-          let content = "";
-
-          await checkConfigAccess(url, config);
-          if (mode === "raw") {
-            const res = await fetch(url, {
-              redirect: "follow",
-              method,
-              body,
-              headers: {
-                "User-Agent": "Mozilla/5.0 ",
-              },
-              ...headers,
-              signal: AbortSignal.timeout(timeout),
-            });
-
-            if (!res.ok) {
-              throw new Error(
-                `Failed to fetch ${url} - status code ${res.status}`,
-              );
-            }
-
-            content = await res.text();
-            if (content.startsWith("<!DOCTYPE html>")) {
-              return sliceFetchedContent(content, start_index, max_length);
-            }
-            return content;
-          } else {
-            const docsService =
-              await getServiceManager().getServiceWithRetries("documents");
-            const result = await docsService.endpoints["/v1/convert/source"]({
-              sources: [{ kind: "http", url }],
-              options: {
-                from_formats: ["html"],
-                ...CONVERT_DOCUMENT_DEFAULT_OPTIONS,
-              },
-            });
-
-            content =
-              result.document.md_content ||
-              result.document.doctags_content ||
-              JSON.stringify(result.document.json_content) ||
-              result.document.text_content ||
-              result.document.html_content ||
-              "";
-          }
-
-          if (!content) {
-            return "<error>Page failed to be fetched or converted</error>";
-          }
-
-          return sliceFetchedContent(content, start_index, max_length);
-        },
+        fetch: fetchTool,
         websearch: async (toolArguments, { clientReq }) => {
           const clientIp =
             clientReq?.httpReq?.ip ||
@@ -125,94 +54,8 @@ const handler = {
 
           return result.results;
         },
-        get_snapshot: async (toolArguments, _, config) => {
-          await checkConfigAccess(toolArguments.url, config);
-
-          await using mcpHub = new McpHub();
-          await mcpHub.setServerConnections(
-            new Map([
-              [
-                PLAYWRIGHT_SERVER_NAME,
-                {
-                  ...playwrightMcpConfig,
-                  type: "stdio",
-                  args: [...playwrightMcpConfig.args, "--isolated"],
-                  onLog: () => {},
-                  server_name: PLAYWRIGHT_SERVER_NAME,
-                } satisfies McpServerParameters,
-              ] as const,
-            ]),
-          );
-          const navigationResult = await mcpHub.callTool(
-            PLAYWRIGHT_SERVER_NAME,
-            "browser_navigate",
-            toolArguments,
-          );
-          if (navigationResult.isError) {
-            throw new Error(
-              `Failed to get snapshot: ${JSON.stringify(navigationResult.content)}`,
-            );
-          }
-
-          // 2. Check Content Type using browser_evaluate
-          const contentTypeResult = await mcpHub.callTool(
-            PLAYWRIGHT_SERVER_NAME,
-            "browser_evaluate",
-            { function: "() => document.contentType" },
-          );
-
-          if (contentTypeResult.isError) {
-            throw new Error(
-              `Failed to check content type: ${JSON.stringify(contentTypeResult.content)}`,
-            );
-          }
-
-          // Extract the text content from the MCP response
-          const contentType = contentTypeResult.content
-            .map((item) => (item.type === "text" ? item.text : ""))
-            .join("")
-            .trim()
-            .split(`### Result`)[1]
-            ?.split(`### Ran Playwright code`)[0];
-
-          // 3. Validate Content Type and try to get document text if not HTML
-          if (!contentType?.includes("text/html")) {
-            if (
-              contentType?.includes("application/pdf") ||
-              contentType?.includes("image/png") ||
-              contentType?.includes("image/jpeg") ||
-              contentType?.includes("image/gif") ||
-              contentType?.includes("image/webp")
-            ) {
-              return getDocumentText(serviceManager, toolArguments.url, {});
-            }
-            throw new Error(
-              [
-                `Unsupported content type detected: "${contentType}".`,
-                `Snapshot only supports HTML pages.`,
-                `Use get_document_text tool for non-HTML content.`,
-              ].join(" "),
-            );
-          }
-          const snapshotResult = await mcpHub.callTool(
-            PLAYWRIGHT_SERVER_NAME,
-            "browser_snapshot",
-          );
-          if (snapshotResult.isError) {
-            throw new Error(
-              `Failed to get snapshot: ${JSON.stringify(snapshotResult.content)}`,
-            );
-          }
-          return (
-            snapshotResult.content
-              .map((item) => (item.type === "text" ? item.text : ""))
-              .join("\n") || ""
-          );
-        },
-        get_document_text: async ({ url, ...otherOpts }, _, config) => {
-          await checkConfigAccess(url, config);
-          return getDocumentText(serviceManager, url, otherOpts);
-        },
+        get_snapshot: getSnapshotTool,
+        get_document_text: getDocumentTextTool,
       },
       fetchTools: () => {
         return fromEntries(
@@ -232,28 +75,9 @@ const handler = {
       },
     };
   },
-} satisfies ProstglesMcpServerHandlerTyped<typeof definition>;
+} satisfies ProstglesMcpServerHandlerTyped<WebMcpDefinition>;
 
 export const WebMCPServer = {
   definition,
   handler: handler as ProstglesMcpServerHandler,
-};
-
-const sliceFetchedContent = (
-  content: string,
-  start_index = 0,
-  max_length = 5000,
-) => {
-  if (start_index >= content.length) {
-    return "<error>No more content available.</error>";
-  }
-
-  const sliced = content.slice(start_index, start_index + max_length);
-  const nextIndex = start_index + sliced.length;
-
-  if (nextIndex < content.length) {
-    return `${sliced}\n\n<error>Content truncated. Call the fetch tool with a start_index of ${nextIndex} to get more content.</error>`;
-  }
-
-  return sliced;
 };

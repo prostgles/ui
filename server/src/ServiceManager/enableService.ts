@@ -13,7 +13,8 @@ export async function enableService<
   serviceName: ServiceName,
   onLogs: (logs: ProcessLog[]) => void,
 ): Promise<RunningServiceInstance<Services[ServiceName]>> {
-  await this.enablingServices.get(serviceName);
+  const pending = this.enablingServices.get(serviceName);
+  if (pending) await pending;
   const activeService = this.activeServices.get(serviceName);
   if (activeService?.status === "running") {
     return activeService as RunningServiceInstance<Services[ServiceName]>;

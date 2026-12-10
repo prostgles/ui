@@ -2,6 +2,7 @@ import { hashCode } from "src/utils/hashCode";
 import type { SVGContext, SVGNodeLayout } from "../containers/elementToSVG";
 import { SVG_NAMESPACE } from "../domToSVG";
 import { canvasToDataURL } from "../utils/canvasToDataURL";
+import { IMG_TO_SVG_FETCH_PROXY_PATH } from "@common/constants";
 
 export const addImageFromDataURL = (
   g: SVGGElement,
@@ -110,7 +111,7 @@ const fetchDataUrl = async (url: string): Promise<string> => {
   const isData = url.startsWith("data:");
   if (isData) return url;
 
-  const proxyUrl = `/dev-proxy/image?url=${encodeURIComponent(url)}`;
+  const proxyUrl = `${IMG_TO_SVG_FETCH_PROXY_PATH}?url=${encodeURIComponent(url)}`;
 
   const toDataUrl = async (input: string): Promise<string> => {
     const response = await fetch(input);

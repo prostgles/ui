@@ -176,10 +176,13 @@ void describe("Service manager tests", async () => {
         return result;
       },
     );
-    const [initialService, siblingService] = await Promise.all([
-      serviceManager.enableService(serviceName, () => {}),
-      serviceManager.enableService(siblingName, () => {}),
-    ]);
+    const [initialService, siblingService, concurrentService] =
+      await Promise.all([
+        serviceManager.enableService(serviceName, () => {}),
+        serviceManager.enableService(siblingName, () => {}),
+        serviceManager.enableService(serviceName, () => {}),
+      ]);
+    strict.equal(concurrentService, initialService);
     warningBeforeConflict.mock.restore();
     strict.equal(await initialService.endpoints["/health"](undefined), "ready");
     strict.equal(await siblingService.endpoints["/health"](undefined), "ready");

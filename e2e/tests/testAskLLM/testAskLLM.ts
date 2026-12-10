@@ -105,7 +105,7 @@ const webSearchToolUse: ToolUse = {
       },
     },
     {
-      id: "web-tool-use-snapshot",
+      id: "web-tool-use-manifest-snapshot",
       type: "function",
       function: {
         name: getProstglesMCPFullToolName("web", "get_snapshot"),
@@ -146,20 +146,20 @@ const cryptoDashboardToolUse: ToolUse = {
 };
 
 const mcpFetchToolUse: ToolUse = {
-  content: `To assist you further, I'll use the fetch tool to access the  application.`,
+  content: `I'll fetch the application manifest.`,
   tool: [
     {
       id: "mcp-tool-use",
       type: "function",
       function: {
-        name: "web--fetch",
+        name: getProstglesMCPFullToolName("web", "fetch"),
         arguments: stringify({
-          url: "http://localhost:3004/auth/login",
+          url: "http://localhost:3004/manifest.json",
         }),
       },
     },
   ],
-  result_content: `I've successfully fetched the login page of the application. Let me know if you need any specific information or actions performed on this page.`,
+  result_content: `I fetched the application manifest.`,
 };
 const playwrightMCPToolUse: ToolUse = {
   content: `I'll use Playwright to navigate to the login page and take a snapshot of it. This will help us verify that the page loads correctly and looks as expected.`,

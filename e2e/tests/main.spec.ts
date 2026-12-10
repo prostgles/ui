@@ -1,4 +1,5 @@
 import { envNames } from "../../common/envNames";
+import appManifest from "../../client/public/manifest.json";
 import { chromium, expect, test, type Locator } from "./utils/fixtures";
 import type { Route } from "@playwright/test";
 import { generate } from "otplib";
@@ -1422,7 +1423,18 @@ test.describe("Main test", () => {
     await page.getByTestId("MCPServerConfig.save").click();
     await page.waitForTimeout(1e3);
     await page.getByTestId("Popup.close").last().click();
-    await mcpFetchAndExpect("successfully fetched the login page", "last-msg");
+    await mcpFetchAndExpect("I fetched the application manifest.", "last-msg");
+    const fetchResult = page
+      .getByTestId("AskLLM.popup")
+      .getByTestId("ToolUseMessage")
+      .last();
+    const fetchResultToggle = fetchResult.getByTestId("ToolUseMessage.toggle");
+    await fetchResultToggle.click();
+    await expect(fetchResult).toContainText(
+      appManifest.description,
+      TWENTY_SECONDS_OR_MORE,
+    );
+    await fetchResultToggle.click();
 
     /** Ensure chat name updates based on first message */
     await expect(page.getByTestId("LLMChat.select")).toContainText("mcp");
@@ -1478,6 +1490,8 @@ test.describe("Main test", () => {
           PLAYWRIGHT_MCP_EXECUTABLE_PATH: chromium.executablePath(),
           PLAYWRIGHT_MCP_HEADLESS: "true",
           PLAYWRIGHT_MCP_ISOLATED: "true",
+          /** Required to ensure GA worker runs without sandbox issues */
+          PLAYWRIGHT_MCP_SANDBOX: "false",
         }),
       ],
     );
@@ -1867,9 +1881,26 @@ test.describe("Main test", () => {
       );
     }
     await page.getByTestId("ToolUseMessage.toggle").first().click();
-    await page.getByTestId("ToolUseMessage.toggle").last().click();
-    await expect(page.getByTestId("ToolUseMessage").last()).toContainText(
+    const loginSnapshot = page.getByTestId("ToolUseMessage").filter({
+      has: page
+        .getByTestId("ToolUseMessage.toggle")
+        .filter({ hasText: "/auth/login" }),
+    });
+    await loginSnapshot.getByTestId("ToolUseMessage.toggle").click();
+    await expect(loginSnapshot).toContainText(
       "Page Title: Prostgles UI",
+      TWENTY_SECONDS_OR_MORE,
+    );
+
+    const manifestSnapshot = page.getByTestId("ToolUseMessage").filter({
+      has: page
+        .getByTestId("ToolUseMessage.toggle")
+        .filter({ hasText: "/manifest.json" }),
+    });
+    await manifestSnapshot.getByTestId("ToolUseMessage.toggle").click();
+    await expect(manifestSnapshot).toContainText(
+      appManifest.description,
+      TWENTY_SECONDS_OR_MORE,
     );
 
     /** Speech to text */

@@ -11,7 +11,7 @@ import { Server } from "socket.io";
 import { DIRECTORIES } from "../electronConfig";
 import { includes } from "prostgles-types";
 import { isTesting } from "./utils";
-import { addDevImageProxyRoute } from "./addDevImageProxyRoute";
+import { addImgToSvgProxyRoute } from "./addImgToSvgProxyRoute";
 
 export const initExpressAndIOServers = () => {
   const app = express();
@@ -82,7 +82,7 @@ export const initExpressAndIOServers = () => {
     res.redirect(ROUTES.LOGIN + req.url.slice(req.path.length));
   });
 
-  addDevImageProxyRoute(app);
+  addImgToSvgProxyRoute(app);
 
   const io = new Server(http, {
     path: API_ENDPOINTS.WS_DBS,

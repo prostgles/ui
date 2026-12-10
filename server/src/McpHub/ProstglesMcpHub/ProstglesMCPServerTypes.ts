@@ -120,14 +120,9 @@ export type ProstglesMcpServerHandlerTyped<
     >;
 
     tools: {
-      [ToolName in keyof ServerDefinition["tools"]]: (
-        toolArguments: JSONBTypeIfDefined<
-          ServerDefinition["tools"][ToolName]["schema"]
-        >,
-        context: McpCallContext,
-        config: JSONBObjectTypeIfDefined<ServerDefinition["config_schema"]>,
-      ) => MaybePromise<
-        JSONBTypeIfDefined<ServerDefinition["tools"][ToolName]["outputSchema"]>
+      [ToolName in keyof ServerDefinition["tools"]]: ProstglesMcpServerTool<
+        ServerDefinition,
+        ToolName
       >;
     };
   }>;
@@ -141,4 +136,7 @@ export type ProstglesMcpServerTool<
     ServerDefinition["tools"][ToolName]["schema"]
   >,
   context: McpCallContext,
-) => MaybePromise<unknown>;
+  config: JSONBObjectTypeIfDefined<ServerDefinition["config_schema"]>,
+) => MaybePromise<
+  JSONBTypeIfDefined<ServerDefinition["tools"][ToolName]["outputSchema"]>
+>;
