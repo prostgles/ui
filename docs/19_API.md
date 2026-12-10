@@ -8,7 +8,7 @@ You can also manage API tokens for authentication and access control.
 
 On a shared port, project API URLs use the connection UUID.
 
-  - **Dashboard URL path**: Set the URL path used to open this connection in the dashboard.
+  - **Dashboard URL path**: Set the URL path used to open this connection in the dashboard.  
   - **Allowed Origin Alert**: Will only appear if the allowed origin is not set.  
     - **Allowed Origin**: Set the allowed origin for CORS requests. This controls which domains can make cross-origin requests to this app by setting the Access-Control-Allow-Origin header.  
   - **Websocket API usage examples**: View examples of how to use the API using typescript and javascript  
