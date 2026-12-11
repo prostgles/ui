@@ -1,27 +1,45 @@
+import { envNames } from "@common/envNames";
 import { isDocker } from "@src/McpHub/utils";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import { join } from "path";
 import type { CreateContainerParams } from "../ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas";
 import type { StrictOmit } from "@common/utils";
+import {
+  DEFAULT_DOCKER_NETWORK_NAME,
+  getDockerRuntime,
+} from "@src/dockerRuntime";
 
-const CUSTOM_BRIDGE_NETWORK_NAME = "prostgles-bridge-net";
 export const INTERNAL_BRIDGE_NETWORK_NAME = "prostgles-bridge-internal-net";
 
 /** Test compose network names */
-if (process.env.NODE_ENV === "development") {
-  const dockerComposeFile = readFileSync(
-    join(__dirname, "..", "..", "..", "..", "..", "..", "docker-compose.yml"),
-    "utf8",
-  );
-  const networksSection = dockerComposeFile.split("networks:")[1];
-  if (!networksSection?.includes(`name: ${CUSTOM_BRIDGE_NETWORK_NAME}`)) {
+const repositoryDockerComposeFile = join(
+  __dirname,
+  "..",
+  "..",
+  "..",
+  "..",
+  "..",
+  "..",
+  "docker-compose.yml",
+);
+if (
+  process.env.NODE_ENV === "development" &&
+  existsSync(repositoryDockerComposeFile)
+) {
+  const dockerComposeFile = readFileSync(repositoryDockerComposeFile, "utf8");
+  const networksSection = dockerComposeFile.split("\nnetworks:")[1];
+  if (!networksSection?.includes(`name: ${DEFAULT_DOCKER_NETWORK_NAME}`)) {
     throw new Error(
-      `Docker compose file must include a network named ${CUSTOM_BRIDGE_NETWORK_NAME}`,
+      `Docker compose file must include a network named ${DEFAULT_DOCKER_NETWORK_NAME}`,
     );
   }
 }
 
 const LABEL = "prostgles-docker-sandbox";
+export const brokerSandboxLabel =
+  process.env[envNames.brokerProject] ?
+    "io.prostgles.broker.sandbox=" + process.env[envNames.brokerProject]
+  : undefined;
 
 export type LocalDockerParams = {
   user?: string;
@@ -30,6 +48,7 @@ export type LocalDockerParams = {
     host: string;
     container: string;
     readOnly?: boolean;
+    subpath?: string;
   }>;
   localDir: string;
   name: string;
@@ -39,8 +58,10 @@ export const getNetworkName = (
   networkMode: CreateContainerParams["networkMode"] = "none",
 ) => {
   return (
-    networkMode === "bridge-internal" ? INTERNAL_BRIDGE_NETWORK_NAME
-    : isDocker && networkMode === "bridge" ? CUSTOM_BRIDGE_NETWORK_NAME
+    networkMode === "bridge-internal" ?
+      (getDockerRuntime().internalNetworkName ?? INTERNAL_BRIDGE_NETWORK_NAME)
+    : isDocker && networkMode === "bridge" ?
+      (getDockerRuntime().networkName ?? DEFAULT_DOCKER_NETWORK_NAME)
     : networkMode
   );
 };
@@ -75,9 +96,28 @@ export const getDockerRunArgs = ({
   const selectedNetwork = getNetworkName(networkMode);
   runArgs.push("--network", selectedNetwork);
 
+  /** Prevent inheriting host search domain */
+  if (networkMode === "bridge-internal") {
+    runArgs.push("--dns-search=.");
+  }
+
   // User
   if (user) {
-    runArgs.push("--user", user);
+    runArgs.push(
+      "--user",
+      process.env[envNames.brokerProcess] ? "65534:65534" : user,
+    );
+  }
+
+  if (process.env[envNames.brokerProcess]) {
+    runArgs.push(
+      "--pids-limit",
+      "128",
+      "--memory-swap",
+      memory,
+      "--tmpfs",
+      "/tmp:size=64m,nosuid,nodev,noexec",
+    );
   }
 
   if (readOnly) {
@@ -90,15 +130,26 @@ export const getDockerRunArgs = ({
   });
 
   if (volumes) {
-    volumes.forEach((volume) => {
-      const volumeStr =
-        volume.readOnly ?
-          `${volume.host}:${volume.container}:ro`
-        : `${volume.host}:${volume.container}`;
-      runArgs.push("-v", volumeStr);
+    volumes.forEach(({ host, container, readOnly, subpath }) => {
+      const mount = [
+        ...(subpath ?
+          [
+            "type=volume",
+            "volume-nocopy",
+            `"volume-subpath=${subpath.replaceAll('"', '""')}"`,
+          ]
+        : ["type=bind"]),
+        `"src=${host.replaceAll('"', '""')}"`,
+        `"dst=${container.replaceAll('"', '""')}"`,
+        ...(readOnly ? ["readonly"] : []),
+      ];
+      runArgs.push("--mount", mount.join(","));
     });
   }
 
+  if (brokerSandboxLabel) {
+    runArgs.push("--label", brokerSandboxLabel);
+  }
   runArgs.push("--label", LABEL, "--name", name);
 
   // Security options

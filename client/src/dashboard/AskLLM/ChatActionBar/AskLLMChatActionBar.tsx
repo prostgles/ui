@@ -17,7 +17,7 @@ export const AskLLMChatActionBar = (
 ) => {
   return (
     <FlexRow
-      className={`AskLLMChatActionBar pr-1 ${window.isMobile ? "gap-0" : "gap-p5"}`}
+      className={`AskLLMChatActionBar pr-1 ${window.isLowWidthScreen ? "gap-0" : "gap-p5"}`}
     >
       <AskLLMChatActionBarMCPTools {...props} />
       <AskLLMChatActionBarDatabaseAccess {...props} />

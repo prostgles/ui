@@ -2,6 +2,7 @@ import type { Primitive } from "d3";
 import { type AnyObject } from "prostgles-types";
 import React from "react";
 import type { TestSelectors } from "../../Testing";
+import type { Checkbox } from "../Checkbox";
 import "../List.css";
 import type { OptionKey } from "../Select/Select";
 import type { SearchInputProps } from "./SearchInput";
@@ -80,11 +81,13 @@ export type ParsedListItem = Omit<SearchListItem, "iconLeft"> & {
   rank?: number;
 };
 
-export type OnPartialResult = (
-  searchItems: SearchListItem[],
-  finished: boolean,
-  cancel: VoidFunction,
-) => any;
+export type OnPartialResult = (searchItems: SearchListItem[]) => void;
+
+export type SearchListSearchOptions = {
+  matchCase: boolean;
+  searchAll: boolean;
+  signal: AbortSignal;
+};
 
 export type SearchListProps<M extends boolean = false> = TestSelectors & {
   defaultSearch?: string;
@@ -94,9 +97,10 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
   onSearch?: (term: string, e: any) => void;
   onSearchItems?: (
     term: string,
-    opts?: { matchCase?: boolean },
+    opts?: SearchListSearchOptions,
     onPartialResult?: OnPartialResult,
-  ) => Promise<SearchListItem[]>;
+  ) => Promise<void>;
+  canSearchAll?: boolean;
   onType?: (term: string, setTerm: (newTerm: string) => void) => void;
   items?: SearchListItem[];
   onReorder?: (newItems: SearchListItem[]) => void;
@@ -109,14 +113,16 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
 
   inputID?: string;
   checkboxed?: boolean;
+  checkboxVariant?: React.ComponentProps<typeof Checkbox>["variant"];
   placeholder?: string;
   autoFocus?: boolean;
   inputProps?: Pick<
     SearchInputProps,
-    "type" | "leftContent" | keyof TestSelectors | "autoFocus"
+    "type" | "leftContent" | "wrapperStyle" | keyof TestSelectors | "autoFocus"
   >;
 
   leftContent?: React.ReactNode;
+  rightContent?: React.ReactNode;
   belowSearchBoxContent?: React.ReactNode;
 
   /**
@@ -134,6 +140,8 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
   selectedKey?: OptionKey;
   rootStyle?: React.CSSProperties;
   listStyle?: React.CSSProperties;
+  /** Defaults to true. Disable when rows sit flush against borders or shadows. */
+  roundedItems?: boolean;
 
   /**
    * Number of rows to slice from result
@@ -148,7 +156,7 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
   /**
    * If specified then pressing Enter will trigger this instead of the first result UNLESS arrow keys have been moved
    */
-  onPressEnter?: (term: string) => any;
+  onPressEnter?: (term: string, searchAll: boolean) => any;
 
   matchCase?:
     | {
@@ -180,5 +188,30 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
 export const SearchList = <M extends boolean = false>(
   props: SearchListProps<M>,
 ) => {
-  return <SearchListContent {...props} />;
+  const hasMicroCheckboxes = props.checkboxVariant === "micro";
+  return (
+    <SearchListContent
+      {...props}
+      className={`${props.className ?? ""} ${hasMicroCheckboxes ? "SearchList_micro" : ""}`}
+      items={
+        !hasMicroCheckboxes ?
+          props.items
+        : props.items?.map((item) => ({
+            ...item,
+            styles: {
+              ...item.styles,
+              rowInner: {
+                opacity: item.checked ? 1 : 0.75,
+                ...item.styles?.rowInner,
+              },
+              label: {
+                fontSize: "14px",
+                fontWeight: item.checked ? 500 : 400,
+                ...item.styles?.label,
+              },
+            },
+          }))
+      }
+    />
+  );
 };

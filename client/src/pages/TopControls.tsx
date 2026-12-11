@@ -1,4 +1,5 @@
-import { mdiArrowLeft, mdiDatabaseCog } from "@mdi/js";
+import { USER_TYPES } from "@common/authTypesAndConstants";
+import { mdiArrowLeft, mdiDatabaseCog, mdiMagnify } from "@mdi/js";
 import React from "react";
 import type { Prgl } from "../App";
 import { dataCommand } from "../Testing";
@@ -6,22 +7,19 @@ import type { BtnProps } from "@components/Btn";
 import Btn from "@components/Btn";
 import { FlexRow } from "@components/Flex";
 import { ConnectionSelector } from "../dashboard/ConnectionSelector";
-import { getIsPinnedMenu } from "../dashboard/Dashboard/Dashboard";
 import type {
   LoadedSuggestions,
   WorkspaceSyncItem,
 } from "../dashboard/Dashboard/dashboardUtils";
-import { Feedback } from "../dashboard/Feedback";
 import { WorkspaceMenu } from "../dashboard/WorkspaceMenu/WorkspaceMenu";
+import { WorkspaceLayoutToggle } from "../dashboard/WorkspaceMenu/WorkspaceLayoutToggle";
 import { AppVideoDemo } from "../demo/AppVideoDemo";
 import { Alerts } from "./Alerts";
-import type {
-  Connections,
-  FullExtraProps,
-} from "./ProjectConnection/ProjectConnection";
 import { AskLLM } from "../dashboard/AskLLM/AskLLM";
-import { ROUTES, tableMightBeUndefinedDueToAccessControl } from "@common/utils";
+import { getConnectionPaths, ROUTES } from "@common/utils";
 import { t } from "../i18n/i18nUtils";
+import { AccountMenu } from "./AccountMenu";
+import { canManageBusinessAccess } from "@common/authTypesAndConstants";
 
 type TopControlsProps = {
   prgl: Prgl;
@@ -32,27 +30,29 @@ type TopControlsProps = {
       pinned: boolean | undefined;
       workspace: WorkspaceSyncItem;
       onClick: Required<BtnProps>["onClick"];
+      onClickSearchAll: VoidFunction;
     }
   | { location: "config" }
 );
 export const TopControls = (props: TopControlsProps) => {
   const { prgl, location, loadedSuggestions } = props;
-  const { connectionId } = prgl;
+  const { data: connections } = prgl.dbs.connections.useSubscribe(
+    {},
+    { select: ["id"] },
+  );
   const menuBtnProps: DashboardMenuBtnProps<any> =
     props.location === "config" ?
       {
         ...dataCommand("config.goToConnDashboard"),
         title: t.TopControls["Go to workspace"],
         asNavLink: true,
-        href: `${ROUTES.CONNECTIONS}/${connectionId}`,
+        href: getConnectionPaths(prgl.connection).dashboard,
       }
     : {
         ...dataCommand("dashboard.menu"),
-        className: getIsPinnedMenu(props.workspace) ? t.TopControls.pinned : "",
+        className: props.pinned ? t.TopControls.pinned : "",
         disabledInfo:
-          getIsPinnedMenu(props.workspace) ?
-            t.TopControls["Menu is pinned"]
-          : undefined,
+          props.pinned ? t.TopControls["Menu is pinned"] : undefined,
         onClick: props.onClick,
       };
 
@@ -61,57 +61,80 @@ export const TopControls = (props: TopControlsProps) => {
     return <FlexRow className="gap-0 max-w-1200 f-1">{content}</FlexRow>;
   };
 
-  const paddingClass = window.isMobileDevice ? " p-p25 " : " p-p5 ";
   return (
     <FlexRow
-      className={`TopControls w-full bg-color-0 jc-center shadow`}
+      className={`TopControls w-full bg-color-0 jc-center shadow pr-p5`}
       style={{ zIndex: 1 }}
     >
       {wrapIfNeeded(
         <>
-          <FlexRow className={`max-w-fit f-1 gap-p5 ai-center ${paddingClass}`}>
+          <FlexRow className={`max-w-fit f-1 gap-p5 ai-center p-p25`}>
             <DashboardMenuBtn {...menuBtnProps} />
             <ConnectionConfigBtn {...prgl} location={location} />
-            {!window.isMobileDevice && (
-              <ConnectionSelector {...prgl} location={location} />
-            )}
+            {connections &&
+              connections.length > 1 &&
+              !window.isMobileDevice && (
+                <ConnectionSelector {...prgl} location={location} />
+              )}
           </FlexRow>
 
-          {props.location === "workspace" && <WorkspaceMenu {...props} />}
+          {props.location === "workspace" && (
+            <>
+              <WorkspaceMenu {...props} variant="select" onClose={undefined} />
+              <WorkspaceLayoutToggle
+                workspace={props.workspace}
+                variant="top-controls"
+              />
+            </>
+          )}
           <FlexRow
-            className={`ml-auto min-w-0 f-0 ai-start gap-p5 text-1p5 w-fit ai-center noselect o-auto no-scroll-bar jc-end ${paddingClass}`}
+            className={`ml-auto min-w-0 f-0 ai-center gap-p5 text-1p5 w-fit noselect o-auto no-scroll-bar jc-end`}
             style={{
               maxWidth: "100%",
             }}
           >
-            {location === "workspace" && <AppVideoDemo />}
-
-            {tableMightBeUndefinedDueToAccessControl(prgl.dbs.alerts)
-              ?.subscribe && <Alerts />}
-
-            {prgl.dbsMethods.askLLM && (
-              <AskLLM
-                loadedSuggestions={loadedSuggestions}
-                workspaceId={
-                  props.location === "workspace" ?
-                    props.workspace.id
-                  : undefined
+            {props.location === "workspace" && (
+              <Btn
+                data-command="dashboard.menu.quickSearch"
+                iconPath={mdiMagnify}
+                variant="outline"
+                style={{
+                  color: "var(--text-2)",
+                  borderRadius: "999px",
+                }}
+                title="Search (Ctrl+K)"
+                onClick={props.onClickSearchAll}
+                children={
+                  window.isLowWidthScreen ? null : (
+                    <span className="f-1 ta-left">Search... (Ctrl+K)</span>
+                  )
                 }
               />
             )}
-            <Feedback dbsMethods={prgl.dbsMethods} />
 
-            <Btn
-              data-command="dashboard.goToConnections"
-              title={t.TopControls["Go to Connections"]}
-              href={ROUTES.CONNECTIONS}
-              variant="faded"
-              asNavLink={true}
-              iconPath={mdiArrowLeft}
-              size="default"
-            >
-              {/* {window.isMediumWidthScreen ? null : t.TopControls.Connections} */}
-            </Btn>
+            {location === "workspace" && <AppVideoDemo />}
+
+            <Alerts />
+
+            <AskLLM
+              loadedSuggestions={loadedSuggestions}
+              workspaceId={
+                props.location === "workspace" ? props.workspace.id : undefined
+              }
+            />
+
+            {(prgl.user?.type === USER_TYPES.ADMIN ||
+              connections?.length !== 1) && (
+              <Btn
+                data-command="dashboard.goToConnections"
+                title={t.TopControls["Go to Connections"]}
+                href={ROUTES.CONNECTIONS}
+                variant="faded"
+                asNavLink={true}
+                iconPath={mdiArrowLeft}
+              />
+            )}
+            <AccountMenu user={prgl.auth.user} />
           </FlexRow>
         </>,
       )}
@@ -119,17 +142,15 @@ export const TopControls = (props: TopControlsProps) => {
   );
 };
 
-type ConnectionConfigBtnProps = Pick<FullExtraProps, "user"> & {
-  connection: Connections;
+type ConnectionConfigBtnProps = Prgl & {
   location: "workspace" | "config";
 };
-export const ConnectionConfigBtn = ({
-  user,
-  connection,
-  location,
-}: ConnectionConfigBtnProps) => {
-  const isAdmin = user?.type === "admin";
-  if (!isAdmin) return null;
+export const ConnectionConfigBtn = (props: ConnectionConfigBtnProps) => {
+  const { connection, location } = props;
+  const canManageMembers = canManageBusinessAccess(props.user?.type);
+  if (!canManageMembers || window.isLowWidthScreen) {
+    return null;
+  }
   const isOnWorkspace = location === "workspace";
   return (
     <div className="h-full flex-col gap-p25 ai-start ">
@@ -145,11 +166,8 @@ export const ConnectionConfigBtn = ({
         className="ConnectionConfigBtn"
         iconPath={mdiDatabaseCog}
         href={
-          isOnWorkspace ?
-            `${ROUTES.CONFIG}/${connection.id}`
-          : `${ROUTES.CONNECTIONS}/${connection.id}`
+          getConnectionPaths(connection)[isOnWorkspace ? "config" : "dashboard"]
         }
-        size="default"
         asNavLink={true}
         children={
           isOnWorkspace ? null : t.TopControls["Connection configuration"]

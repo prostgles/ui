@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import type {
   ExecutionResult,
   ProcessLog,
@@ -15,12 +16,26 @@ export type ProstglesService = {
   label: string;
   description: string;
   port: number;
+  /** Path exposing this service's OpenAPI document. */
+  openApiEndpoint?: string;
   /**
    * Defaults to port.
    * If the port is already in use on the host, a different port will be chosen.
    */
   hostPort?: number;
   env?: Record<string, string>;
+  /**
+   * Directory containing the Docker build context.
+   * Relative paths resolve from the root used to register this service.
+   * Defaults to `<serviceName>/src`.
+   */
+  buildContext?: string;
+  /**
+   * Refresh base images with `docker build --pull` whenever this service starts.
+   * Defaults to false, reusing the image when source files and build arguments match.
+   * Docker still caches unchanged layers. Already-running services are unaffected.
+   */
+  pullBaseImages?: boolean;
   configs?: Record<
     string,
     {
@@ -65,8 +80,9 @@ export type ProstglesService = {
       method: "GET" | "POST";
       description: string;
       /* Defaults to 'body' for POST and 'query' for GET */
-      inputType?: /** Will stringify if needed */
-      | "body"
+      inputType?:
+        /** Will stringify if needed */
+        | "body"
         /**
          * Will convert to FormData. Only supports string and Blob values.
          */
@@ -75,9 +91,18 @@ export type ProstglesService = {
 
       inputSchema: JSONB.FieldType | undefined;
       outputSchema: JSONB.FieldType | undefined;
+      /** Set to false for routes intentionally omitted from OpenAPI. */
+      openApi?: false;
     }
   >;
 };
+export type ServiceRegistry = Record<string, ProstglesService>;
+
+export const resolveServiceBuildContext = (
+  serviceRoot: string,
+  name: string,
+  { buildContext }: Pick<ProstglesService, "buildContext">,
+) => resolve(serviceRoot, buildContext ?? join(name, "src"));
 
 export const prostglesServices = {
   speechToText: speechToTextService,

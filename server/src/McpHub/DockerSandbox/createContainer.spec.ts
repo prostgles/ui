@@ -1,9 +1,25 @@
+import { envNames } from "@common/envNames";
 import { strict } from "assert";
 import { test } from "node:test";
+import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createContainer } from "./createContainer.js";
+import { executeDockerCommand } from "./executeDockerCommand";
 import type { CreateContainerParams } from "../ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas.js";
+import { safeStringify } from "prostgles-types";
+import { getVolumesFromUserInput } from "../ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/execution/getVolumesFromUserInput";
 
 const testContainerName = `test-container-${Date.now()}`;
+void test("sandbox build files must stay inside the build context", async () => {
+  await strict.rejects(
+    createContainer(testContainerName, {
+      files: { Dockerfile: "FROM scratch", "..": "" },
+    }),
+    /inside the build directory/,
+  );
+});
+
 void test("createContainer build error", async () => {
   const config = {
     files: {
@@ -36,7 +52,7 @@ void test("createContainer run error", async () => {
     networkMode: "bridge",
   } satisfies CreateContainerParams;
   const sandbox = await createContainer(testContainerName, config);
-  strict.equal(sandbox.state, "error");
+  strict.equal(sandbox.state, "error", safeStringify(sandbox));
   const stderr = sandbox.log
     .filter((l) => l.type === "stderr")
     .map((l) => l.text)
@@ -68,16 +84,91 @@ void test("createContainer run timeout", async () => {
   strict.equal(stdout.includes("Will attempt to fetch from"), true);
 });
 
-void test("createContainer stdout response", async () => {
+void test("cancelling a sandbox run cleans up its container and image", async () => {
+  const controller = new AbortController();
+  const result = await createContainer(
+    testContainerName,
+    {
+      files: {
+        ...filesObject,
+        "index.js": 'console.log("ready"); setInterval(() => {}, 1000);',
+      },
+      signal: controller.signal,
+    },
+    (logs) => {
+      if (
+        logs.some(
+          ({ type, text }) => type === "stdout" && text.trim() === "ready",
+        )
+      ) {
+        controller.abort();
+      }
+    },
+  );
+  strict.equal(result.state, "aborted");
+  const inspect = await executeDockerCommand(
+    ["inspect", testContainerName],
+    {},
+  );
+  strict.notEqual(inspect.exitCode, 0);
+  const cancelledBeforeBuild = await createContainer(testContainerName, {
+    files: filesObject,
+    signal: controller.signal,
+  });
+  strict.equal(cancelledBeforeBuild.state, "aborted");
+});
+
+void test("createContainer reads the selected workflow file and returns stdout", async (t) => {
   const expectedOutput = "Hello from index.js";
+  const folder = await mkdtemp(join(tmpdir(), "prostgles-input-"));
+  t.after(() => rm(folder, { recursive: true, force: true }));
+  const source = join(folder, "report, draft.txt");
+  const selectedPath = join(folder, "selected.txt");
+  await writeFile(source, expectedOutput, { mode: 0o644 });
+  await symlink(source, selectedPath);
+  const input = {
+    isElectron: false,
+    userInput: {
+      document: { type: "file-path", title: "Document", accessMode: "read" },
+    },
+    userInputValues: { document: selectedPath },
+  } satisfies Parameters<typeof getVolumesFromUserInput>[0];
+  const previousRoot = process.env[envNames.workflowInputRoot];
+  t.after(() => {
+    if (previousRoot === undefined)
+      delete process.env[envNames.workflowInputRoot];
+    else process.env[envNames.workflowInputRoot] = previousRoot;
+  });
+  delete process.env[envNames.workflowInputRoot];
+  await strict.rejects(getVolumesFromUserInput(input), /require Electron/);
+  strict.ok(
+    (await getVolumesFromUserInput({ ...input, isElectron: true }))?.volumes
+      .length,
+  );
+  process.env[envNames.workflowInputRoot] = folder;
+  await strict.rejects(
+    getVolumesFromUserInput({
+      ...input,
+      userInputValues: { document: __filename },
+    }),
+    /must be inside/,
+  );
+  const inputs = await getVolumesFromUserInput(input);
+  const volume = inputs?.volumes[0];
+  strict.ok(volume);
+  strict.equal(volume.host, await realpath(source));
+  strict.equal(volume.readOnly, true);
   const config = {
     files: {
       ...filesObject,
-      "index.js": `console.log('${expectedOutput}');`,
+      "index.js": `console.log(require("node:fs").readFileSync(${JSON.stringify(volume.container)}, "utf8"));`,
     },
     timeout: 3_000,
   } satisfies CreateContainerParams;
-  const sandbox = await createContainer(testContainerName, config);
+  const sandbox = await createContainer(testContainerName, {
+    ...config,
+    volumes: [volume],
+  });
   strict.equal(sandbox.state, "finished");
   const stdout = sandbox.log
     .filter((l) => l.type === "stdout")
@@ -175,7 +266,7 @@ console.log('Fetch app started. Will attempt to fetch from host:3004 every 30 se
 `;
 
 const Dockerfile = `
-FROM node:18-alpine
+FROM node:24-alpine
 
 WORKDIR /workspace
 

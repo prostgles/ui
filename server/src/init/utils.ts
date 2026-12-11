@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { RequestHandler } from "express";
 import type e from "express";
 import type { IncomingMessage, ServerResponse } from "http";
@@ -29,7 +30,7 @@ export const withNonce = (
 const cspNonceHandlerName = "nonceHandler";
 export const setNonceHandler = (app: e.Express, enable: boolean) => {
   if (!enable) {
-    removeExpressRouteByName(app as unknown as ExpressApp, cspNonceHandlerName);
+    removeExpressRouteByName(app, cspNonceHandlerName);
     return;
   }
   const nonceHandler: RequestHandler = (_req, res, next) => {
@@ -39,5 +40,6 @@ export const setNonceHandler = (app: e.Express, enable: boolean) => {
   upsertNamedExpressMiddleware(app, nonceHandler, cspNonceHandlerName);
 };
 
-export const isTesting = !!process.env.PRGL_TEST;
-export const isDevelopment = process.env.NODE_ENV === "development";
+export const isTesting = !!process.env[envNames.test];
+export const IS_DEV = process.env.NODE_ENV === "development";
+export const IS_PROD = process.env.NODE_ENV === "production";

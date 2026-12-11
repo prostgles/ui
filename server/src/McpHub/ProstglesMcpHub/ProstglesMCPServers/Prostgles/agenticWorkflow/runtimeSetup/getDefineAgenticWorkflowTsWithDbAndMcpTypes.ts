@@ -1,3 +1,4 @@
+import { workflowEnvNames } from "../runtimeSdk/workflowEnvNames";
 import type { DBS } from "@src/index";
 import { getToolTypescriptSchemas } from "./getToolTypescriptSchemas";
 import { END_OF_SCHEMA_PLACEHOLDER } from "../runtimeSdk/defineAgenticWorkflow";
@@ -6,6 +7,7 @@ import { isDefined } from "prostgles-types";
 import { join } from "path";
 import { connectionManager } from "@src/index";
 import { statePrgl } from "@src/init/startProstgles";
+import { WORKFLOW_SDK_FILE_NAME } from "../runtimeSdk/workflowConstants";
 
 const defineAgenticWorkflowDirectory = join(
   __dirname,
@@ -40,9 +42,7 @@ export const allFilesInDirectory = new Map(
     .filter(isDefined),
 );
 
-const defineAgenticWorkflowTs = allFilesInDirectory.get(
-  "defineAgenticWorkflow.ts",
-);
+const defineAgenticWorkflowTs = allFilesInDirectory.get(WORKFLOW_SDK_FILE_NAME);
 export const defineAgenticWorkflowHandlersTs = allFilesInDirectory.get(
   "defineAgenticWorkflowHandlers.ts",
 );
@@ -74,7 +74,7 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
     : defineAgenticWorkflowTs;
   const mcpServerToolDefinitions =
     purpose === "agent-prompt" ? undefined : (
-      await getToolTypescriptSchemas(dbs, "*", "compact")
+      await getToolTypescriptSchemas(dbs, "*", "workflow", "compact")
     );
 
   const startOfReplace = defineAgenticWorkflowTsContent.indexOf(
@@ -95,10 +95,12 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
 
   if (!mcpServerToolDefinitions) {
     return (
-      defineAgenticWorkflowTs.slice(
+      defineAgenticWorkflowTsContent.slice(
         0,
-        defineAgenticWorkflowTs.indexOf("// type McpServerToolDefinitions ="),
-      ) + defineAgenticWorkflowTs.slice(endOfReplace)
+        defineAgenticWorkflowTsContent.indexOf(
+          "// type McpServerToolDefinitions =",
+        ),
+      ) + defineAgenticWorkflowTsContent.slice(endOfReplace)
     );
   }
 
@@ -117,9 +119,9 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
   ].join("\n");
 
   const result =
-    defineAgenticWorkflowTs.slice(0, startOfReplace) +
+    defineAgenticWorkflowTsContent.slice(0, startOfReplace) +
     McpTypes +
-    defineAgenticWorkflowTs.slice(endOfReplace);
+    defineAgenticWorkflowTsContent.slice(endOfReplace);
 
   const startOfDbSchemaReplace = result.lastIndexOf(
     "export type DBGeneratedSchema =",
@@ -181,7 +183,9 @@ export const getAgenticWorkflowFiles = async (
     });
   return {
     ...Object.fromEntries(allFilesInDirectory),
-    "defineAgenticWorkflow.ts": defineAgenticWorkflowTsWithSchemas,
+    /* The standalone SDK cannot import from the server's shared source. */
+    "workflowEnvNames.ts": `export const workflowEnvNames = ${JSON.stringify(workflowEnvNames, null, 2)} as const;\n`,
+    [WORKFLOW_SDK_FILE_NAME]: defineAgenticWorkflowTsWithSchemas,
     "defineAgenticWorkflowHandlers.ts": defineAgenticWorkflowHandlersTs,
   };
 };

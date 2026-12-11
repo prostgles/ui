@@ -7,6 +7,7 @@ import {
 import type { DBS } from "../..";
 
 import { getJsonSchemaAsTs } from "@common/getJsonSchemaAsTs";
+import type { uiMcpSchema } from "@common/mcp/ui.mcp.schema";
 import {
   getMCPFullToolName,
   getMCPToolNameParts,
@@ -14,18 +15,14 @@ import {
   type AllowedChatTool,
 } from "@common/mcpUtils";
 import type { DBSSchema } from "@common/publishUtils";
-import type { AuthClientRequest } from "prostgles-server/dist/Auth/AuthTypes";
 import { getAgentGoalTools } from "./agentConstants";
 import { getMCPServerTools } from "./prostglesLLMTools/getMCPServerTools";
+import { getLLMToolInputSchema } from "./prostglesLLMTools/getLLMToolInputSchema";
 import { getMcpToolsWithDynamicDescription } from "./prostglesLLMTools/getMcpToolsWithDynamicDescription";
-import type { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
-import type { uiMcpSchema } from "@common/mcp/ui.mcp.schema";
 
 export type GetLLMToolsArgs = {
-  userType: string;
   chat: DBSSchema["llm_chats"];
   dbs: DBS;
-  clientReq: AuthClientRequest;
 };
 
 export type MCPToolSchema = {
@@ -35,10 +32,8 @@ export type MCPToolSchema = {
 };
 
 export const getLLMToolsAllowedInThisChat = async ({
-  userType,
   dbs,
   chat,
-  clientReq,
 }: GetLLMToolsArgs): Promise<undefined | AllowedChatTool[]> => {
   const { id: chatId } = chat;
 
@@ -129,8 +124,22 @@ export const getLLMToolsAllowedInThisChat = async ({
     });
   }
 
-  const toolList = Array.from(tools.values());
+  return Array.from(tools.values());
+};
 
+export const getAdvertisedChatTools = (
+  tools: AllowedChatTool[] | undefined,
+  chat: Pick<DBSSchema["llm_chats"], "options">,
+) => {
+  if (!tools) return;
+  const toolList = tools.map((tool) => ({
+    ...tool,
+    input_schema: getLLMToolInputSchema(
+      tool.server_name,
+      tool.tool_name,
+      tool.input_schema,
+    ),
+  }));
   const { mcpToolSchemaMode } = chat.options ?? {};
   if (mcpToolSchemaMode) {
     return toolList.map((toolSchema) => {

@@ -16,6 +16,7 @@ export type SearchListOnKeyUpDownProps = Pick<
   refInput: React.RefObject<HTMLInputElement>;
   refList: RefObject<HTMLUListElement>;
   searchTerm: string | undefined;
+  searchAll: boolean;
   endSearch: (force?: boolean) => void;
 };
 export const useSearchListOnKeyUpDown = ({
@@ -24,6 +25,7 @@ export const useSearchListOnKeyUpDown = ({
   onPressEnter,
   endSearch,
   searchTerm,
+  searchAll,
 }: SearchListOnKeyUpDownProps) => {
   const getFocusInfo = useCallback(() => {
     const list = refList.current;
@@ -80,7 +82,7 @@ export const useSearchListOnKeyUpDown = ({
           focusedRowIndexRef.current === undefined &&
           searchTerm
         ) {
-          onPressEnter(searchTerm);
+          onPressEnter(searchTerm, searchAll);
           endSearch(true);
         } else if (firstListItem) {
           firstListItem.click();
@@ -121,7 +123,15 @@ export const useSearchListOnKeyUpDown = ({
           : -1;
       }
     },
-    [endSearch, onPressEnter, refInput, refList, searchTerm, getFocusInfo],
+    [
+      endSearch,
+      onPressEnter,
+      refInput,
+      refList,
+      searchTerm,
+      searchAll,
+      getFocusInfo,
+    ],
   );
 
   return { onKeyDown, showFirstItemAsFocused };

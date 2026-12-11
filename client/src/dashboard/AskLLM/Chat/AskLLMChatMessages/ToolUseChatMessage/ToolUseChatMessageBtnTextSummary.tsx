@@ -18,9 +18,7 @@ export const ToolUseChatMessageBtnTextSummary = ({
         .map((key) => {
           const value = input[key];
           const valueString =
-            Array.isArray(value) || isObject(value) ?
-              JSON.stringify(value)
-            : (value as number).toString();
+            typeof value === "string" ? value : JSON.stringify(value);
 
           return `${key}: ${sliceText(valueString, Math.round(maxLength / selectedKeys.length), undefined, true)}`;
         })

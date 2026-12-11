@@ -1,0 +1,43 @@
+.DetailedCardPopup .SmartCardHeader {
+  text-align: left;
+}
+
+.DetailedCardPopup .SmartCardHeader:not(:has(.RecordSummary_subHeader)) {
+  align-self: center;
+  align-items: center;
+}
+
+.DetailedCardPopup .SmartCardHeader .RecordSummary_subHeader {
+  justify-content: flex-start;
+}
+
+.DetailedCardPopup .SmartCardContent {
+  padding-inline: 1em;
+}
+
+.DetailedCardPopup .SmartCardSections {
+  /* Let the fields contribute to the popup's intrinsic width. */
+  container-type: normal;
+}
+
+.DetailedCardPopup .SmartCardSectionFields {
+  row-gap: 0.5em;
+}
+
+@media (max-width: 480px) {
+  .DetailedCardPopup .SmartCardSectionFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .DetailedCardPopup .SmartCardSectionFields > * {
+    grid-column: 1 / -1;
+  }
+}
+
+.DetailedCardPopup .NestedColumnRenderRecords {
+  padding-inline-end: 0.5em;
+}
+
+.DetailedCardPopup .SmartCardCol {
+  row-gap: 0.375em;
+}

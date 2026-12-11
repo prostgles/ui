@@ -2,8 +2,8 @@ import { useCallback, useState } from "react";
 
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { useLLMSchemaStr } from "../Chat/useLLMSchemaStr";
-import type { DBSSchema } from "@common/publishUtils";
 
+export type AskLLMToolApproveState = ReturnType<typeof useAskLLMToolApprove>;
 export const useAskLLMToolApprove = () => {
   const {
     dbs,
@@ -12,7 +12,7 @@ export const useAskLLMToolApprove = () => {
     sql,
     connection,
   } = usePrgl();
-  const { data: requestsUntyped } = dbs.mcp_tool_approval_requests.useSubscribe(
+  const { data: requests } = dbs.mcp_tool_approval_requests.useSubscribe(
     {
       response: null,
     },
@@ -23,6 +23,9 @@ export const useAskLLMToolApprove = () => {
           id: 1,
           message: 1,
         },
+        llm_chats: {
+          parent_agentic_workflow_run_id: 1,
+        },
         mcp_server_tools: {
           id: 1,
           description: 1,
@@ -31,21 +34,12 @@ export const useAskLLMToolApprove = () => {
         connections: {
           id: 1,
           name: 1,
+          url_path: 1,
         },
       },
       orderBy: { created: 1 },
     },
   );
-  const requests:
-    | (DBSSchema["mcp_tool_approval_requests"] & {
-        llm_messages: Pick<DBSSchema["llm_messages"], "id" | "message">[];
-        mcp_server_tools: Pick<
-          DBSSchema["mcp_server_tools"],
-          "id" | "description" | "annotations"
-        >[];
-        connections: Pick<DBSSchema["connections"], "id" | "name">[];
-      })[]
-    | undefined = requestsUntyped;
 
   const [showRequestId, setShowRequestId] = useState<number>();
   const [firstRequest] = requests ?? [];
@@ -73,7 +67,9 @@ export const useAskLLMToolApprove = () => {
       id: number;
       response: "approve" | "deny" | "auto-approve";
     }) => {
-      if (!approveToolUse) throw new Error("approveToolUse method not found");
+      if (!approveToolUse) {
+        throw new Error("approveToolUse method not found");
+      }
       await approveToolUse({
         id,
         response,
@@ -87,7 +83,7 @@ export const useAskLLMToolApprove = () => {
     return;
   }
   return {
-    requests: requests,
+    requests,
     respond,
     dbSchemaForPrompt,
     showRequestId,

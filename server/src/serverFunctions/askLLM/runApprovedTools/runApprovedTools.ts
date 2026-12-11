@@ -4,7 +4,7 @@ import {
   getProstglesMCPFullToolName,
   type AllowedChatTool,
 } from "@common/mcpUtils";
-import type { DBSSchema } from "@common/publishUtils";
+import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import { getProstglesMcpHub } from "@src/McpHub/ProstglesMcpHub/ProstglesMcpHub";
 import type { AuthClientRequest } from "prostgles-server/dist/Auth/AuthTypes";
 import { getSerialisableError } from "prostgles-types";
@@ -18,6 +18,9 @@ import { getMostSimilar } from "./getMostSimilar";
 import { runAgentGoalTool } from "./runAgentGoalTool";
 import { validateLastMessageToolUseRequests } from "./validateLastMessageToolUseRequests";
 import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
+import { getPastMessages } from "../getPastMessages";
+import { getPendingToolUseMessages } from "../getPendingToolUseMessages";
+import { getActiveChatFilter } from "../agentFailure";
 
 export type ToolUseMessage = Extract<LLMMessage[number], { type: "tool_use" }>;
 type ToolUseMessageWithInfo =
@@ -53,26 +56,54 @@ export type ToolResultMessage = Extract<
   { type: "tool_result" }
 >;
 
-export const runApprovedTools = async ({
-  allowedTools,
-  aborter,
-  args,
-  chat,
-  toolUseRequestMessages,
-  userApprovals,
-  clientReq,
-  messageId,
-}: {
+export const runApprovedTools = async (
+  params: RunApprovedToolsArgs,
+): Promise<void> => {
+  /* An answer and an approval can resume the same batch at the same time. */
+  while (runningToolBatches.has(params.messageId)) {
+    await runningToolBatches.get(params.messageId);
+  }
+  const execution = runPendingTools(params);
+  runningToolBatches.set(params.messageId, execution);
+  try {
+    await execution;
+  } finally {
+    runningToolBatches.delete(params.messageId);
+  }
+};
+
+type RunApprovedToolsArgs = {
   allowedTools: Awaited<ReturnType<typeof getLLMToolsAllowedInThisChat>>;
   args: Omit<AskLLMArgs, "userMessage" | "type" | "aborter">;
   chat: DBSSchema["llm_chats"];
   toolUseRequestMessages: ToolUseMessage[];
   userApprovals: DBSSchema["mcp_tool_approval_requests"][] | undefined;
   aborter: AbortController;
-  clientReq: AuthClientRequest;
+  clientReq?: AuthClientRequest;
   messageId: DBSSchema["llm_messages"]["id"];
-}) => {
+};
+const runningToolBatches = new Map<
+  RunApprovedToolsArgs["messageId"],
+  Promise<void>
+>();
+
+const runPendingTools = async ({
+  allowedTools,
+  aborter,
+  args,
+  chat,
+  toolUseRequestMessages: requestedTools,
+  userApprovals,
+  clientReq,
+  messageId,
+}: RunApprovedToolsArgs) => {
   const { user, chatId, dbs } = args;
+  const pendingTools = getPendingToolUseMessages(
+    await getPastMessages(dbs, chatId),
+  );
+  const toolUseRequestMessages = requestedTools.filter((toolUse) =>
+    pendingTools.some(({ id }) => id === toolUse.id),
+  );
   if (!toolUseRequestMessages.length) {
     return;
   }
@@ -84,25 +115,28 @@ export const runApprovedTools = async ({
     throw new Error(`Chat with id ${chatId} does not have a connection_id`);
   }
 
-  /**
-   * Here we expect the user to return a list of approved tools. Anything not in this list that is not auto-approved means denied.
-   */
+  /* Answers and approvals can arrive separately for the same batch. */
   if (userApprovals) {
     validateLastMessageToolUseRequests({
-      toolUseMessages: toolUseRequestMessages,
+      toolUseMessages: requestedTools,
       userToolUseApprovals: userApprovals,
     });
   }
 
-  const agetGoalTool = toolUseRequestMessages.find((m) =>
+  const approvalRequests = await dbs.mcp_tool_approval_requests.find({
+    chat_id: chatId,
+    message_id: messageId,
+  });
+
+  const agentGoalTool = toolUseRequestMessages.find((m) =>
     [AGENT_GOAL_TOOL_NAMES.REACHED, AGENT_GOAL_TOOL_NAMES.FAILED].includes(
       m.name,
     ),
   );
-  if (agetGoalTool) {
+  if (agentGoalTool) {
     return runAgentGoalTool({
       chat,
-      agetGoalTool,
+      agentGoalTool,
       dbs,
       aborter,
       args,
@@ -121,7 +155,7 @@ export const runApprovedTools = async ({
         state: "tool-missing",
       } satisfies ToolUseMessageWithInfo;
     }
-    const userApprovalResponse = userApprovals?.find(
+    const userApprovalResponse = approvalRequests.find(
       ({ tool_use_id, server_name, tool_name }) =>
         tool_use_id === toolUse.id &&
         toolUse.name === getMCPFullToolName(server_name, tool_name),
@@ -153,22 +187,28 @@ export const runApprovedTools = async ({
       } satisfies ToolUseMessageWithInfo;
     }
 
+    const approvalResponse =
+      (
+        userApprovalResponse?.response === "approve" ||
+        userApprovalResponse?.response === "auto-approve"
+      ) ?
+        "approved"
+      : userApprovalResponse?.response === "deny" ? "denied"
+      : "needs-approval";
     return {
       ...toolUse,
       userApprovalResponse,
       tool,
       state:
-        tool.mode === "always-needs-approval" ? "needs-approval"
+        tool.mode === "user-provides-response" ? "user-provides-response"
+        : tool.mode === "always-needs-approval" ? approvalResponse
         : (
           tool.auto_approve ||
           tool.mode === "auto-approved-user-actionable" ||
-          userApprovalResponse?.response === "approve" ||
-          userApprovalResponse?.response === "auto-approve"
+          approvalResponse === "approved"
         ) ?
           "approved"
-        : tool.mode === "user-provides-response" ? "user-provides-response"
-        : userApprovals ? "denied"
-        : "needs-approval",
+        : approvalResponse,
     } satisfies ToolUseMessageWithInfo;
   });
 
@@ -206,15 +246,17 @@ export const runApprovedTools = async ({
     )
   ) {
     const requestsThatNeedApproval = toolUseRequests.filter(
-      (tr) => tr.state === "needs-approval",
+      (request) =>
+        request.state === "needs-approval" && !request.userApprovalResponse,
     );
-    for (const toolUseRequest of requestsThatNeedApproval) {
+    if (!requestsThatNeedApproval.length) return;
+    const approvalRows = requestsThatNeedApproval.map((toolUseRequest) => {
       const toolNameParts = getMCPToolNameParts(toolUseRequest.name);
       if (!toolNameParts) {
         throw new Error(`Invalid tool name ${toolUseRequest.name}`);
       }
       const { serverName, toolName } = toolNameParts;
-      await dbs.mcp_tool_approval_requests.insert({
+      return {
         chat_id: chatId,
         tool_use_id: toolUseRequest.id,
         tool_name: toolName,
@@ -225,10 +267,23 @@ export const runApprovedTools = async ({
         connection_id,
         source: {
           type: "chat",
-          responseCount: requestsThatNeedApproval.length,
+          responseCount:
+            approvalRequests.length + requestsThatNeedApproval.length,
         },
-      });
-    }
+      } satisfies DBSSchemaForInsert["mcp_tool_approval_requests"];
+    });
+    await dbs.tx(async (tx) => {
+      /* Serialize agent approval creation with the terminal status update. */
+      if (
+        chat.agent_info?.type === "agent" &&
+        !(await tx.llm_chats.findOne(getActiveChatFilter(chat), {
+          select: { id: 1 },
+          forUpdate: true,
+        }))
+      )
+        return;
+      await tx.mcp_tool_approval_requests.insertMany(approvalRows);
+    });
     return;
   }
 
@@ -280,16 +335,6 @@ export const runApprovedTools = async ({
         );
       }
 
-      if (
-        toolUseRequest.tool.mode === "user-provides-response" &&
-        toolUseRequests.length > 1
-      ) {
-        return asResponse(
-          `Tool use request for "${toolUseRequest.name}" is invalid. This tool cannot be used together with other tools. Please use it in a single tool use request and try again.`,
-          true,
-        );
-      }
-
       if (toolUseRequest.state === "denied") {
         return asResponse(
           `Tool use request for "${toolUseRequest.name}" was denied by user`,
@@ -318,8 +363,10 @@ export const runApprovedTools = async ({
         toolArguments: toolUseRequest.input,
         clientReq,
         toolUseId: toolUseRequest.id,
+        signal: aborter.signal,
         mcp_tool_approval_requests_id: toolUseRequest.userApprovalResponse?.id,
         messageId,
+        jobRunId: undefined,
       }).catch((e) => ({
         content: e instanceof Error ? e.message : JSON.stringify(e),
         isError: true,

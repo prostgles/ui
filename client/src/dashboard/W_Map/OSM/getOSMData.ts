@@ -2,6 +2,8 @@ import { isDefined } from "../../../utils/utils";
 import type { GeoJSONFeature } from "../../Map/DeckGLMap";
 import { osmRelationToGeoJSON } from "./osmToGeoJSON";
 
+export const IS_OSM_SOURCE_KEY = "_is_from_osm" as const;
+
 const OVERPASS_URL = "https://overpass-api.de/api/interpreter";
 
 type OSMElementType = "node" | "way" | "relation";
@@ -168,7 +170,7 @@ export const getOSMDataAsGeoJson = async (responseData: {
         id: element.id,
         type: "Feature",
         properties: {
-          _is_from_osm: true,
+          [IS_OSM_SOURCE_KEY]: true,
           ...element.tags,
         },
       };

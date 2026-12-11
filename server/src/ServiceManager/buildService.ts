@@ -1,24 +1,23 @@
-import { join } from "path";
+import { brokerSocket, callBroker } from "../DockerBroker/client";
+import { buildServiceImage } from "./serviceDockerCommands";
+import { filterArr } from "@common/llmUtils";
+import { getEntries } from "@common/utils";
+import type { ExecutionResult } from "@src/McpHub/DockerSandbox/executeDockerCommand";
+import { isEqual, pickKeys } from "prostgles-types";
+import { dockerInspect } from "./dockerInspect";
 import { getDockerBuildHash } from "./getDockerBuildHash";
+import { getSelectedConfigEnvs } from "./getSelectedConfigEnvs";
 import type { ServiceManager } from "./ServiceManager";
 import {
-  OnServiceLogs,
-  prostglesServices,
-  ServiceInstance,
+  resolveServiceBuildContext,
+  type OnServiceLogs,
+  type ServiceInstance,
 } from "./ServiceManagerTypes";
-import { isEqual, pickKeys } from "prostgles-types";
-import { getEntries } from "@common/utils";
-import { dockerInspect } from "./dockerInspect";
-import { getSelectedConfigEnvs } from "./getSelectedConfigEnvs";
-import {
-  executeDockerCommand,
-  type ExecutionResult,
-} from "@src/McpHub/DockerSandbox/executeDockerCommand";
-import { filterArr } from "@common/llmUtils";
+import { getServiceDockerResources } from "@src/dockerRuntime";
 
 export async function buildService(
   this: ServiceManager,
-  serviceName: keyof typeof prostglesServices,
+  serviceName: string,
   onLogs: OnServiceLogs,
 ): Promise<ExecutionResult["state"]> {
   const onLogsCombined: OnServiceLogs = (logs) => {
@@ -41,18 +40,20 @@ export async function buildService(
   const stop = () => {
     abortController.abort();
   };
-  const serviceCwd = join(
-    __dirname,
-    "../../../../",
-    "/src/ServiceManager/services",
+
+  const service = this.services[serviceName];
+  if (!service) {
+    throw new Error(`Service ${serviceName} not found in service registry`);
+  }
+  const serviceCwd = resolveServiceBuildContext(
+    this.getServiceRoot(serviceName),
     serviceName,
-    "src",
+    service,
   );
 
-  const imageName = camelCaseToSkewerCase(serviceName);
+  const { imageName } = getServiceDockerResources(serviceName);
 
-  const { buildArgs } = await getSelectedConfigEnvs(this.dbs, serviceName);
-  /** Only rebuild if hash differs */
+  const { buildArgs, options } = await getSelectedConfigEnvs(this, serviceName);
   const buildHash = await getDockerBuildHash(serviceCwd, buildArgs);
   const buildLabels = {
     "prostgles-build-hash": buildHash,
@@ -62,7 +63,10 @@ export async function buildService(
     "--label",
     `${key}=${value}`,
   ]);
-  const matchingDockerImage = await dockerInspect(imageName);
+  const matchingDockerImage =
+    brokerSocket || service.pullBaseImages ?
+      undefined
+    : await dockerInspect(imageName);
   if (
     matchingDockerImage &&
     isEqual(
@@ -82,14 +86,22 @@ export async function buildService(
 
   const instance: ServiceInstance = {
     status: "building",
-    building: executeDockerCommand(
-      ["build", ...buildArgs, "-t", imageName, ...labelArgs, "."],
-      {
-        timeout: 600_000,
-        signal: abortController.signal,
+    building: (brokerSocket ?
+      callBroker(
+        "build",
+        { service: serviceName, options },
+        abortController.signal,
+        onLogsCombined,
+      )
+    : buildServiceImage({
         cwd: serviceCwd,
-      },
-      onLogsCombined,
+        pull: !!service.pullBaseImages,
+        imageName,
+        buildArgs,
+        labelArgs,
+        signal: abortController.signal,
+        onLogs: onLogsCombined,
+      })
     )
       .then((result) => {
         this.getActiveService(serviceName, "building");
@@ -129,10 +141,3 @@ export async function buildService(
   onLogsCombined(log);
   return state;
 }
-
-export const camelCaseToSkewerCase = (str: string) => {
-  return str
-    .replace(/([a-z])([A-Z])/g, "$1-$2")
-    .replace(/[\s_]+/g, "-")
-    .toLowerCase();
-};

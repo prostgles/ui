@@ -1,7 +1,7 @@
+import { envNames } from "../envNames";
 import { userInputSchema } from "./userInputSchema";
 import { fixIndent } from "../utils";
 
-export const USER_INPUT_VALUE_ENV_VARIABLE_NAME = "USER_INPUT_VALUE" as const;
 const filesSchema = {
   description: fixIndent(`
     Files to copy into the container. 
@@ -78,7 +78,7 @@ export const runCodeInSandboxSchema = {
         fixIndent(`
                 Custom controls/user input to provide to the container. 
                 Use this to allow the user to re-run the container with custom configuration/input. 
-                Will be available in the container through the ${USER_INPUT_VALUE_ENV_VARIABLE_NAME} environment variable as stringified JSON.\n`) +
+                Will be available in the container through the ${envNames.sandboxUserInput} environment variable as stringified JSON.\n`) +
         userInputSchema.description,
     },
   },

@@ -19,18 +19,23 @@ export const insertStateDatabase = async (
     pickKeys(con, ["db_host", "db_port", "db_user"]),
     pickKeys(con, ["db_pass", "db_conn", "db_ssl"]),
   );
-  const matchingStateConnections = await db.connections.find(
-    pickKeys(con, ["db_name", "db_host", "db_port", "db_user"]),
-  );
+  const matchingStateConnection = await db.connections.findOne({
+    ...pickKeys(con, ["db_name", "db_host", "db_port", "db_user"]),
+    is_state_db: true,
+  });
 
-  if (!matchingStateConnections.length) {
+  if (!matchingStateConnection) {
     const { data: state_db, error } = await tryCatchV2(async () => {
+      const { name } = await _db.one<{ name: string }>(
+        "SELECT available_connection_name($1) AS name",
+        [isElectron ? "Prostgles Desktop state" : "Prostgles UI state"],
+      );
       const { connection: state_db, database_config } = await upsertConnection(
         {
           ...con,
           user_id: null,
           port,
-          name: isElectron ? "Prostgles Desktop state" : "Prostgles UI state",
+          name,
           type: !con.db_conn ? "Standard" : "Connection URI",
           db_port: con.db_port || 5432,
           db_ssl: con.db_ssl,
@@ -67,6 +72,6 @@ export const insertStateDatabase = async (
     }
     if (!state_db) throw "state_db not found";
   } else {
-    await db.connections.update({ is_state_db: true }, { port });
+    await db.connections.update({ id: matchingStateConnection.id }, { port });
   }
 };

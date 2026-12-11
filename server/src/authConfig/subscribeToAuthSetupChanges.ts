@@ -1,7 +1,7 @@
 import { DOCKER_USER_AGENT } from "@common/OAuthUtils";
 import type { DBSSchema } from "@common/publishUtils";
 import { tout } from "@src/utils/tout";
-import { getKeys, isEqual } from "prostgles-types";
+import { isEqual } from "prostgles-types";
 import { type DBS } from "../index";
 import { activePasswordlessAdminFilter } from "../init/initUsers";
 
@@ -20,10 +20,7 @@ export type AuthConfigForStateConnection = {
 };
 export type ConnectionAuthSetup = {
   connectionDatabaseConfig: DBSSchema["database_configs"];
-  connection: Pick<
-    DBSSchema["connections"],
-    "id" | "url_path" | "port" | "is_state_db"
-  >;
+  connection: Pick<DBSSchema["connections"], "id" | "port" | "is_state_db">;
 };
 
 export type AuthConfigForConnection = AuthConfigForStateConnection &
@@ -37,36 +34,48 @@ export type AuthConfigForStateOrConnection =
 let authSetupData: AuthConfigForStateConnection | undefined;
 
 export type AuthSetupDataListener = Promise<{
-  context: Partial<AuthConfigForStateConnection>;
   destroy: () => Promise<void>;
 }>;
 
 export const subscribeToAuthSetupChanges = async (
   dbs: DBS,
-  onChange: (auth: AuthConfigForStateConnection) => void | Promise<void>,
+  onChange: (auth: AuthConfigForStateConnection) => Promise<void>,
   oldListener: AuthSetupDataListener | undefined,
 ): AuthSetupDataListener => {
   await (await oldListener)?.destroy();
   let context: Partial<AuthConfigForStateConnection> = {};
-  const totalContextKeys = getKeys({
-    passwordlessAdmin: 1,
-    stateDatabaseConfig: 1,
-  } satisfies Record<keyof AuthConfigForStateConnection, 1>);
+  let latestAuthUpdate = Promise.resolve();
+  let resolveInitialAuth!: () => void;
+  let rejectInitialAuth!: (error: unknown) => void;
+  const initialAuth = new Promise<void>((resolve, reject) => {
+    resolveInitialAuth = resolve;
+    rejectInitialAuth = reject;
+  });
+  /** Initial data callbacks can run while the subscriptions are being set up. */
+  void initialAuth.catch(() => undefined);
+
+  const onAuthError = (error: unknown) => {
+    rejectInitialAuth(error);
+    console.error("Failed to load state authentication", error);
+  };
 
   const setContext = (changes: Partial<AuthConfigForStateConnection>) => {
-    const oldContext = { ...context };
     const newContext = { ...context, ...changes };
-    const newKeyCount = Object.keys(newContext).length;
-    context = { ...newContext };
-    if (
-      isEqual(oldContext, newContext) ||
-      newKeyCount !== totalContextKeys.length
-    ) {
-      return;
-    }
-    authSetupData = { ...context } as AuthConfigForStateConnection;
+    if (isEqual(context, newContext)) return;
+    context = newContext;
+    const { stateDatabaseConfig, passwordlessAdmin } = context;
+    if (!stateDatabaseConfig || !("passwordlessAdmin" in context)) return;
 
-    void onChange(context as AuthConfigForStateConnection);
+    const nextAuthSetupData: AuthConfigForStateConnection = {
+      stateDatabaseConfig,
+      passwordlessAdmin,
+    };
+    latestAuthUpdate = latestAuthUpdate
+      .then(() => {
+        authSetupData = nextAuthSetupData;
+        return onChange(nextAuthSetupData);
+      })
+      .then(resolveInitialAuth, onAuthError);
   };
 
   const connectionSub = await dbs.database_configs.subscribeOne(
@@ -79,10 +88,14 @@ export const subscribeToAuthSetupChanges = async (
         table_schema_transform: 0,
       },
     },
-    (database_config) => {
-      setContext({
-        stateDatabaseConfig: database_config,
-      });
+    (stateDatabaseConfig, error?: unknown) => {
+      if (!stateDatabaseConfig) {
+        onAuthError(
+          error ?? new Error("State database configuration is missing"),
+        );
+        return;
+      }
+      setContext({ stateDatabaseConfig });
     },
   );
   /** This is used to exclude docker-mcp session that changes frequently and causes page restart when running a docker mcp */
@@ -111,18 +124,26 @@ export const subscribeToAuthSetupChanges = async (
         },
       },
     },
-    (passwordlessAdmin) => {
-      setContext({
-        passwordlessAdmin:
-          passwordlessAdmin,
-      });
+    (passwordlessAdmin, error?: unknown) => {
+      if (error !== undefined) {
+        onAuthError(error);
+        return;
+      }
+      setContext({ passwordlessAdmin });
     },
   );
   const destroy = async () => {
     await passwordlessAdminSub.unsubscribe();
     await connectionSub.unsubscribe();
+    await latestAuthUpdate;
   };
-  return { context, destroy };
+  try {
+    await initialAuth;
+  } catch (error) {
+    await destroy();
+    throw error;
+  }
+  return { destroy };
 };
 
 export const waitForDatabaseConfig = async () => {

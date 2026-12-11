@@ -1,6 +1,7 @@
 import type { DBSSchema } from "@common/publishUtils";
 import type { DBS } from "@src/index";
 import { getUserMessageCost } from "./getUserMessageCost";
+import { getActiveChatFilter } from "./agentFailure";
 
 export const checkMaxCostLimitForChat = async (
   dbs: DBS,
@@ -22,17 +23,13 @@ export const checkMaxCostLimitForChat = async (
     const stopChat = async (
       reason: "estimated_future_max_total_cost_usd" | "max_total_cost_usd",
     ) => {
-      await dbs.llm_chats.update(
-        { id: chat.id },
-
-        {
-          status: {
-            state: "stopped",
-            reason,
-            timestamp: new Date().toISOString(),
-          },
+      await dbs.llm_chats.update(getActiveChatFilter(chat), {
+        status: {
+          state: "stopped",
+          reason,
+          timestamp: new Date().toISOString(),
         },
-      );
+      });
     };
     if (pastMessageCost > maxTotalCost) {
       await stopChat("max_total_cost_usd");

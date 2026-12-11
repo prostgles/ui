@@ -25,8 +25,9 @@ export const MonacoLogsWithFullscreen = ({
 
   /** Close on escape */
   useEffect(() => {
+    if (!fullscreen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && fullscreen) {
+      if (e.key === "Escape") {
         setFullscreen(false);
       }
     };
@@ -71,6 +72,7 @@ export const MonacoLogsWithFullscreen = ({
   return (
     <FlexCol
       ref={divRef}
+      onClick={fullscreen ? (e) => e.stopPropagation() : undefined}
       {...testSelectors}
       className="bg-color-0 gap-p25"
       style={{
@@ -116,8 +118,12 @@ export const FullScreenHeader = ({
       </Label>
       <Btn
         iconPath={mdiFullscreen}
+        title={fullscreen ? "Exit fullscreen" : "Enter fullscreen"}
         size="small"
-        onClick={() => setFullscreen(!fullscreen)}
+        onClick={(e) => {
+          e.stopPropagation();
+          setFullscreen(!fullscreen);
+        }}
       />
     </FlexRow>
   );

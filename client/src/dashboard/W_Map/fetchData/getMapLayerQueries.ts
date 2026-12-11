@@ -36,19 +36,17 @@ export const getLinkColor = (
   colorValue: number[] | undefined,
   opacity?: number,
 ) => {
-  const value = colorValue as [number, number, number, number] | undefined;
   const parseVal = (v: number) => {
     if (typeof v === "number" && v >= 0 && v <= 255) return v;
     return 99;
   };
-  const defaultVal = PALETTE.c1.getDeckRGBA();
-  const colorArrRaw = value ?? defaultVal;
-  const colorArrParsed = colorArrRaw.map(parseVal) as typeof colorArrRaw;
-  const [r, g, b, a] = colorArrParsed;
+  const [r = 99, g = 99, b = 99, alpha = 1] = (
+    colorValue ?? PALETTE.c1.getDeckRGBA()
+  ).map(parseVal);
   const colorOpacity =
     Number.isFinite(opacity) ? opacity!
-    : Number.isFinite(a) ? a
-    : 1;
+    : alpha > 1 ? alpha / 255
+    : alpha;
   const colorArr: DeckGlColor = [r, g, b, colorOpacity * 255];
   const colorArrStr = [r, g, b, colorOpacity];
   const colorStr = `rgba(${colorArrStr.join()})`;
@@ -159,7 +157,7 @@ export const getMapLayerQueries = ({
               : undefined;
             const localLayerFilter =
               (!smartGroupFilter ? undefined : (
-                parseFullFilter(smartGroupFilter, undefined, undefined)
+                parseFullFilter(smartGroupFilter, undefined)
               )) ?? {};
             const joinPath =
               lOpts.dataSource?.type === "table" ?

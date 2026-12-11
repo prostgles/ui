@@ -1,4 +1,5 @@
 import { isObject } from "@common/publishUtils";
+import { mdiCheckAll, mdiSelectOff } from "@mdi/js";
 import React, { useEffect, useMemo } from "react";
 import { Checkbox } from "../Checkbox";
 import ErrorComponent from "../ErrorComponent";
@@ -40,6 +41,7 @@ export const SearchListContent = <M extends boolean = false>(
     onPressEnter,
     dataSignature,
     leftContent,
+    rightContent,
     noBorder,
     belowSearchBoxContent,
   } = props;
@@ -57,6 +59,7 @@ export const SearchListContent = <M extends boolean = false>(
     setMatchCase,
     onSetTerm,
     searchTerm,
+    searchAll,
     endSearch,
     searchClosed,
     searchItems = [],
@@ -74,6 +77,10 @@ export const SearchListContent = <M extends boolean = false>(
     searchTerm,
     matchCase,
   });
+  const selectableItems = renderedItems.filter((item) => !item.disabledInfo);
+  const allVisibleItemsSelected =
+    Boolean(selectableItems.length) &&
+    selectableItems.every((item) => item.checked);
 
   const noList = isSearch ? searchClosed : false;
 
@@ -108,7 +115,9 @@ export const SearchListContent = <M extends boolean = false>(
   useEffect(() => {
     if (autoFocus) {
       setTimeout(() => {
-        inputRef.current?.focus();
+        const focusTarget =
+          inputRef.current ?? refList.current?.querySelector("li");
+        focusTarget?.focus();
       }, 5);
     }
   }, [autoFocus]);
@@ -118,6 +127,7 @@ export const SearchListContent = <M extends boolean = false>(
     onPressEnter,
     endSearch,
     searchTerm,
+    searchAll,
     refInput: inputRef,
   });
 
@@ -144,10 +154,25 @@ export const SearchListContent = <M extends boolean = false>(
         {...props}
         ref={refList}
         renderedItems={renderedItems}
+        tabbableIndex={
+          noSearch ?
+            renderedItems.findIndex(
+              (item) => item.onPress && !item.disabledInfo,
+            )
+          : -1
+        }
         isSearch={isSearch}
         searchTerm={searchTerm}
         inputWrapperRef={inputWrapperRef}
         searchingItems={searchingItems}
+        onSearchAll={
+          props.canSearchAll && searchTerm && !searchAll ?
+            () => {
+              inputRef.current?.focus();
+              onStartSearch(searchTerm, matchCase, true);
+            }
+          : undefined
+        }
         endSearch={endSearch}
         showHover={showHover}
         listStyle={props.listStyle}
@@ -158,14 +183,19 @@ export const SearchListContent = <M extends boolean = false>(
     <div
       data-command="SearchList"
       className={
-        "SearchList list-comp ta-left flex-col min-h-0 gap-dp5 " + className
+        "SearchList list-comp ta-left flex-col min-h-0 gap-dp5 font-16 font-normal " +
+        className
       }
       ref={rootRef}
       onKeyDown={onKeyDown}
       style={{ ...style, ...(!isSearch ? rootStyle : {}) }}
     >
       {!!label && (
-        <Label className="mb-p25" variant="normal">
+        <Label
+          className="mb-p25"
+          variant="normal"
+          htmlFor={hasSearch ? id : undefined}
+        >
           {label}
         </Label>
       )}
@@ -196,13 +226,29 @@ export const SearchListContent = <M extends boolean = false>(
                   {leftContent}
                   {!!multiSelect && (
                     <Checkbox
-                      title="Toggle all"
+                      title={
+                        allVisibleItemsSelected ? "Deselect all" : "Select all"
+                      }
+                      variant={props.checkboxVariant}
+                      iconPath={
+                        !props.checkboxVariant ? undefined
+                        : allVisibleItemsSelected ?
+                          mdiSelectOff
+                        : mdiCheckAll
+                      }
                       className={"mx-p5"}
                       disabledInfo={
-                        !renderedItems.length ? "No items to toggle" : undefined
+                        selectableItems.length ? undefined : (
+                          "No items to toggle"
+                        )
                       }
                       data-command="SearchList.toggleAll"
-                      checked={Boolean(renderedSelected.length)}
+                      checked={allVisibleItemsSelected}
+                      indeterminate={
+                        !props.checkboxVariant &&
+                        Boolean(renderedSelected.length) &&
+                        !allVisibleItemsSelected
+                      }
                       onChange={(e) => {
                         const checked = e.currentTarget.checked;
 
@@ -274,6 +320,7 @@ export const SearchListContent = <M extends boolean = false>(
             isLoading={isSearch && searchingItems}
           />
         }
+        {rightContent}
       </div>
       {belowSearchBoxContent}
       {listNode}

@@ -56,7 +56,7 @@ export const W_TimeChartHeaderControls = (props: P) => {
   const error =
     fetchingError ?? (erroredLayers?.[0]?.hasError && erroredLayers[0].error);
 
-  const onCancelActiveRow = () => onClickRow(undefined, "", undefined);
+  const onCancelActiveRow = () => onClickRow(undefined);
   const infoSection = (
     <FlexRow
       className="W_TimeChart_TopBar gap-0 relative f-1 m-auto "

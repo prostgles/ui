@@ -1,3 +1,5 @@
+import { workflowEnvNames } from "../runtimeSdk/workflowEnvNames";
+import { getElectronConfig } from "@src/electronConfig";
 import type { DBSSchema } from "@common/publishUtils";
 import { startAgenticWorkflowSchema } from "@common/mcp/startAgenticWorkflowSchema";
 import type { DBS } from "@src/index";
@@ -17,9 +19,11 @@ import type {
   AgenticWorkflowDefinition,
   ProxyCallData,
   ProxyCallDataDefinitions,
+  WORKFLOW_ENV_VARS,
 } from "../runtimeSdk/defineAgenticWorkflowHandlers.types";
 import type { TableSchemaOpts } from "../runtimeSetup/getDefineAgenticWorkflowTsWithDbAndMcpTypes";
 import { getOrchestrationContainerFiles } from "../runtimeSetup/getOrchestrationContainerFiles";
+import type { WorkflowProgressHandler } from "../startAgenticWorkflow";
 import { getVolumesFromUserInput } from "./getVolumesFromUserInput";
 
 export const startAgenticWorkflowContainer = async (
@@ -28,18 +32,16 @@ export const startAgenticWorkflowContainer = async (
     workflow_function_definition,
     package_dependencies,
     user_id,
-    chat,
     connection_id,
     abortSignal,
-    messageId,
+    jobRunId,
   }: {
     workflow_function_definition: string;
     package_dependencies: undefined | Record<string, string>;
     user_id: string;
-    chat: DBSSchema["llm_chats"];
     connection_id: string;
     abortSignal: AbortSignal;
-    messageId: DBSSchema["llm_messages"]["id"];
+    jobRunId: string | undefined;
   },
   mode:
     | {
@@ -53,7 +55,9 @@ export const startAgenticWorkflowContainer = async (
       }
     | {
         type: "full";
-        workflowId: number;
+        workflowRun: DBSSchema["agentic_workflow_runs"];
+        onProgress: WorkflowProgressHandler | undefined;
+        messageId: DBSSchema["llm_messages"]["id"] | undefined;
         workflow: DBSSchema["agentic_workflows"];
         orchestratorChat: DBSSchema["llm_chats"];
         userInputValue: Record<string, unknown>;
@@ -70,24 +74,11 @@ export const startAgenticWorkflowContainer = async (
     mode.type === "definitions-only" ?
       undefined
     : await getVolumesFromUserInput({
+        isElectron: Boolean(getElectronConfig()),
         userInput: mode.workflow.definition_data.userInput,
         userInputValues: mode.userInputValue,
       });
-  const workflowRun =
-    mode.type === "full" ?
-      await dbs.agentic_workflow_runs.insert(
-        {
-          workflow_id: mode.workflowId,
-          message_id: messageId,
-          chat_id: chat.id,
-          user_input_value: mode.userInputValue,
-          log: [],
-          state: { status: "running" },
-          user_id,
-        },
-        { returning: "*" },
-      )
-    : undefined;
+  const workflowRun = mode.type === "full" ? mode.workflowRun : undefined;
 
   const mainHandler: DockerMCPServerProxyHandler = (ctx, req, res) => {
     if (mode.type !== "full") {
@@ -114,18 +105,18 @@ export const startAgenticWorkflowContainer = async (
         res.json(result);
       })
       .catch((error) => {
-        console.error("Error in handler:", error);
-        res.status(500).json(error);
+        res.status(500).json(getSerialisableError(error));
       });
   };
   const result = await runContainerWithProxyAccess(
     dbs,
     {
+      jobRunId,
       user_id,
       mcpToolsScope:
         mode.type === "full" ?
           {
-            messageId,
+            messageId: mode.messageId,
             chat: mode.orchestratorChat,
           }
         : undefined,
@@ -181,7 +172,7 @@ export const startAgenticWorkflowContainer = async (
         },
         ["/progress"]: {
           method: "POST",
-          handler: (ctx, req, res) => {
+          handler: async (_ctx, req, res) => {
             if (mode.type !== "full") {
               res
                 .status(400)
@@ -200,37 +191,28 @@ export const startAgenticWorkflowContainer = async (
             );
 
             data satisfies
-              | Extract<ProxyCallData, { type: "progress" }>
-              | undefined;
+              Extract<ProxyCallData, { type: "progress" }> | undefined;
 
             if (error !== undefined) {
               throw new Error("Invalid request data: " + error);
             }
 
-            if (!workflowRun) {
-              res.status(500).json({ error: "Workflow run not found" });
-              return;
+            if (data.percent < 0 || data.percent > 100) {
+              throw new Error("Workflow progress must be between 0 and 100");
             }
-            void dbs.agentic_workflow_runs
-              .update(
-                { id: workflowRun.id },
-                {
-                  state: {
-                    $merge: [
-                      {
-                        progressPercent: data.percent,
-                        message: data.message,
-                      },
-                    ],
-                  },
+            abortSignal.throwIfAborted();
+            await dbs.agentic_workflow_runs.update(
+              { id: mode.workflowRun.id },
+              {
+                state: {
+                  $merge: [
+                    { progressPercent: data.percent, message: data.message },
+                  ],
                 },
-              )
-              .then(() => {
-                res.json({ success: true });
-              })
-              .catch((e) => {
-                console.error("Failed to update workflow log:", e);
-              });
+              },
+            );
+            await mode.onProgress?.(data.percent, data.message);
+            res.json({ success: true });
           },
         },
       },
@@ -281,13 +263,19 @@ export const startAgenticWorkflowContainer = async (
         connection_id,
       }),
       environment: {
-        MODE: mode.type,
-        USER_INPUT:
+        [workflowEnvNames.mode]: mode.type,
+        [workflowEnvNames.requireProgress]:
+          mode.type === "full" && mode.onProgress ? "1" : "",
+        [workflowEnvNames.userInput]:
           mode.type === "full" ?
             JSON.stringify(parsedUserInputValue?.userInputWithOverrides ?? {})
           : "{}",
-        EXECUTION_MODE: mode.type === "full" ? mode.executionMode : "series",
-      },
+        [workflowEnvNames.executionMode]:
+          mode.type === "full" ? mode.executionMode : "series",
+      } satisfies Omit<
+        typeof WORKFLOW_ENV_VARS,
+        typeof workflowEnvNames.mcpEndpoint
+      >,
     },
     (log) => {
       if (!workflowRun) return;
@@ -302,21 +290,7 @@ export const startAgenticWorkflowContainer = async (
           console.error("Failed to update workflow log:", e);
         });
     },
-  ).catch((error: unknown) => {
-    if (workflowRun) {
-      void dbs.agentic_workflow_runs.update(
-        { id: workflowRun.id },
-        {
-          state: {
-            status: "error",
-            message: JSON.stringify(getSerialisableError(error)),
-          },
-          finished: new Date(),
-        },
-      );
-    }
-    return Promise.reject(getSerialisableError(error));
-  });
+  );
 
   if (workflowRun) {
     await dbs.agentic_workflow_runs
@@ -325,7 +299,8 @@ export const startAgenticWorkflowContainer = async (
         {
           state: {
             status:
-              result.state === "finished" ? "completed"
+              abortSignal.aborted ? "stopped"
+              : result.state === "finished" ? "completed"
               : result.state === "timed-out" ? "timed-out"
               : result.state === "aborted" ? "stopped"
               : "error",

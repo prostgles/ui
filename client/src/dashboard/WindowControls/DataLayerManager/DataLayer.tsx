@@ -67,12 +67,7 @@ export const DataLayer = (props: DataLayerProps) => {
   const updateOptions = useCallback(
     (newOptions: ChartLinkOptions) => {
       if (thisLink.options.type === "table") return;
-      thisLink.$update(
-        {
-          options: newOptions,
-        },
-        { deepMerge: true },
-      );
+      void thisLink.$update({ options: newOptions });
     },
     [thisLink],
   );
@@ -81,8 +76,9 @@ export const DataLayer = (props: DataLayerProps) => {
       key={layer._id}
       className={`LayerQuery bg-color-0 ta-left ai-center rounded ${asLegend ? "gap-p5" : "gap-p5 b b-color pl-p5"}`}
     >
-      {linkOptions.type === "map" ?
+      {props.type === "map" && linkOptions.type === "map" ?
         <MapLayerStyling
+          layer={props.layer}
           linkOptions={linkOptions}
           onChange={updateOptions}
           column={column}

@@ -6,7 +6,7 @@ import { t } from "./i18n/i18nUtils";
 import { Connections } from "./pages/Connections/Connections";
 import { NewConnection } from "./pages/NewConnection/NewConnectionForm";
 import { NotFound } from "./pages/NotFound";
-import { ProjectConnection } from "./pages/ProjectConnection/ProjectConnection";
+import { ConnectionPage } from "./pages/ProjectConnection/ConnectionPage";
 
 import ErrorComponent from "./components/ErrorComponent";
 import { UserManager } from "./dashboard/UserManager";
@@ -15,10 +15,9 @@ import { ServerSettings } from "./pages/ServerSettings/ServerSettings";
 
 import type { ProstglesState } from "@common/electronInitTypes";
 import type { DBSSchema } from "@common/publishUtils";
-import { fixIndent, ROUTES } from "@common/utils";
+import { CONNECTION_PAGES, fixIndent, getEntries, ROUTES } from "@common/utils";
 import { AppContextProvider } from "@pages/AppContextProvider";
 import { prglStateStore } from "@pages/ProjectConnection/PrglContextProvider";
-// import { type DBHandlerClient } from "prostgles-client";
 import { ElectronSearchBar } from "@components/ElectronSearchBar";
 import type { AuthHandler } from "prostgles-client/dist/getAuthHandler";
 import type { ServerFunctionHandler } from "prostgles-client/dist/prostgles";
@@ -35,13 +34,19 @@ import { PostgresInstallationInstructions } from "./components/PostgresInstallat
 import type { DBSchemaTableWJoins } from "./dashboard/Dashboard/dashboardUtils";
 import type { DBS, DBSMethods } from "./dashboard/Dashboard/DBS";
 import { MousePointer } from "./demo/MousePointer";
-import { ComponentList } from "./pages/ComponentList";
 import { ElectronSetup } from "./pages/ElectronSetup/ElectronSetup";
 import { Login } from "./pages/Login/Login";
 import { NonHTTPSWarning } from "./pages/NonHTTPSWarning";
 import { useAppTheme } from "./theme/useAppTheme";
 import { PrglCoreProvider } from "./useAppState/PrglCoreContextProvider";
 import { useAppState } from "./useAppState/useAppState";
+import type { DBSchemaTableWithRenderInfo } from "./dashboard/Dashboard/getTables";
+
+const ComponentList = React.lazy(() =>
+  import("./pages/ComponentList").then(({ ComponentList }) => ({
+    default: ComponentList,
+  })),
+);
 
 export type ClientUser = {
   sid: string;
@@ -85,7 +90,7 @@ export type PrglCore = {
   db: DBHandler;
   sql: SQLHandler | undefined;
   methods: ServerFunctionHandler;
-  tables: DBSchemaTableWJoins[];
+  tables: DBSchemaTableWithRenderInfo[];
 };
 export type PrglProject = PrglCore & {
   dbKey: string;
@@ -115,7 +120,9 @@ export const App = () => {
   } = useReactiveState(r_useAppVideoDemo);
 
   const prglLoaded = prglStateStore.useStore((s) => s.loaded);
-  const { theme, userThemeOption } = useAppTheme(state.prglState);
+  const { theme, userThemeOption } = useAppTheme(
+    state.user ?? state.prglState?.user,
+  );
   const appContextProps: AppContextProps | undefined = useMemo(
     () =>
       state.prglState &&
@@ -139,7 +146,12 @@ export const App = () => {
       !state.serverState.electronCredsProvided ||
       initStateError)
   ) {
-    return <ElectronSetup serverState={state.serverState} />;
+    return (
+      <ElectronSetup
+        serverState={state.serverState}
+        error={state.dbsClientError ?? initStateError?.error}
+      />
+    );
   }
 
   const unknownErrorMessage =
@@ -215,6 +227,10 @@ export const App = () => {
           <NonHTTPSWarning {...prglState} />
           <Switch>
             <Route
+              path={ROUTES.REGISTER}
+              element={<Login key="register" {...appContextProps} register />}
+            />
+            <Route
               key="0"
               path="/"
               element={<Navigate to={ROUTES.CONNECTIONS} replace />}
@@ -258,44 +274,25 @@ export const App = () => {
                 </NavBarWrapper>
               }
             />
-            <Route
-              key="4"
-              path={`${ROUTES.CONNECTIONS}/:connectionId`}
-              element={<ProjectConnection prglState={appContextProps} />}
-            />
+            {getEntries(CONNECTION_PAGES).map(([page, path]) => (
+              <Route
+                key={page}
+                path={`${path}/:connectionSlug`}
+                element={
+                  <ConnectionPage prglState={appContextProps} page={page} />
+                }
+              />
+            ))}
             <Route
               key="5"
               path={ROUTES.NEW_CONNECTION}
               element={
                 <NewConnection
-                  connectionId={undefined}
+                  initialConnection={undefined}
                   db={undefined}
                   prglState={appContextProps}
                   showTitle={true}
                   sql={undefined}
-                />
-              }
-            />
-            <Route
-              key="6"
-              path={`${ROUTES.EDIT_CONNECTION}/:id`}
-              element={
-                <NewConnection
-                  connectionId={undefined}
-                  db={undefined}
-                  prglState={appContextProps}
-                  showTitle={true}
-                  sql={undefined}
-                />
-              }
-            />
-            <Route
-              key="7"
-              path={`${ROUTES.CONFIG}/:connectionId`}
-              element={
-                <ProjectConnection
-                  prglState={appContextProps}
-                  showConnectionConfig={true}
                 />
               }
             />
@@ -321,14 +318,16 @@ export const App = () => {
                   needsUser={false}
                   userThemeOption={userThemeOption}
                 >
-                  <ComponentList />
+                  <React.Suspense fallback={<Loading />}>
+                    <ComponentList />
+                  </React.Suspense>
                 </NavBarWrapper>
               }
             />
             <Route
               key="10"
               path={ROUTES.LOGIN}
-              element={<Login {...appContextProps} />}
+              element={<Login key="login" {...appContextProps} />}
             />
             <Route
               key="11"
@@ -339,7 +338,10 @@ export const App = () => {
                   needsUser={false}
                   userThemeOption={userThemeOption}
                 >
-                  <Documentation isElectron={isElectron} />
+                  <Documentation
+                    isElectron={isElectron}
+                    className="px-1 pb-1"
+                  />
                 </NavBarWrapper>
               }
             />

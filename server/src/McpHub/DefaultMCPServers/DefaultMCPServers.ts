@@ -1,8 +1,9 @@
 import type { DEFAULT_MCP_SERVER_NAMES, MCPServerInfo } from "@common/mcpUtils";
 import { mcpGithub } from "./mcpGithub";
+import { PLAYWRIGHT_SERVER_NAME, playwrightMcpConfig } from "./playwrightMcp";
 import { ProstglesMCPServers } from "../ProstglesMcpHub/ProstglesMCPServers";
 import { fromEntries, getEntries } from "@common/utils";
-import { getSchemasAsJsonSchema } from "../reloadMcpServerTools";
+import { getBuiltInMcpTools } from "../getBuiltInMcpTools";
 import type { LocalConfigSchema } from "../ProstglesMcpHub/ProstglesMCPServerTypes";
 
 export const getDefaultMCPServers = (): Record<
@@ -38,7 +39,15 @@ export const getDefaultMCPServers = (): Record<
       },
     },
   },
-  github: mcpGithub,
+  apify: {
+    command: "streamable-http",
+    url: "https://mcp.apify.com",
+  },
+  github: {
+    command: "streamable-http",
+    url: "https://api.githubcopilot.com/mcp/",
+  },
+  // github: mcpGithub,
   "google-maps": {
     icon_path: "GoogleMaps",
     command: "npx",
@@ -58,14 +67,9 @@ export const getDefaultMCPServers = (): Record<
     command: "npx",
     args: ["-y", "@modelcontextprotocol/server-memory"],
   },
-  playwright: {
+  [PLAYWRIGHT_SERVER_NAME]: {
     icon_path: "GoogleChrome",
-    command: "npx",
-    args: ["@playwright/mcp@latest"],
-    env: {
-      PLAYWRIGHT_MCP_SAVE_SESSION: "false",
-      PLAYWRIGHT_MCP_SAVE_TRACE: "false",
-    },
+    ...playwrightMcpConfig,
   },
   slack: {
     icon_path: "Slack",
@@ -121,23 +125,7 @@ export const getDefaultMCPServers = (): Record<
               ),
             ),
           icon_path,
-          mcp_server_tools: getEntries(tools).map(
-            ([
-              name,
-              {
-                schema,
-                outputSchema,
-                description,
-                //@ts-ignore
-                ...otherOpts
-              },
-            ]) => ({
-              name,
-              ...otherOpts,
-              description,
-              ...getSchemasAsJsonSchema({ schema, outputSchema }),
-            }),
-          ),
+          mcp_server_tools: getBuiltInMcpTools(tools),
         } satisfies MCPServerInfo,
       ],
     ),

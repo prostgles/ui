@@ -24,10 +24,12 @@ export const useTableSizeInfo = (
   const tablesWithInfoNonSorted = usePromise(async () => {
     return await Promise.all(
       tables.map(async (t) => {
+        const tableEndInfo =
+          t.isView && tableListEndInfo === "size" ? "none" : tableListEndInfo;
         let count = 0;
         let sizeNum = 0;
         const countRequestedAndAllowed =
-          tableListEndInfo === "count" && db[t.name]?.count;
+          tableEndInfo === "count" && db[t.name]?.count;
         const tableHasColumnsAndWillNotError = !!t.columns.length;
         const shouldGetCount =
           countRequestedAndAllowed && tableHasColumnsAndWillNotError;
@@ -37,21 +39,21 @@ export const useTableSizeInfo = (
             (shouldGetCount ? await db[t.name]?.count?.() : 0) ?? 0,
           );
           sizeNum = Number(
-            tableListEndInfo === "size" ? await db[t.name]?.size?.() : 0,
+            tableEndInfo === "size" ? await db[t.name]?.size?.() : 0,
           );
         } catch (e) {}
         if (!Number.isFinite(sizeNum)) sizeNum = 0;
         if (!Number.isFinite(count)) count = 0;
 
         const endTitle =
-          tableListEndInfo === "none" ? ""
-          : tableListEndInfo === "size" ? "Table size"
+          tableEndInfo === "none" ? ""
+          : tableEndInfo === "size" ? "Table size"
           : "Row count";
         const endText =
-          tableListEndInfo === "none" ? "" : (
-            (tableListEndInfo === "size" ?
+          tableEndInfo === "none" ? "" : (
+            (tableEndInfo === "size" ?
               sizeNum === 0 ?
-                "0"
+                "0 Bytes"
               : bytesToSize(sizeNum, 0)
             : +count > 0 ? kFormatter(+count)
             : "") || ""

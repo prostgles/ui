@@ -1,116 +1,94 @@
-import type { AnyObject, DBSchemaTable } from "prostgles-types";
-import { isEmpty } from "prostgles-types";
-import React, { useMemo } from "react";
-import type { Media } from "@components/FileInput/FileInput";
-import { FileInput } from "@components/FileInput/FileInput";
+import Btn from "@components/Btn";
+import {
+  FileInput,
+  getLocalMedia,
+  type LocalMedia,
+} from "@components/FileInput/FileInput";
+import { FlexRowWrap } from "@components/Flex";
+import type { FilesTableRow } from "@components/MediaViewer/managedTableUtils";
+import { MediaViewer } from "@components/MediaViewer/MediaViewer";
+import { mdiFileReplaceOutline } from "@mdi/js";
+import { getKeys, getObjectEntries, omitKeys } from "prostgles-types";
+import React, { useRef } from "react";
+import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { SmartFormProps } from "./SmartForm";
-import type { NewRow, NewRowDataHandler } from "./SmartFormNewRowDataHandler";
-import type { SmartFormState } from "./useSmartForm";
+import type { NewRowDataHandler } from "./SmartFormNewRowDataHandler";
 
-type P = {
-  row: AnyObject;
-  mediaTableName: string;
+type P = Pick<SmartFormProps, "db" | "tables"> & {
+  savedRow: Partial<FilesTableRow> | undefined;
+  selectedFile: LocalMedia | undefined;
   newRowDataHandler: NewRowDataHandler | undefined;
-  table: DBSchemaTable;
-  newRowData: NewRow | undefined;
-} & Pick<SmartFormProps, "defaultData" | "onSuccess" | "db"> &
-  Pick<SmartFormState, "mode">;
+};
 
-/**
- * Appears at the bottom of the form when the table is a file table.
- */
 export const SmartFormFileSection = ({
-  db,
-  table,
-  newRowData,
-  defaultData,
-  mode: action,
-  onSuccess,
-  mediaTableName,
-  row,
+  savedRow,
+  selectedFile,
   newRowDataHandler,
+  db,
+  tables,
 }: P) => {
-  const { isFileTable } = table;
-  const tableName = table.name;
-  const media: Media[] | undefined = useMemo(() => {
-    if (!isFileTable) throw "Must be a file table";
-    if (!isEmpty(row)) return [row as Media];
-    if (defaultData && !isEmpty(defaultData)) return [defaultData as Media];
-    return [];
+  const replaceInput = useRef<HTMLInputElement>(null);
+  const setFile = (file: LocalMedia) => {
+    if (!newRowDataHandler) return;
+    const pendingRow = newRowDataHandler.getNewRow();
+    for (const [column, value] of getObjectEntries(file)) {
+      pendingRow[column] = { type: "column", value };
+    }
+    newRowDataHandler.setNewRow(pendingRow);
+  };
 
-    // if (action.type === "insert") {
-    //   if (defaultData && isObject(defaultData) && !newRowData) {
-    //     return [defaultData as Media];
-    //   } else {
-    //     return row[mediaTableName] ?? [];
-    //   }
-    // } else {
-    //   return newRowData?.[tableName]?.value ?? [row as Media];
-    // }
-  }, [
-    row,
-    isFileTable,
-    defaultData,
-    // mediaTableName,
-    // action.type,
-    // newRowData,
-    // tableName,
-  ]);
+  if (savedRow?.id && !selectedFile) {
+    return (
+      <FlexRowWrap className="gap-p5">
+        <MediaViewer
+          variant="button"
+          style={{ flex: "none" }}
+          fileId={savedRow.id}
+          name={savedRow.original_name}
+          content_type={savedRow.content_type}
+        />
+        <DoclingDocumentViewerPopupBtn
+          fileRow={savedRow}
+          db={db}
+          tables={tables}
+        />
+        {newRowDataHandler && (
+          <>
+            <Btn
+              iconPath={mdiFileReplaceOutline}
+              variant="faded"
+              onClick={() => replaceInput.current?.click()}
+            >
+              Replace
+            </Btn>
+            <input
+              hidden
+              type="file"
+              ref={replaceInput}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                if (file) setFile(getLocalMedia(file));
+              }}
+            />
+          </>
+        )}
+      </FlexRowWrap>
+    );
+  }
 
-  if ("loading" in action && action.loading) return null;
   if (!newRowDataHandler) return null;
-
   return (
     <FileInput
-      key={tableName}
-      className={"mt-p5 f-0 " + (isFileTable ? " min-w-300" : "")}
-      media={media}
-      // minSize={isFileTable ? 470 : 450}
+      className="mt-p5 f-0 min-w-0"
       maxFileCount={1}
+      media={selectedFile ? [selectedFile] : []}
       onAdd={([file]) => {
-        // const currentRow = action.type === "update" ? action.currentRow : {};
-        // const currMedia = [
-        //   ...(newRowData?.[mediaTableName]?.value || []),
-        //   ...(currentRow?.[mediaTableName] || []),
-        // ].filter(isDefined);
-        // newRowDataHandler.setColumnData(mediaTableName, {
-        //   type: "nested-table",
-        //   value: [...currMedia, ...files],
-        // });
-        newRowDataHandler.setNewRow(
-          !file ?
-            {}
-          : {
-              name: { type: "column", value: file.name },
-              data: { type: "column", value: file.data },
-            },
-        );
+        if (file) setFile(file);
       }}
-      onDelete={async (media) => {
-        if ("id" in media && media.id) {
-          if (action.type === "update" && isFileTable) {
-            // ????
-            newRowDataHandler.setNewRow({
-              [tableName]: { type: "nested-table", value: [] },
-            });
-          } else {
-            const mediaTableHandler = db[mediaTableName];
-            if (mediaTableHandler?.update) {
-              const res = await mediaTableHandler.update(
-                { id: media.id },
-                { deleted: true },
-                onSuccess ? { returning: "*" } : {},
-              );
-              onSuccess?.("update", res);
-            }
-          }
-        } else {
-          const currMedia: Media[] = newRowData?.[mediaTableName]?.value || [];
-          newRowDataHandler.setColumnData(mediaTableName, {
-            type: "nested-table",
-            value: currMedia.filter((m) => m.name !== media.name),
-          });
-        }
+      onDelete={(file) => {
+        newRowDataHandler.setNewRow(
+          omitKeys(newRowDataHandler.getNewRow(), getKeys(file)),
+        );
       }}
     />
   );
