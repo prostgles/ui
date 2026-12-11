@@ -104,9 +104,12 @@ export const TopControls = (props: TopControlsProps) => {
                 }}
                 title="Search (Ctrl+K)"
                 onClick={props.onClickSearchAll}
-              >
-                <span className="f-1 ta-left">Search... (Ctrl+K)</span>
-              </Btn>
+                children={
+                  window.isLowWidthScreen ? null : (
+                    <span className="f-1 ta-left">Search... (Ctrl+K)</span>
+                  )
+                }
+              />
             )}
 
             {location === "workspace" && <AppVideoDemo />}
@@ -145,7 +148,9 @@ type ConnectionConfigBtnProps = Prgl & {
 export const ConnectionConfigBtn = (props: ConnectionConfigBtnProps) => {
   const { connection, location } = props;
   const canManageMembers = canManageBusinessAccess(props.user?.type);
-  if (!canManageMembers) return null;
+  if (!canManageMembers || window.isLowWidthScreen) {
+    return null;
+  }
   const isOnWorkspace = location === "workspace";
   return (
     <div className="h-full flex-col gap-p25 ai-start ">

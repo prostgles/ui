@@ -113,7 +113,7 @@ export const Chat = (props: ChatProps) => {
           <div
             style={{
               width: "100%",
-              height: window.isMobile ? "2em" : "100px",
+              height: window.isLowWidthScreen ? "2em" : "100px",
               flex: "none",
             }}
           ></div>

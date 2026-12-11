@@ -44,7 +44,7 @@ import {
 } from "./PerformanceMonitor/createPerformanceMonitor";
 import { PerformanceView } from "./PerformanceMonitor/PerformanceView";
 
-export type ViewRendererProps = Pick<DashboardProps, "prgl"> &
+export type ViewRendererProps = Pick<DashboardProps, "prgl" | "singleView"> &
   Pick<DashboardData, "links" | "windows"> &
   Pick<DashboardState, "suggestions" | "isReadonly"> & {
     workspace: WorkspaceSyncItem;
@@ -114,7 +114,7 @@ export class ViewRenderer extends RTComp<
   render() {
     const {
       workspace,
-
+      singleView,
       suggestions,
       isReadonly,
       searchParams,
@@ -427,6 +427,7 @@ export class ViewRenderer extends RTComp<
           />
         )}
         <SilverGridReact
+          singleView={singleView && renderedWindows.length > 1}
           _ref={(r) => {
             this.gridRef = r;
           }}

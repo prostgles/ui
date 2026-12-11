@@ -206,7 +206,7 @@ export const TableAccessEditor = ({
                 });
               }}
             >
-              {(window.isMobile ?
+              {(window.isLowWidthScreen ?
                 ruleType.slice(0, 1)
               : ruleType
               ).toUpperCase()}

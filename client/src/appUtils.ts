@@ -109,7 +109,6 @@ declare global {
      */
     isMediumWidthScreen: boolean;
     isIOSDevice: boolean;
-    isMobile: boolean;
     toSVG: typeof domToThemeAwareSVG;
     setTheme: typeof setThemeForSVGScreenshot;
     getSVGif: typeof getSVGif;
@@ -132,6 +131,6 @@ const checkSize = () => {
 window.isIOSDevice = iOS();
 window.isMobileDevice = /Mobi/i.test(window.navigator.userAgent);
 window.isTouchOnlyDevice = window.matchMedia("(any-hover: none)").matches;
-window.isMobile = window.isLowWidthScreen || window.isIOSDevice;
+// window.isMobile = window.isLowWidthScreen || window.isIOSDevice;
 checkSize();
 window.addEventListener("resize", checkSize);

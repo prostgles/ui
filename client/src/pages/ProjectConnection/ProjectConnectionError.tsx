@@ -56,6 +56,7 @@ export const ProjectConnectionError = (props: P) => {
             style={{ fontSize: "18px", fontWeight: "bold" }}
             className="mt-1"
             variant="filled"
+            size="default"
             asNavLink={true}
             href={`${ROUTES.LOGIN}?returnURL=${encodeURIComponent(window.location.pathname + window.location.search + window.location.hash)}`}
             iconPath={mdiLogin}

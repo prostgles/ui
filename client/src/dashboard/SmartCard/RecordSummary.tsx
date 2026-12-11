@@ -140,6 +140,7 @@ export const RecordSummary = <Column extends RecordSummaryColumn>({
                       getValues={() => [row[column.name]]}
                       maxCellChars={undefined}
                       fontWeight={undefined}
+                      hideIfNullOrEmpty={true}
                     />
                   }
                 </div>

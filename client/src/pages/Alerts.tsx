@@ -10,6 +10,7 @@ import React, { useMemo, useState } from "react";
 import { AlertNotifications } from "./Alerts/AlertNotifications";
 import { ManagedAlerts } from "./Alerts/ManagedAlerts";
 import { usePrgl } from "./ProjectConnection/PrglContextProvider";
+import { USER_TYPES } from "@common/authTypesAndConstants";
 
 export const Alerts = () => {
   const { connectionId, dbs, db, tables, user } = usePrgl();
@@ -64,7 +65,13 @@ export const Alerts = () => {
         table.managedTableType === "alert-deliveries") &&
       db[table.name]?.find,
   );
-  if (!userId || (!subscribe && !managedTables.length)) return null;
+  if (
+    !userId ||
+    (!subscribe && !managedTables.length) ||
+    user.type === USER_TYPES.PUBLIC
+  ) {
+    return null;
+  }
   const rules = managedTables.filter(
     (table) => table.managedTableType !== "alert-deliveries",
   );

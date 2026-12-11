@@ -4,7 +4,7 @@ import type {
   MultiSyncHandles,
   SingleSyncHandles,
 } from "prostgles-client/dist/SyncedTable/SyncedTable";
-import React from "react";
+import React, { useLayoutEffect, useState } from "react";
 import RTComp, { type DeepPartial, type DeltaOfData } from "../RTComp";
 import { getSqlSuggestions } from "../SQLEditor/SQLEditorSuggestions";
 import type { DBObject } from "../SearchAll/SearchAll";
@@ -52,6 +52,7 @@ export type DashboardProps = {
   localSettings: LocalSettings;
   onLoaded: VoidFunction;
   navigate: NavigateFunction;
+  singleView: boolean;
 };
 export type DashboardState = {
   // tables?: DBSchemaTableWithRenderInfo[];
@@ -350,6 +351,8 @@ export class _Dashboard extends RTComp<
             [
               w.id,
               w.type,
+              this.props.singleView && w.name,
+              this.props.singleView && w.title,
               w.fullscreen,
               JSON.stringify(w.filter),
               JSON.stringify(w.having),
@@ -601,6 +604,7 @@ export class _Dashboard extends RTComp<
                 /** Do not re-render on dbKey change because it breaks sql editor */
                 // key={prgl.dbKey}
                 isReadonly={isReadonly}
+                singleView={this.props.singleView}
                 workspace={workspace}
                 links={this.d.links}
                 windows={this.d.windows}
@@ -632,17 +636,24 @@ export class _Dashboard extends RTComp<
 }
 
 export const Dashboard = (
-  p: Omit<DashboardProps, "localSettings" | "navigate" | "prgl">,
+  p: Omit<DashboardProps, "localSettings" | "navigate" | "prgl" | "singleView">,
 ) => {
   const localSettings = useLocalSettings();
   const navigate = useNavigate();
   const prgl = usePrgl();
+  const [isNarrowScreen, setIsNarrowScreen] = useState(window.isLowWidthScreen);
+  useLayoutEffect(() => {
+    const updateScreenWidth = () => setIsNarrowScreen(window.isLowWidthScreen);
+    window.addEventListener("resize", updateScreenWidth);
+    return () => window.removeEventListener("resize", updateScreenWidth);
+  }, []);
   return (
     <_Dashboard
       {...p}
       prgl={prgl}
       localSettings={localSettings}
       navigate={navigate}
+      singleView={isNarrowScreen}
     />
   );
 };

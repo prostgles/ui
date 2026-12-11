@@ -10,6 +10,110 @@ import {
 } from "../utils/utils";
 import { toggleFixedLayout } from "../svgScreenshots/tableTimechart.svgif";
 
+test("Narrow dashboards switch between views and restore the desktop grid", async ({
+  page,
+}) => {
+  const configId = "narrow-dashboard-views";
+  const workspaceName = "Records and notes";
+  const tableNames = ["records", "notes"];
+  const deployment = await createTestDeployment({
+    configId,
+    configPath: createConfigTestProject({
+      id: configId,
+      tableConfig: {
+        records: { columns: { id: "integer PRIMARY KEY" } },
+        notes: { columns: { id: "integer PRIMARY KEY" } },
+      },
+      workspaces: [
+        {
+          name: workspaceName,
+          layout: {
+            id: "root",
+            size: 1,
+            type: "row",
+            items: tableNames.map((tableName) => ({
+              id: tableName,
+              tableName,
+              viewType: "table",
+              type: "item",
+              size: 1,
+            })),
+          },
+          windows: tableNames.map((table_name) => ({
+            id: table_name,
+            table_name,
+            type: "table",
+            title: table_name,
+          })),
+        },
+      ],
+    }),
+    logPath: test.info().outputPath("narrow-dashboard-views.log"),
+  });
+  try {
+    const { db } = await deployment.connectStateAs("admin");
+    const workspace = (await db.workspaces!.findOne({ name: workspaceName }))!;
+    await db.workspaces!.update(
+      { id: workspace.id },
+      { layout_mode: "editable" },
+    );
+    const grid = page.locator(".ViewRenderer");
+    const views = grid.getByTestId("SilverGridChild");
+    const recordsView = views.and(page.locator('[data-table-name="records"]'));
+    const notesView = views.and(page.locator('[data-table-name="notes"]'));
+    const viewPicker = grid.getByRole("button", { name: "Switch view" });
+    const desktopViewport = page.viewportSize()!;
+
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(`${deployment.dashboardUrl}?workspaceId=${workspace.id}`);
+    await expect(recordsView).toBeVisible();
+    await expect(notesView).toBeVisible();
+    await expect(viewPicker).toHaveCount(0);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(views).toHaveCount(1);
+    await expect(recordsView).toBeVisible();
+    await expect(viewPicker).toHaveText("records");
+    await viewPicker.click();
+    await page.getByRole("option", { name: "notes", exact: true }).click();
+    await expect(viewPicker).toHaveText("notes");
+    await expect(notesView).toBeVisible();
+    await expect(recordsView).toHaveCount(0);
+
+    await page.setViewportSize(desktopViewport);
+    await expect(recordsView).toBeVisible();
+    await expect(notesView).toBeVisible();
+    await expect(viewPicker).toHaveCount(0);
+    expect(
+      (await db.workspaces!.findOne({ id: workspace.id }))?.layout,
+    ).toEqual(workspace.layout);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(notesView).toBeVisible();
+    const addedWindow = await db.windows!.insert(
+      {
+        user_id: workspace.user_id,
+        workspace_id: workspace.id,
+        type: "table",
+        table_name: "records",
+        title: "New records view",
+      },
+      { returning: "*" },
+    );
+    const addedView = views.and(
+      page.locator(`[data-box-id="${addedWindow.id}"]`),
+    );
+    await expect(addedView).toBeVisible();
+    await expect(viewPicker).toHaveText("New records view");
+    await addedView.getByRole("button", { name: "Remove view" }).click();
+    await expect(addedView).toHaveCount(0);
+    await expect(recordsView).toBeVisible();
+    await expect(views).toHaveCount(1);
+  } finally {
+    await deployment.dispose();
+  }
+});
+
 test("Workspace switching preserves the dashboard", async ({ page }) => {
   const configId = "workspace-switching-e2e";
   const deployment = await createTestDeployment({

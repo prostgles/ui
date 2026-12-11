@@ -4,6 +4,7 @@ import RTComp from "../RTComp";
 
 import Btn from "@components/Btn";
 import { classOverride, FlexRow } from "@components/Flex";
+import { Select } from "@components/Select/Select";
 import { SilverGridChild } from "./SilverGridChild";
 import { SilverGridResizer } from "./SilverGridResizer";
 import type { TreeLayout } from "./TreeBuilder";
@@ -41,6 +42,7 @@ export type SilverGridProps = {
   className?: string;
   style?: React.CSSProperties;
   layout: LayoutConfig | null;
+  singleView: boolean;
   header?: CustomHeaderClassNames;
   onChange?: (newLayout: LayoutConfig) => void;
   onClose?: (
@@ -74,6 +76,7 @@ type S = {
   layout?: LayoutConfig;
   targetStyle: React.CSSProperties;
   minimized?: boolean;
+  selectedViewId?: string;
 };
 
 export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
@@ -83,6 +86,28 @@ export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
   };
 
   treeLayout?: TreeBuilder;
+  onUpdated(previousProps: SilverGridProps) {
+    const { children, singleView } = this.props;
+    const previousChildren = previousProps.children;
+    if (
+      !singleView ||
+      !previousChildren?.length ||
+      children === previousChildren
+    ) {
+      return;
+    }
+    const previousViewIds = new Set(
+      previousChildren.map((child) => child.props["data-key"]),
+    );
+    const newView = children?.findLast(
+      (child) => !previousViewIds.has(child.props["data-key"]),
+    );
+    const newViewId = newView?.props["data-key"];
+    if (newViewId) {
+      this.setState({ selectedViewId: newViewId });
+    }
+  }
+
   onDelta = (dP: Partial<SilverGridProps> | undefined) => {
     const { layout, children = [], defaultLayoutType = "col" } = this.props;
 
@@ -277,9 +302,14 @@ export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
       headerIcons = [],
       onClose,
       _ref,
-      hideButtons,
+      hideButtons: desktopHideButtons,
       layoutMode,
+      singleView,
     } = this.props;
+    const hideButtons =
+      singleView ?
+        { ...desktopHideButtons, minimize: true, fullScreen: true, pan: true }
+      : (desktopHideButtons ?? {});
     const { minimized } = this.state;
     const children = React.Children.toArray(c) as ReactSilverGridNode[];
     let content: React.ReactNode = null;
@@ -311,7 +341,7 @@ export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
           activeTabKey={layout.id}
           layoutMode={layoutMode}
           title={child?.props["data-title"] || ""}
-          hideButtons={hideButtons ?? {}}
+          hideButtons={hideButtons}
           layout={layout}
           header={header}
           headerIcon={headerIcon}
@@ -408,7 +438,7 @@ export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
                 this.setState({ minimized: !minimized });
               },
             }}
-            hideButtons={hideButtons ?? {}}
+            hideButtons={hideButtons}
           >
             {child}
           </SilverGridChild>
@@ -479,15 +509,46 @@ export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
   };
 
   render() {
-    const { targetStyle } = this.state;
-    const { style = {}, className = "", overlay, layoutMode } = this.props;
+    const { targetStyle, selectedViewId } = this.state;
+    const {
+      style = {},
+      className = "",
+      overlay,
+      layoutMode,
+      layout,
+      singleView,
+      children = [],
+    } = this.props;
+    const viewOptions =
+      singleView ?
+        this.getItems(layout ?? undefined).flatMap((item) => {
+          const child = children.find(({ props }) =>
+            equalsNumOrStr(props["data-key"], item.id),
+          );
+          return child ?
+              [
+                {
+                  key: item.id,
+                  label: child.props["data-title"] || item.id,
+                  item,
+                },
+              ]
+            : [];
+        })
+      : [];
+    const defaultViewId =
+      layout?.type === "tab" ? layout.activeTabKey : undefined;
+    const selectedView =
+      viewOptions.find(({ key }) => key === selectedViewId) ??
+      viewOptions.find(({ key }) => key === defaultViewId) ??
+      viewOptions[0];
     return (
       <div
         ref={(r) => {
           if (r) this.ref = r;
         }}
         className={classOverride(
-          `silver-grid-component relative  ${layoutMode !== "editable" ? "p-1 bg-color-3" : ""}`,
+          `silver-grid-component relative  ${!window.isLowWidthScreen && layoutMode !== "editable" ? "p-1 bg-color-3" : ""}`,
           className,
         )}
         style={{
@@ -495,10 +556,28 @@ export class SilverGridReact extends RTComp<SilverGridProps, S, any> {
           flex: 1,
           height: "100%",
           width: "100%",
+          ...(singleView && { flexDirection: "column" }),
           ...style,
         }}
       >
-        {this.renderGrid()}
+        {singleView && selectedView && viewOptions.length > 1 && (
+          <FlexRow className="f-0 p-p5 min-w-0">
+            <Select
+              fullOptions={viewOptions}
+              value={selectedView.key}
+              title="Switch view"
+              btnProps={{
+                className: "w-full min-w-0",
+                "aria-label": "Switch view",
+              }}
+              onChange={(selectedViewId) => this.setState({ selectedViewId })}
+            />
+          </FlexRow>
+        )}
+        {singleView ?
+          selectedView &&
+          this.renderGrid(selectedView.item, `single-view-${selectedView.key}`)
+        : this.renderGrid()}
         <div
           key={"silver-grid-view-move-target"}
           ref={(r) => {

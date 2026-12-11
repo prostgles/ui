@@ -15,7 +15,7 @@ import type { ProjectProps } from "./ProjectConnection";
 import { logClientEvents } from "./logClientEvents";
 
 type PrglProjectStateError = {
-  error: any;
+  error: unknown;
   state: "error";
   errorType?: "connNotFound" | "databaseConfigNotFound" | "connectionError";
 };

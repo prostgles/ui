@@ -76,7 +76,7 @@ export const SilverGridChildHeader = (props: P) => {
     isFixedOrSemiFixed ?
       {
         minimize: true,
-        fullScreen: false,
+        fullScreen: _hideButtons.fullScreen,
         close: true,
         pan: isFixedOrSemiFixed === "fixed",
         resize: isFixedOrSemiFixed === "fixed",

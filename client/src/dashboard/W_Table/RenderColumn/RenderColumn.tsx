@@ -153,6 +153,8 @@ type RenderColumnValueProps = {
   showTitle?: boolean;
   fontWeight: React.CSSProperties["fontWeight"];
   recordLabel?: RenderColumnProps["recordLabel"];
+  hideIfNullOrEmpty?: boolean;
+  showNullAsEmpty?: boolean;
 };
 
 export const RenderColumnValue = ({
@@ -166,6 +168,8 @@ export const RenderColumnValue = ({
   showTitle = true,
   fontWeight,
   recordLabel,
+  hideIfNullOrEmpty,
+  showNullAsEmpty = true,
 }: RenderColumnValueProps) => {
   const { name } = column;
   const format = getColumnFormat(column);
@@ -173,6 +177,15 @@ export const RenderColumnValue = ({
     format && format.type !== "NONE" ? DISPLAY_FORMATS[format.type] : undefined;
 
   const value = row[name];
+  if (
+    hideIfNullOrEmpty &&
+    (value === null || value === undefined || value === "")
+  ) {
+    return null;
+  }
+  if (showNullAsEmpty && (value === null || value === undefined)) {
+    return null;
+  }
   const columnLabel = column.label || column.info?.label || name;
   const getNumericTitle = () =>
     showTitle ? getNumericCellTitle(columnLabel, value) : undefined;

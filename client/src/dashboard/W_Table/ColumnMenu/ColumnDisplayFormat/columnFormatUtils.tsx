@@ -520,10 +520,14 @@ export const DISPLAY_FORMATS: {
       );
       return params?.showTimestamp ?
           <span className="flex-col">
-            <time dateTime={date.toISOString()} title={date.toISOString()}>
+            {age}
+            <time
+              className="text-2"
+              dateTime={date.toISOString()}
+              title={date.toISOString()}
+            >
               {dateAsYMD_Time(date)}
             </time>
-            {age}
           </span>
         : age;
     },
