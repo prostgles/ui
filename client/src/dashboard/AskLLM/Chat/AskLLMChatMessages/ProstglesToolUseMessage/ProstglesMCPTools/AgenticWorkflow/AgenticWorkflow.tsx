@@ -1,4 +1,5 @@
 import type { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
+import type { DBSSchema } from "@common/publishUtils";
 import type { RequiredKeepUndefined } from "@common/utils";
 import { SuccessMessage } from "@components/Animations";
 import Btn from "@components/Btn";
@@ -19,6 +20,7 @@ import { useAgenticWorkflowChat } from "./hooks/useAgenticWorkflowChat";
 import { useUserInput } from "./hooks/useUserInput";
 import Loading from "@components/Loader/Loading";
 import { MonacoEditor } from "@components/MonacoEditor/MonacoEditor";
+import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
 
 export type CreateAgenticWorkflowToolUseArgs = RequiredKeepUndefined<
   JSONB.GetObjectType<
@@ -26,15 +28,7 @@ export type CreateAgenticWorkflowToolUseArgs = RequiredKeepUndefined<
   >
 >;
 
-export const AgenticWorkflow = ({
-  validatedWorkflowDataIsValid,
-  workflowValidationError,
-  workflow_id,
-  workflowRunId,
-  chatId: propsChatId,
-  inputData,
-  tool_use_id: toolUseIdFromProps,
-}: {
+type AgenticWorkflowProps = {
   chatId: number | undefined;
   tool_use_id: string | undefined;
   inputData: CreateAgenticWorkflowToolUseArgs | undefined;
@@ -50,7 +44,42 @@ export const AgenticWorkflow = ({
         readonly error?: undefined;
       }
     | undefined;
-} & Parameters<typeof useAgenticWorkflowState>[0]) => {
+} & Parameters<typeof useAgenticWorkflowState>[0];
+
+export const AgenticWorkflow = (props: AgenticWorkflowProps) => {
+  const { dbs } = usePrglCore();
+  const { workflow_id, workflowRunId } = props;
+  const { data: workflow } = dbs.agentic_workflows.useSubscribeOne(
+    { id: workflow_id },
+    undefined,
+    { skip: workflow_id === undefined },
+  );
+  const workflowChat = useAgenticWorkflowChat(workflow);
+
+  return (
+    <AgenticWorkflowView
+      key={workflowRunId}
+      {...props}
+      workflow={workflow}
+      workflowChat={workflowChat}
+    />
+  );
+};
+
+const AgenticWorkflowView = ({
+  validatedWorkflowDataIsValid,
+  workflowValidationError,
+  workflow_id,
+  workflowRunId,
+  chatId: propsChatId,
+  inputData,
+  tool_use_id: toolUseIdFromProps,
+  workflow,
+  workflowChat,
+}: AgenticWorkflowProps & {
+  workflow: DBSSchema["agentic_workflows"] | undefined;
+  workflowChat: ReturnType<typeof useAgenticWorkflowChat>;
+}) => {
   const { dbs, user } = usePrgl();
   const [showSuccessMessage, setShowSuccessMessage] = useState(false);
   const successDuration = useMemo(
@@ -62,19 +91,17 @@ export const AgenticWorkflow = ({
     }),
     [],
   );
-  const { activeTab, setActiveTab, latestRun, workflow } =
-    useAgenticWorkflowState({
-      validatedWorkflowDataIsValid,
-      workflow_id,
-      workflowRunId,
-    });
+  const { activeTab, setActiveTab, latestRun } = useAgenticWorkflowState({
+    validatedWorkflowDataIsValid,
+    workflow_id,
+    workflowRunId,
+  });
 
   const userInputState = useUserInput(
     workflow?.definition_data.userInput,
     latestRun?.user_input_value,
   );
 
-  const workflowChat = useAgenticWorkflowChat(workflow);
   const chatId = propsChatId ?? workflowChat.chatId;
   const workflow_function_definition =
     inputData?.workflow_function_definition ?? workflow?.definition;

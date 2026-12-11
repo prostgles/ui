@@ -20,15 +20,6 @@ export const useAgenticWorkflowState = ({
   }, [validatedWorkflowDataIsValid]);
 
   const { dbs } = usePrglCore();
-  const { data: workflow } = dbs.agentic_workflows.useSubscribeOne(
-    {
-      id: workflow_id,
-    },
-    undefined,
-    {
-      skip: workflow_id === undefined,
-    },
-  );
   const { data: latestRun } = dbs.agentic_workflow_runs.useSubscribeOne(
     {
       ...(workflowRunId === undefined ?
@@ -45,7 +36,6 @@ export const useAgenticWorkflowState = ({
   );
 
   return {
-    workflow,
     activeTab,
     setActiveTab,
     workflow_id,

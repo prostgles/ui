@@ -131,6 +131,5 @@ const checkSize = () => {
 window.isIOSDevice = iOS();
 window.isMobileDevice = /Mobi/i.test(window.navigator.userAgent);
 window.isTouchOnlyDevice = window.matchMedia("(any-hover: none)").matches;
-// window.isMobile = window.isLowWidthScreen || window.isIOSDevice;
 checkSize();
 window.addEventListener("resize", checkSize);

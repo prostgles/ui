@@ -43,6 +43,7 @@ export const AgenticWorkflowPopup = ({
   const runs = relatedRuns?.runs ?? workflowRuns;
   const selectedRun =
     runs?.find(({ id }) => id === selectedRunId) ?? relatedRuns?.runs[0];
+  const workflowId = workflow?.id ?? selectedRun?.workflow_id;
 
   return (
     <Popup
@@ -95,8 +96,8 @@ export const AgenticWorkflowPopup = ({
       onClose={onClose}
     >
       <AgenticWorkflow
-        key={selectedRun?.id}
-        workflow_id={workflow?.id ?? selectedRun?.workflow_id}
+        key={workflowId}
+        workflow_id={workflowId}
         workflowRunId={selectedRun?.id}
         validatedWorkflowDataIsValid={true}
         chatId={undefined}

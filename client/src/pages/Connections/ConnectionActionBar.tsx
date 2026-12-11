@@ -18,9 +18,9 @@ import type { ConnectionProps } from "./Connection";
 export const ConnectionActionBar = (props: ConnectionProps) => {
   const { dbsMethods, connection, dbs, isAdmin } = props;
 
-  const { isMobile } = window;
+  const { isLowWidthScreen } = window;
 
-  const disconectButton = dbsMethods.disconnect && !connection.is_state_db && (
+  const disconnectButton = dbsMethods.disconnect && !connection.is_state_db && (
     <Btn
       title={t.ConnectionActionBar["Connected. Click to disconnect"]}
       disabledInfo={
@@ -48,7 +48,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
       <Btn
         title={t.ConnectionActionBar["Close all windows"]}
         data-command="Connection.closeAllWindows"
-        titleAsLabel={isMobile}
+        titleAsLabel={isLowWidthScreen}
         iconPath={mdiLadybug}
         onClickPromise={async () => {
           // const wsp = await dbs.workspaces.findOne({ connection_id: c.id });
@@ -77,7 +77,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
           button={
             <Btn
               title={t.ConnectionConfig["Status monitor"]}
-              titleAsLabel={isMobile}
+              titleAsLabel={isLowWidthScreen}
               color={"action"}
               iconPath={mdiChartLine}
             />
@@ -92,7 +92,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
           href={getConnectionPaths(connection).config}
           title={t.common["Configure"]}
           data-command="Connection.configure"
-          titleAsLabel={isMobile}
+          titleAsLabel={isLowWidthScreen}
           className=" "
           iconPath={mdiCog}
           asNavLink={true}
@@ -105,7 +105,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
           data-command="Connection.edit"
           href={getConnectionPaths(connection).edit}
           title={t.ConnectionActionBar["Edit connection"]}
-          titleAsLabel={isMobile}
+          titleAsLabel={isLowWidthScreen}
           className="  "
           iconPath={mdiPencil}
           asNavLink={true}
@@ -116,7 +116,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
   );
 
   const buttonBar =
-    isMobile ?
+    isLowWidthScreen ?
       <PopupMenu
         button={
           <Btn
@@ -129,13 +129,13 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
         }
       >
         {buttons}
-        {disconectButton}
+        {disconnectButton}
       </PopupMenu>
     : <>
         <FlexRow className="flex-row ai-center c--fit  show-on-trigger-hover">
           {buttons}
         </FlexRow>
-        {disconectButton}
+        {disconnectButton}
       </>;
 
   return (
