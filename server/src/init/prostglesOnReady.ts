@@ -97,7 +97,7 @@ export const prostglesOnReady = async (
       connectionManager,
     );
 
-    const newAuthSetupDataListener = subscribeToAuthSetupChanges(
+    authSetupDataListener = subscribeToAuthSetupChanges(
       db,
       async (authData) => {
         const { stateDatabaseConfig } = authData;
@@ -107,7 +107,7 @@ export const prostglesOnReady = async (
         const authSetupData = { ...authData, type: "state" as const };
         const auth = await getAuth(app, db, _db, authSetupData);
         /** TODO: this must be merged with getHotReloadConfigs AND ProstglesInitOptions should have a getHotReloadConfigs: ({ db, _db }) => HotReloadOpts */
-        void update({
+        await update({
           auth,
           restApi,
 
@@ -126,9 +126,10 @@ export const prostglesOnReady = async (
       },
       authSetupDataListener,
     );
-    authSetupDataListener = newAuthSetupDataListener;
-
-    const prostglesMCPHub = await getProstglesMcpHub(db);
+    const [prostglesMCPHub] = await Promise.all([
+      getProstglesMcpHub(db),
+      authSetupDataListener,
+    ]);
 
     return {
       cleanup: async () => {
