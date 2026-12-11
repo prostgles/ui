@@ -1,5 +1,5 @@
 import { envNames } from "../../common/envNames";
-import appManifest from "../../client/public/manifest.json";
+import appManifest from "../../client/static/manifest.json";
 import { chromium, expect, test, type Locator } from "./utils/fixtures";
 import type { Route } from "@playwright/test";
 import { generate } from "otplib";

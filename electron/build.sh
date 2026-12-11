@@ -55,7 +55,6 @@ npm run build
 cd ..
 
 mkdir -p ./ui/client/build
-mkdir -p ./ui/client/public
 mkdir -p ./ui/client/static
 
 cp -R ./client/* ./ui/client/
