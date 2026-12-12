@@ -93,15 +93,15 @@ export const useMCPServerEnable = ({
   ]);
 
   const onToggleTools = useCallback(
-    async (toolIds: number[], action: "approve" | "remove") => {
+    async (toolNames: string[], action: "approve" | "remove") => {
       if (!chatId) throw new Error("Chat ID is required to toggle tools");
       let wasEnabled = enabled;
       if (action === "approve" && !enabled) {
         wasEnabled = Boolean(await onToggle());
       }
       if (action === "approve" && wasEnabled) {
-        const data = toolIds.map((tool_id) => ({
-          tool_id,
+        const data = toolNames.map((tool_name) => ({
+          tool_name,
           chat_id: chatId,
           server_name: mcp_server.name,
           server_config_id: allowedForChatConfigId || lastConfigId,
@@ -109,7 +109,8 @@ export const useMCPServerEnable = ({
         await dbs.llm_chats_allowed_mcp_tools.insertMany(data);
       } else {
         await dbs.llm_chats_allowed_mcp_tools.delete({
-          tool_id: { $in: toolIds },
+          server_name: mcp_server.name,
+          tool_name: { $in: toolNames },
           chat_id: chatId,
         });
       }

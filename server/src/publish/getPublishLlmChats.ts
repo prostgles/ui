@@ -28,6 +28,9 @@ export const getPublishLlmChats = (
         fields: isAdmin ? "*" : { agent_info: 0 },
         forcedData,
         preValidate: async ({ row, dbx }) => {
+          if (!row.connection_id) {
+            throw new Error("Chat connection required");
+          }
           const { credentialFilter } = await getChatCredentialAccess(
             dbx,
             userType,

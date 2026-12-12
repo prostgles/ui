@@ -1,6 +1,7 @@
 import type { ParsedJoinPath, ValidatedColumnInfo } from "prostgles-types";
 import { isDefined } from "../../../utils/utils";
 import type {
+  DBSchemaTableWJoins,
   DBSchemaTablesWJoins,
   WindowSyncItem,
 } from "../../Dashboard/dashboardUtils";
@@ -18,6 +19,7 @@ type JoinedChartColumn = {
   key: string;
   type: "joined";
   label: string;
+  displayLabel: string;
   path: ParsedJoinPath[];
   otherColumns: ColInfo[];
 } & ColInfo;
@@ -33,6 +35,11 @@ export const isGeoCol = (c: Pick<ColInfo, "udt_name">) =>
   ["geography", "geometry"].includes(c.udt_name);
 export const isDateCol = (c: ColInfo) =>
   c.udt_name.startsWith("timestamp") || c.udt_name === "date";
+
+export const getChartColumnLabel = (
+  table: DBSchemaTableWJoins | undefined,
+  name: string,
+) => table?.columns.find((column) => column.name === name)?.label || name;
 
 type Args =
   | {

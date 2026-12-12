@@ -183,10 +183,8 @@ export const PCustomTables = ({
             const isNotFromWorkspaceTables =
               !t.isFileTable &&
               !editedRule?.newRule?.dbsPermissions?.createWorkspaces &&
-              editedRule?.workspaceTableAndColumns?.length &&
-              !editedRule.workspaceTableAndColumns.some(
-                (wt) => wt.tableName === t.name,
-              );
+              editedRule?.workspaceTableNames?.size &&
+              !editedRule.workspaceTableNames.has(t.name);
             return {
               key: t.name,
               styles: {

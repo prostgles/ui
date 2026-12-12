@@ -77,6 +77,7 @@ export const getStartAgent =
         dbs,
         configWithDefaults.tools,
         configWithDefaults.mcpServerConfigs,
+        user.id,
       ));
     const result = await startAgent(
       input,

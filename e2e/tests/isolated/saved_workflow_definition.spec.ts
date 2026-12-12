@@ -197,14 +197,10 @@ void defineAgenticWorkflow(
       total_tokens: 0,
     });
     await db.mcp_servers!.update({ name: "prostgles-ui" }, { enabled: true });
-    const tool = (await db.mcp_server_tools!.findOne({
-      server_name: "prostgles-ui",
-      name: "create_agentic_workflow",
-    }))!;
     await db.llm_chats_allowed_mcp_tools!.insert({
       chat_id: chat.id,
       server_name: "prostgles-ui",
-      tool_id: tool.id,
+      tool_name: "create_agentic_workflow",
     });
     await methods!.startConnection!({ connectionId: connection.id });
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);

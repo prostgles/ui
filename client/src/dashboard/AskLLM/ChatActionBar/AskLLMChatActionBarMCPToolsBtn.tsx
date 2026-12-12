@@ -12,10 +12,10 @@ import { ChatActionBarBtnStyleProps } from "./AskLLMChatActionBar";
 
 export const AskLLMChatActionBarMCPToolsBtn = ({
   activeChat,
-  loading,
+  isAdmin,
   ...btnProps
 }: {
-  loading: boolean;
+  isAdmin: boolean;
   activeChat: DBSSchema["llm_chats"];
 } & Pick<BtnProps, "onClick" | "data-command">) => {
   const { dbs, dbsMethods } = usePrgl();
@@ -50,7 +50,7 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
       name: { $in: allowedMcpServerNames },
     },
     {},
-    { deps: [serverToConfigure] },
+    { deps: [serverToConfigure], skip: !isAdmin },
   );
 
   useEffect(() => {
@@ -91,8 +91,9 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
           : undefined
         }
         iconPath={mdiTools}
-        loading={loading}
-        disabledInfo={!dbsMethods.getMcpHostInfo ? "Must be admin" : undefined}
+        disabledInfo={
+          isAdmin && !dbsMethods.getMcpHostInfo ? "Must be admin" : undefined
+        }
         children={allowedTools?.length || null}
         {...btnProps}
       />

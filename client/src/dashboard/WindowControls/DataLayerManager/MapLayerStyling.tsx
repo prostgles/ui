@@ -4,7 +4,10 @@ import { IconPalette } from "@components/IconPalette/IconPalette";
 import PopupMenu from "@components/PopupMenu";
 import { Select } from "@components/Select/Select";
 import React, { useMemo } from "react";
-import type { MapLinkOptions } from "../../Dashboard/dashboardUtils";
+import type {
+  DBSchemaTableWJoins,
+  MapLinkOptions,
+} from "../../Dashboard/dashboardUtils";
 import { ColorCircle, ColorPicker } from "../../W_Table/ColumnMenu/ColorPicker";
 import { getLinkColor } from "../../W_Map/fetchData/getMapLayerQueries";
 import type { LayerQuery } from "../../W_Map/W_Map";
@@ -17,6 +20,7 @@ import { MapLayerColorRules } from "./MapLayerColorRules";
 type P = Pick<LayerColorPickerProps, "column" | "title" | "btnProps"> & {
   linkOptions: MapLinkOptions;
   layer: LayerQuery;
+  table: DBSchemaTableWJoins | undefined;
   onChange: (newOptions: ChartLinkOptions) => void;
 };
 export const MapLayerStyling = ({
@@ -24,15 +28,12 @@ export const MapLayerStyling = ({
   onChange,
   column,
   layer,
+  table,
   title,
   btnProps,
 }: P) => {
   const { tables } = usePrgl();
   const { dataSource, mapColorMode } = linkOptions;
-  const table =
-    layer.type === "table" ?
-      tables.find((t) => t.name === layer.tableName)
-    : undefined;
 
   const suggestedIcons = useMemo(() => {
     if (!table) return [];
@@ -49,7 +50,7 @@ export const MapLayerStyling = ({
       .map((t) =>
         t.icon ?
           {
-            label: t.name,
+            label: t.label || t.name,
             icon: t.icon,
           }
         : undefined,
@@ -156,6 +157,7 @@ export const MapLayerStyling = ({
               value={linkOptions.mapShowText?.columnName}
               fullOptions={table.columns.map((c) => ({
                 key: c.name,
+                label: c.label || c.name,
                 subLabel: c.data_type,
                 disabledInfo:
                   (

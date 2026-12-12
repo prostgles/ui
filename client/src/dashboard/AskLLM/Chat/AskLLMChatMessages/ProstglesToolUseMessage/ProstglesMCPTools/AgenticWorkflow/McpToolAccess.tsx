@@ -1,3 +1,4 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import { getDefaultMcpConfig } from "@common/mcp/web.mcp.schema";
 import { type DBSSchema } from "@common/publishUtils";
 import { sliceText } from "@common/utils";
@@ -8,12 +9,15 @@ import { HeaderSection } from "@components/HeaderSection";
 import { Icon } from "@components/Icon/Icon";
 import Loading from "@components/Loader/Loading";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
+import { Select } from "@components/Select/Select";
 import { SvgIcon } from "@components/SvgIcon";
 import { mdiCogOutline, mdiTools } from "@mdi/js";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { getMcpConfigAsStrings } from "@pages/ServerSettings/MCPServers/MCPServerConfig/MCPServerConfigButton";
 import { MCPServerConfigEditor } from "@pages/ServerSettings/MCPServers/MCPServerConfig/MCPServerConfigEditor";
 import { useMcpServerIcons } from "@pages/ServerSettings/MCPServers/MCPServerTools/useMcpServerIcons";
 import React, { useState } from "react";
+import { useAvailableMcpTools } from "src/dashboard/AskLLM/McpToolGrants/useMcpToolGrantOptions";
 import type { TestSelectors } from "src/Testing";
 import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
 
@@ -28,7 +32,67 @@ type P = {
   onConfigChange: undefined | ((serverName: string, configId: number) => void);
 } & TestSelectors;
 
-export const McpToolAccess = ({
+export const McpToolAccess = (props: P) => {
+  const { user } = usePrglCore();
+  return user?.type === USER_TYPES.ADMIN ?
+      <AdminMcpToolAccess {...props} />
+    : <GrantedMcpToolAccess {...props} />;
+};
+
+const GrantedMcpToolAccess = ({
+  value,
+  title,
+  configs,
+  onConfigChange,
+  ...testSelectors
+}: P) => {
+  const { connectionId } = usePrgl();
+  const options = useAvailableMcpTools(onConfigChange ? connectionId : null);
+  return (
+    <HeaderSection
+      title={title}
+      data-command="McpToolAccess"
+      {...testSelectors}
+    >
+      {Object.entries(value).map(([serverName, tools]) => {
+        const names = Object.keys(tools ?? {});
+        /* Workflows share a single configuration across a server's tools. */
+        const configurations = Map.groupBy(
+          options?.filter((option) => option.server_name === serverName) ?? [],
+          (option) => option.server_config_id,
+        );
+        const configOptions = [...configurations].flatMap(([key, grants]) => {
+          if (key === null) {
+            return [];
+          }
+          const allowedNames = new Set(
+            grants.map(({ tool_name }) => tool_name),
+          );
+          return names.every((name) => allowedNames.has(name)) ?
+              [{ key, label: `Configuration #${key}` }]
+            : [];
+        });
+        return (
+          <FlexRow key={serverName} data-key={serverName}>
+            <strong>{serverName}</strong>
+            {names.join(", ")}
+            {onConfigChange && !!configOptions.length && (
+              <Select
+                size="small"
+                data-command="McpToolAccess.configure"
+                value={configs?.[serverName]?.configId}
+                fullOptions={configOptions}
+                onChange={(configId) => onConfigChange(serverName, configId)}
+              />
+            )}
+          </FlexRow>
+        );
+      })}
+    </HeaderSection>
+  );
+};
+
+const AdminMcpToolAccess = ({
   value,
   title,
   configs,

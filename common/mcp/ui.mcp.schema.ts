@@ -2,6 +2,7 @@ import { DEFAULT_AGENT_TIMEOUT_MS } from "../llmUtils";
 import { getMCPFullToolName } from "../mcpUtils";
 import { fixIndent } from "../utils";
 import { databaseAccessSchemaWithoutDDL } from "./databaseAccessSchema";
+import { mcpToolGrantSchema } from "./mcpToolAccess";
 import { runCodeInSandboxSchema } from "./runCodeInSandboxSchema";
 import {
   agentDefinitionsSchema,
@@ -318,11 +319,7 @@ export const uiMcpSchema = {
     outputSchema: {
       type: {
         validatedTools: {
-          arrayOfType: {
-            id: "number",
-            server_name: "string",
-            config_id: { oneOf: ["number", { enum: [null] }] },
-          },
+          arrayOfType: mcpToolGrantSchema,
         },
         status: { optional: true, enum: ["approved", "denied"] },
       },

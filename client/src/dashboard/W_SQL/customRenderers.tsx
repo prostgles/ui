@@ -56,9 +56,16 @@ export const getPGIntervalAsText = (
   return intervalText;
 };
 
+export const INTERVAL_UNIT_LIMITS = {
+  backups: 1,
+  pg_stat: 1,
+  full: Infinity,
+  short: 2,
+};
+
 type StyledIntervalProps = {
   value: PG_Interval;
-  mode?: "backups" | "pg_stat" | "full" | "short";
+  mode?: keyof typeof INTERVAL_UNIT_LIMITS;
   showAgo: boolean;
 } & Pick<DivProps, "style" | "className">;
 export const StyledInterval = ({
@@ -82,11 +89,7 @@ export const StyledInterval = ({
       )
     : v,
   );
-  const shortTextParts =
-    mode === "full" ? textParts.slice(0)
-    : mode === "short" ? textParts.slice(0, 2)
-    : textParts.slice(0, 1);
-  const shortText = shortTextParts.join(" ");
+  const shortText = textParts.slice(0, INTERVAL_UNIT_LIMITS[mode]).join(" ");
 
   const color =
     mode === "full" || mode === "short" ? colorParts.gray

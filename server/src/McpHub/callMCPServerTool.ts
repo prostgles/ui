@@ -13,6 +13,7 @@ import type { AuthClientRequest } from "prostgles-server/dist/Auth/AuthTypes";
 import type { McpToolCallResponse } from "./AnthropicMcpHub/McpHub";
 import { getMCPFullToolName } from "@common/mcpUtils";
 import { getWorkflowJobRunId } from "./ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/startAgenticWorkflow";
+import { getAllowedChatMcpTool } from "./getAllowedChatMcpTool";
 
 export const callMCPServerTool = async ({
   dbs,
@@ -26,6 +27,7 @@ export const callMCPServerTool = async ({
   signal,
   isReRun,
   mcp_tool_approval_requests_id,
+  expectedConfigId,
   messageId,
   called_at = new Date(),
   jobRunId,
@@ -39,12 +41,14 @@ export const callMCPServerTool = async ({
   clientReq?: AuthClientRequest;
   toolUseId: string | undefined;
   signal?: AbortSignal;
-  isReRun?: boolean;
   mcp_tool_approval_requests_id: number | undefined;
   messageId: DBSSchema["llm_messages"]["id"] | undefined;
   called_at?: Date;
   jobRunId: string | undefined;
-}): Promise<McpToolCallResponse> => {
+} & (
+  | { isReRun: true; expectedConfigId?: never }
+  | { isReRun?: false; expectedConfigId: number | null }
+)): Promise<McpToolCallResponse> => {
   const argErrors = getJSONBObjectSchemaValidationError(
     {
       serverName: "string",
@@ -87,21 +91,18 @@ export const callMCPServerTool = async ({
     if (!isReRun && finishedMessage) throw new Error(finishedMessage);
     /* Approval requests resume outside the original workflow's async context. */
     const workflowJobRunId = getWorkflowJobRunId(chat);
-    const { connection_id } = chat;
-    if (!connection_id) {
-      throw new Error(`Chat with id ${chat_id} does not have a connection_id`);
-    }
-    const toolsAllowed = await dbs.llm_chats_allowed_mcp_tools.findOne({
-      chat_id,
-      $existsJoined: {
-        mcp_server_tools: {
-          server_name: serverName,
-          name: toolName,
-        },
-      },
-    });
-    if (!toolsAllowed) {
+    /* Recheck the grant before execution. Reruns use the current config. */
+    const allowedTool = await getAllowedChatMcpTool(
+      dbs,
+      chat,
+      serverName,
+      toolName,
+    );
+    if (!allowedTool) {
       throw new Error("Tool invalid or not allowed for this chat");
+    }
+    if (!isReRun && expectedConfigId !== allowedTool.server_config_id) {
+      throw new Error("MCP tool configuration changed before execution");
     }
 
     const prostglesMcp = getProstglesMCPServer(serverName);
@@ -110,14 +111,13 @@ export const callMCPServerTool = async ({
       signal?.throwIfAborted();
       return prglMcpHub.callTool(serverName, toolName, toolArguments, {
         chat,
-        connection_id,
+        connection_id: chat.connection_id,
         user_id: user.id,
         clientReq,
         dbs,
         toolUseId,
         messageId,
-        tool_id: toolsAllowed.tool_id,
-        server_config_id: toolsAllowed.server_config_id,
+        server_config_id: allowedTool.server_config_id,
         jobRunId: workflowJobRunId ?? jobRunId,
       });
     }
@@ -125,7 +125,7 @@ export const callMCPServerTool = async ({
     const mcpHub = await startMcpHub(dbs);
     signal?.throwIfAborted();
     const res = await mcpHub.callTool(
-      [serverName, toolsAllowed.server_config_id].filter(Boolean).join("_"),
+      [serverName, allowedTool.server_config_id].filter(Boolean).join("_"),
       toolName,
       toolArguments,
     );

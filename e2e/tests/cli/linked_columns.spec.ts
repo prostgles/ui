@@ -8576,22 +8576,28 @@ test("stored action columns run, stop, retry and show live Markdown details and 
     const connection = await state.db.connections!.findOne({
       name: config.id,
     });
+    const stateConnection = await state.db.connections!.findOne({
+      is_state_db: true,
+    });
+    if (!connection || !stateConnection) {
+      throw new Error("Missing project or state connection for related chats");
+    }
     for (const [name, tableName, rowParts, connectionId] of [
       [
         "Alice action",
         "users",
         [{ id: record!.id, name: "Old name" }],
-        connection!.id,
+        connection.id,
       ],
       [
         "Alice lookup",
         "users",
         [{ email: "bob@example.com" }, { email: record!.email }],
-        connection!.id,
+        connection.id,
       ],
-      ["Other row", "users", [{ id: -1 }], connection!.id],
-      ["Other table", "tasks", [{ id: record!.id }], connection!.id],
-      ["Other connection", "users", [{ id: record!.id }], null],
+      ["Other row", "users", [{ id: -1 }], connection.id],
+      ["Other table", "tasks", [{ id: record!.id }], connection.id],
+      ["Other connection", "users", [{ id: record!.id }], stateConnection.id],
     ] as const) {
       const relatedRecord = {
         tableName,

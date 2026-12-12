@@ -8,11 +8,13 @@ export const getToolTypescriptSchemas = async (
   mcpServerTools: Record<string, Record<string, 1>> | "*",
   audience: "llm" | "workflow",
   mode: "full" | "basic" | "compact" = "full",
+  userId: string | undefined = undefined,
 ) => {
   const mcpTools = await getValidatedMcpServerToolsAllowed(
     dbs,
     mcpServerTools,
     undefined,
+    userId,
   );
 
   const getTsType = (schema: Record<string, unknown> | null | undefined) => {

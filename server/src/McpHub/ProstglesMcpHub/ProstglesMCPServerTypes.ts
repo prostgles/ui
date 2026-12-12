@@ -45,23 +45,14 @@ export type McpCallContext = {
   dbs: DBS;
   toolUseId: string | undefined;
   messageId: DBSSchema["llm_messages"]["id"] | undefined;
-} & Pick<
-  DBSSchema["llm_chats_allowed_mcp_tools"],
-  "tool_id" | "server_config_id"
->;
+} & Pick<DBSSchema["llm_chats_allowed_mcp_tools"], "server_config_id">;
 
 export type McpCallContextFetchTools = {
-  mcpTools: {
-    name: string;
-    server_name: string;
-    description: string;
-    inputSchema: Record<string, unknown>;
-    outputSchema: Record<string, unknown> | null;
-  }[];
-  toolsAllowed: {
-    tool_id: number;
-    tool_name: string;
-  }[];
+  mcpTools: Pick<
+    DBSSchema["mcp_server_tools"],
+    "name" | "server_name" | "description" | "inputSchema" | "outputSchema"
+  >[];
+  toolsAllowed: Pick<DBSSchema["mcp_server_tools"], "server_name" | "name">[];
 };
 export type ProstglesMcpServerHandler = {
   start: (dbs: DBS) => MaybePromise<ProstglesMcpServerHandlerInstance>;

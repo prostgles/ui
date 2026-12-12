@@ -1,5 +1,6 @@
 import type { TableConfig } from "prostgles-server";
 import type { JSONB } from "prostgles-types";
+import { mcpToolGrantConstraints } from "./tableConfigMCPServers";
 
 const FieldFilterSchema = {
   oneOf: [
@@ -16,9 +17,9 @@ const FieldFilterSchema = {
       },
     },
   ],
-} satisfies JSONB.FieldType;
+} as const satisfies JSONB.FieldType;
 
-export const tableConfigAccessControl: TableConfig<{ en: 1 }> = {
+export const tableConfigAccessControl = {
   access_control: {
     constraints: {
       valid_llm_budget: `CHECK (
@@ -30,8 +31,6 @@ export const tableConfigAccessControl: TableConfig<{ en: 1 }> = {
       id: `SERIAL PRIMARY KEY`,
       name: "TEXT",
       database_id: `INTEGER NOT NULL REFERENCES database_configs(id) ON DELETE CASCADE`,
-      allowed_credential_ids: "INTEGER[] NOT NULL DEFAULT '{}'",
-      allowed_prompt_ids: "INTEGER[] NOT NULL DEFAULT '{}'",
       llm_budget: {
         nullable: true,
         jsonbSchemaType: { amount_usd: "number", interval: "string" },
@@ -181,6 +180,60 @@ export const tableConfigAccessControl: TableConfig<{ en: 1 }> = {
     },
   },
 
+  access_control_llm_credentials: {
+    columns: {
+      access_control_id: `INTEGER NOT NULL REFERENCES access_control(id) ON DELETE CASCADE`,
+      credential_id: `INTEGER NOT NULL`,
+    },
+    constraints: {
+      access_control_llm_credentials_pkey: {
+        type: "PRIMARY KEY",
+        content: "access_control_id, credential_id",
+      },
+      credential: `FOREIGN KEY (credential_id) REFERENCES llm_credentials(id) ON DELETE CASCADE`,
+    },
+    indexes: { access_control_credential_id: { columns: "credential_id" } },
+  },
+
+  access_control_llm_prompts: {
+    columns: {
+      access_control_id: `INTEGER NOT NULL REFERENCES access_control(id) ON DELETE CASCADE`,
+      prompt_id: `INTEGER NOT NULL`,
+    },
+    constraints: {
+      access_control_llm_prompts_pkey: {
+        type: "PRIMARY KEY",
+        content: "access_control_id, prompt_id",
+      },
+      prompt: `FOREIGN KEY (prompt_id) REFERENCES llm_prompts(id) ON DELETE CASCADE`,
+    },
+    indexes: { access_control_prompt_id: { columns: "prompt_id" } },
+  },
+
+  access_control_mcp_tools: {
+    columns: {
+      access_control_id: `INTEGER NOT NULL REFERENCES access_control(id) ON DELETE CASCADE`,
+      tool_name: `TEXT NOT NULL`,
+      server_name: `TEXT NOT NULL`,
+      server_config_id: `INTEGER`,
+    },
+    constraints: mcpToolGrantConstraints,
+    indexes: {
+      unique_access_control_mcp_grant: {
+        unique: true,
+        columns: "access_control_id, server_name, tool_name, server_config_id",
+      },
+      /* The first index allows duplicate grants with a NULL config. */
+      unique_access_control_mcp_grant_without_config: {
+        unique: true,
+        columns: "access_control_id, server_name, tool_name",
+        where: "server_config_id IS NULL",
+      },
+      access_control_mcp_tool: { columns: "server_name, tool_name" },
+      access_control_mcp_config: { columns: "server_name, server_config_id" },
+    },
+  },
+
   access_control_user_types: {
     columns: {
       access_control_id: `INTEGER NOT NULL REFERENCES access_control(id)  ON DELETE CASCADE`,
@@ -216,4 +269,4 @@ export const tableConfigAccessControl: TableConfig<{ en: 1 }> = {
       },
     },
   },
-};
+} as const satisfies TableConfig<{ en: 1 }>;

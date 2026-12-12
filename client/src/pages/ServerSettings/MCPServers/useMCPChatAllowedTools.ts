@@ -11,7 +11,7 @@ export const useMCPChatAllowedTools = (
       },
       {
         select: {
-          tool_id: 1,
+          tool_name: 1,
           auto_approve: 1,
           server_config_id: 1,
           server_name: 1,

@@ -3,8 +3,6 @@
 export type DBGeneratedSchema = {
   access_control: {
     columns: {
-      allowed_credential_ids?: number[];
-      allowed_prompt_ids?: number[];
       created?: null | string;
       database_id: number;
       dbPermissions: 
@@ -16,7 +14,7 @@ export type DBGeneratedSchema = {
       llm_budget?: null | {    amount_usd: number;   interval: string;  };
       name?: null | string;
     };
-    referencedBy: {"access_control_connections":["access_control_id"],"access_control_methods":["access_control_id"],"access_control_user_types":["access_control_id"]};
+    referencedBy: {"access_control_connections":["access_control_id"],"access_control_llm_credentials":["access_control_id"],"access_control_llm_prompts":["access_control_id"],"access_control_mcp_tools":["access_control_id"],"access_control_methods":["access_control_id"],"access_control_user_types":["access_control_id"]};
   };
   access_control_connections: {
     columns: {
@@ -24,6 +22,26 @@ export type DBGeneratedSchema = {
       connection_id: string;
     };
     
+  };
+  access_control_llm_credentials: {
+    columns: {
+      access_control_id: number;
+      credential_id: number;
+    };
+  };
+  access_control_llm_prompts: {
+    columns: {
+      access_control_id: number;
+      prompt_id: number;
+    };
+  };
+  access_control_mcp_tools: {
+    columns: {
+      access_control_id: number;
+      server_config_id?: null | number;
+      server_name: string;
+      tool_name: string;
+    };
   };
   access_control_methods: {
     columns: {
@@ -344,7 +362,7 @@ export type DBGeneratedSchema = {
        | null
        |  {  type: "orchestrator"; }
        |  {  type: "agent";  relatedRecord?: {  tableName: string;  functionName?: string;  rowParts: (  Record<string, any> )[]; };  name?: string;  toolUseId?: string;  prompt: string;  maxIterations?: number;  outputSchema: Record<string,  |  {  optional?: boolean;  nullable?: boolean;  type: "string" | "number" | "boolean" | "unknown" | "string[]" | "number[]" | "boolean[]" | "unknown[]"; } |  {  optional?: boolean;  nullable?: boolean;  type: Record<string, any>; } |  {  optional?: boolean;  nullable?: boolean;  arrayOfType: Record<string, any>; }>; }
-      connection_id?: null | string;
+      connection_id: string;
       created?: string;
       currently_typed_message?: null | string;
       db_data_permissions?: 
@@ -397,7 +415,7 @@ export type DBGeneratedSchema = {
       chat_id: number;
       server_config_id?: null | number;
       server_name: string;
-      tool_id: number;
+      tool_name: string;
     };
     
   };
@@ -414,7 +432,7 @@ export type DBGeneratedSchema = {
       provider_id: string;
       user_id: string;
     };
-    
+    referencedBy: {"access_control_llm_credentials":["credential_id"]};
   };
   llm_messages: {
     columns: {
@@ -468,7 +486,7 @@ export type DBGeneratedSchema = {
       prompt?: string;
       user_id?: null | string;
     };
-    referencedBy: {"llm_chats":["llm_prompt_id"]};
+    referencedBy: {"access_control_llm_prompts":["prompt_id"],"llm_chats":["llm_prompt_id"]};
   };
   llm_providers: {
     columns: {
@@ -562,7 +580,7 @@ export type DBGeneratedSchema = {
       oauth_request_id?: null | string;
       server_name: string;
     };
-    referencedBy: {"llm_chats_allowed_mcp_tools":["server_config_id"],"mcp_server_tool_calls":["mcp_server_name","mcp_server_config_id"],"mcp_tool_approval_requests":["server_config_id"]};
+    referencedBy: {"access_control_mcp_tools":["server_name","server_config_id"],"llm_chats_allowed_mcp_tools":["server_name","server_config_id"],"mcp_server_tool_calls":["mcp_server_name","mcp_server_config_id"],"mcp_tool_approval_requests":["server_config_id"]};
   };
   mcp_server_logs: {
     columns: {
@@ -601,14 +619,13 @@ export type DBGeneratedSchema = {
       description: string;
       icon?: null | string;
       icons?: null |  (  {  src: string;  mimeType?: string;  sizes?: string[];  theme?: "light" | "dark"; } )[]
-      id?: number;
       inputSchema:  Record<string, unknown>
       mode?: null | "auto-approved-user-actionable" | "user-provides-response" | "always-needs-approval"
       name: string;
       outputSchema?: null | Record<string, unknown>
       server_name: string;
     };
-    referencedBy: {"llm_chats_allowed_mcp_tools":["tool_id"],"mcp_server_tool_calls":["mcp_server_name","mcp_tool_name"],"mcp_tool_approval_requests":["server_name","tool_name"]};
+    referencedBy: {"access_control_mcp_tools":["server_name","tool_name"],"llm_chats_allowed_mcp_tools":["server_name","tool_name"],"mcp_server_tool_calls":["mcp_server_name","mcp_tool_name"],"mcp_tool_approval_requests":["server_name","tool_name"]};
   };
   mcp_servers: {
     columns: {
@@ -914,7 +931,8 @@ export type GeneratedFunctionSchema = {
   "enable2FA": (args: {    token: string;  }) => Promise<string>;
   "disable2FA": () => Promise<(undefined | Array<void>)>;
   "changePassword": (args: {    oldPassword: string;   newPassword: string;  }) => Promise<void>;
-  "getLLMAllowedChatTools": (args: {    chatId: number;  }) => Promise<(undefined | Array<(Pick<DBSchema["mcp_server_tools"], ("description" | "server_name" | "mode")> & { tool_id: number; name: string; tool_name: string; input_schema: any; auto_approve: boolean })>)>;
+  "getLLMAllowedChatTools": (args: {    chatId: number;  }) => Promise<(undefined | Array<(Pick<DBSchema["mcp_server_tools"], ("description" | "mode")> & { server_config_id: (null | number); server_name: string; tool_name: string } & { name: string; input_schema: any; auto_approve: boolean })>)>;
+  "getMcpToolOptions": (args: {    connectionId: string;  }) => Promise<Array<({ server_config_id: (null | number); server_name: string; tool_name: string } & { requiresConfiguration?: (undefined | true) })>>;
   "prostglesSignup": (args: {    email: string;   code: string;  }) => Promise<({ error: unknown; hasError: boolean; token?: undefined; host?: undefined } | { token: string; host: string; error?: undefined; hasError?: undefined })>;
   "createWebAppFromTemplate": (args: {    connectionId: string;   clean?: boolean;  }) => Promise<string>;
   "buildWebApp": (args: {    connectionId: string;   clean?: boolean;  }) => Promise<(({ command: string; exitCode: number; timedOut: boolean; executionTime: number; log: Array<{ type: ("stdout" | "stderr" | "error"); text: string }> } & { state: ("error" | "timed-out" | "close" | "aborted") }) | ({ command: string; exitCode: number; timedOut: boolean; executionTime: number; log: Array<{ type: ("stdout" | "stderr" | "error"); text: string }> } & { state: "error"; error: (undefined | null | string | Array<any> | { [key: string]: any }) }))>;
@@ -982,6 +1000,7 @@ export type GeneratedFunctionSchema = {
   "getAgenticWorkflowTypes": (args: {    connectionId: string;   workflowId?: number;  }) => Promise<{ files: { "workflows.d.ts": string; "workflowEnvNames.ts": string; "defineAgenticWorkflow.ts": string; "defineAgenticWorkflowHandlers.ts": string }; sourceDefinition: (undefined | string) }>;
   "stopDockerContainer": (args: {    chatId: number;   toolUseId: string;  }) => Promise<{ success: boolean }>;
   "inviteUser": (args: {    email: string;   userType: string;  }) => Promise<string>;
+  "updateAccessRule": (args: {    accessControlId: number;   rule?: {  name?: null | string;  dbPermissions?: |  {  type: "Run SQL";  allowSQL?: boolean; } & { "allowAllTables"?: never; "customTables"?: never } |  {  type: "All views/tables";  allowAllTables: ("select" | "insert" | "update" | "delete")[]; } & { "allowSQL"?: never; "customTables"?: never } |  {  type: "Custom";  customTables: (  {  tableName: string;  select?: | boolean |  {  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedFilterDetailed?: any;  subscribe?: {  throttle?: number; };  filterFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  orderByFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>; };  update?: | boolean |  {  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedFilterDetailed?: any;  checkFilterDetailed?: any;  filterFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  orderByFields?: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedDataDetail?: any[];  dynamicFields?: (  {  filterDetailed: any;  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>; } )[]; };  insert?: | boolean |  {  fields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedDataDetail?: any[];  checkFilterDetailed?: any; };  delete?: | boolean |  {  filterFields: | string[] | "*" | "" |  Record<string, 1 | true> |  Record<string, 0 | false>;  forcedFilterDetailed?: any; };  sync?: {  id_fields: string[];  synced_field: string;  throttle?: number;  allow_delete?: boolean; }; } )[]; } & { "allowSQL"?: never; "allowAllTables"?: never };  dbsPermissions?: null |  {  createWorkspaces?: boolean;  viewPublishedWorkspaces?: {  workspaceIds: string[]; }; };  llm_budget?: null |  {  amount_usd: number;  interval: string; }; };   userTypes?: {  add: (  {  user_type: string; } )[];  remove: (  {  user_type: string; } )[]; };   methods?: {  add: (  {  published_method_id: number; } )[];  remove: (  {  published_method_id: number; } )[]; };   credentials?: {  add: (  {  credential_id: number; } )[];  remove: (  {  credential_id: number; } )[]; };   prompts?: {  add: (  {  prompt_id: number; } )[];  remove: (  {  prompt_id: number; } )[]; };   mcpTools?: {  add: (  {  server_name: string;  tool_name: string;  server_config_id: null | number; } )[];  remove: (  {  server_name: string;  tool_name: string;  server_config_id: null | number; } )[]; };  }) => Promise<void>;
   "loadGeneratedWorkspaces": (args: {    connectionId: string;   workspaces: ( any )[];   toolUseId?: string;  }) => Promise<Array<DBSchema["workspaces"]>>;
   "startConnection": (args: {    connectionId: string;  }) => Promise<(undefined | { socketPath: string; socketUrl: (undefined | string) })>;
 }

@@ -149,7 +149,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
         toolArguments: args,
         clientReq,
         toolUseId: reRunToolUseId,
-        isReRun: Boolean(reRunToolUseId),
+        isReRun: true,
         mcp_tool_approval_requests_id: undefined,
         messageId: reRunInfo.reRunToolUseMessage.id,
         jobRunId: undefined,

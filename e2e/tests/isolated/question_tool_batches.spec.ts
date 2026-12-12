@@ -174,12 +174,11 @@ test("Question tool batches preserve answers through context compaction", async 
           ],
         );
         await sql!(
-          `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_id, auto_approve)
-           SELECT $1, server_name, id, CASE name
-             WHEN 'compact_context' THEN $2 ELSE true END
-           FROM mcp_server_tools WHERE server_name = 'prostgles-ui'
-             AND name IN ('ask_user_questions', 'compact_context')
-           ON CONFLICT (chat_id, tool_id) DO UPDATE SET auto_approve = EXCLUDED.auto_approve`,
+          `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_name, auto_approve)
+           VALUES ($1, 'prostgles-ui', 'ask_user_questions', true),
+                  ($1, 'prostgles-ui', 'compact_context', $2)
+           ON CONFLICT (chat_id, server_name, tool_name)
+           DO UPDATE SET auto_approve = EXCLUDED.auto_approve`,
           [chat.id, scenario !== "denied-compaction"],
         );
         await page.goto(deployment!.dashboardUrl);
@@ -417,9 +416,8 @@ test("Question tool batches preserve answers through context compaction", async 
       );
       if (!chat) throw new Error("Question batch chat not found");
       await sql!(
-        `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_id, auto_approve)
-         SELECT $1, server_name, id, true FROM mcp_server_tools
-         WHERE server_name = 'prostgles-ui' AND name = 'create_dashboards'`,
+        `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_name, auto_approve)
+         VALUES ($1, 'prostgles-ui', 'create_dashboards', true)`,
         [chat.id],
       );
       const question = makeToolUse("prostgles-ui", "ask_user_questions", {

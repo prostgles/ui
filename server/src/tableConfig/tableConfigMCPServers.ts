@@ -1,3 +1,4 @@
+import { chatMcpToolKey } from "@common/mcp/mcpToolAccess";
 import type { TableConfig } from "prostgles-server";
 import { type JSONB } from "prostgles-types";
 
@@ -45,6 +46,11 @@ const commonOAuthSchema = {
   clientInformation: { record: { values: "unknown" } },
   redirectUri: "string",
 } as const satisfies JSONB.ObjectType["type"];
+
+export const mcpToolGrantConstraints = {
+  tool_server: `FOREIGN KEY (server_name, tool_name) REFERENCES mcp_server_tools(server_name, name) ON DELETE CASCADE`,
+  config_server: `FOREIGN KEY (server_name, server_config_id) REFERENCES mcp_server_configs(server_name, id) ON DELETE CASCADE`,
+} as const;
 
 export const tableConfigMCPServers: TableConfig<{ en: 1 }> = {
   mcp_servers: {
@@ -314,7 +320,6 @@ export const tableConfigMCPServers: TableConfig<{ en: 1 }> = {
   },
   mcp_server_tools: {
     columns: {
-      id: `SERIAL PRIMARY KEY`,
       name: `TEXT NOT NULL`,
       icon: `TEXT`,
       description: `TEXT NOT NULL`,
@@ -388,10 +393,10 @@ export const tableConfigMCPServers: TableConfig<{ en: 1 }> = {
         ],
       },
     },
-    indexes: {
-      unique_server_name_tool_name: {
-        unique: true,
-        columns: "server_name, name",
+    constraints: {
+      mcp_server_tools_pkey: {
+        type: "PRIMARY KEY",
+        content: "server_name, name",
       },
     },
   },
@@ -413,14 +418,15 @@ export const tableConfigMCPServers: TableConfig<{ en: 1 }> = {
     columns: {
       chat_id: `INTEGER NOT NULL REFERENCES llm_chats(id) ON DELETE CASCADE`,
       server_name: `TEXT NOT NULL REFERENCES mcp_servers ON DELETE CASCADE`,
-      tool_id: `INTEGER NOT NULL REFERENCES mcp_server_tools(id) ON DELETE CASCADE`,
-      server_config_id: `INTEGER REFERENCES mcp_server_configs ON DELETE CASCADE`,
+      tool_name: `TEXT NOT NULL`,
+      server_config_id: `INTEGER`,
       auto_approve: `BOOLEAN DEFAULT FALSE`,
     },
+    constraints: mcpToolGrantConstraints,
     indexes: {
       unique_chat_allowed_tool: {
         unique: true,
-        columns: "chat_id, tool_id",
+        columns: chatMcpToolKey.join(", "),
       },
     },
   },
@@ -463,8 +469,7 @@ export const tableConfigMCPServers: TableConfig<{ en: 1 }> = {
       updated: `TIMESTAMPTZ DEFAULT NOW()`,
     },
     constraints: {
-      tool_name_server_name_fk:
-        "FOREIGN KEY (server_name, tool_name) REFERENCES mcp_server_tools(server_name, name) ON DELETE CASCADE",
+      tool_name_server_name_fk: mcpToolGrantConstraints.tool_server,
     },
   },
   mcp_server_tool_calls: {

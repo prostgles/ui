@@ -5,7 +5,7 @@ import {
 import type { DBS } from "@src/index";
 import type { DBSSchema } from "@common/publishUtils";
 import { type FullFilter, getSerialisableError } from "prostgles-types";
-import { getPendingToolUseMessages } from "./getPendingToolUseMessages";
+import { getPendingToolCalls } from "./getPendingToolCalls";
 
 export const getLastAgentToolCalls = async (dbs: DBS, chatId: number) => {
   const limit = 3;
@@ -21,16 +21,16 @@ export const getLastAgentToolCalls = async (dbs: DBS, chatId: number) => {
     ),
   ]);
   const requests = requestMessages.flatMap(getLLMMessageToolUse);
-  const pending = getPendingToolUseMessages([
+  const { pendingToolCalls } = getPendingToolCalls([
     ...requestMessages.slice(0, 1),
     ...resultMessages,
   ]);
   const finishedCalls =
-    pending.length ?
+    pendingToolCalls.length ?
       await dbs.mcp_server_tool_calls.find(
         {
           chat_id: chatId,
-          tool_use_id: { $in: pending.map(({ id }) => id) },
+          tool_use_id: { $in: pendingToolCalls.map(({ id }) => id) },
           finished_at: { $ne: null },
         },
         {

@@ -2,6 +2,7 @@ import { sidKeyName } from "@common/authTypesAndConstants";
 import { getEntries } from "@common/utils";
 import type { CreateContainerParams } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas";
 import { callMCPServerTool } from "@src/McpHub/callMCPServerTool";
+import { getAllowedChatMcpTool } from "@src/McpHub/getAllowedChatMcpTool";
 import { isDocker } from "@src/McpHub/utils";
 import { getDockerRuntime } from "@src/dockerRuntime";
 import { statePrgl } from "@src/init/startProstgles";
@@ -267,16 +268,12 @@ const mcpRequestHandler: RequestHandler = async (
       });
     }
     const { chat, messageId } = mcpToolsScope;
-    const toolAllowedInfo = await dbs.llm_chats_allowed_mcp_tools.findOne({
-      $existsJoined: {
-        mcp_server_tools: {
-          server_name,
-          name: tool_name,
-        },
-      },
-      chat_id: chat.id,
-    });
-
+    const toolAllowedInfo = await getAllowedChatMcpTool(
+      dbs,
+      chat,
+      server_name,
+      tool_name,
+    );
     if (!toolAllowedInfo) {
       return res.status(HTTP_FAIL_CODES.UNAUTHORIZED).json({
         error: `Tool ${server_name}/${tool_name} is not allowed`,
@@ -304,6 +301,7 @@ const mcpRequestHandler: RequestHandler = async (
           message_id: null,
           tool_name,
           server_name,
+          server_config_id: toolAllowedInfo.server_config_id,
           tool_use_id: toolUseId,
           response: null,
           input: req.body,
@@ -355,6 +353,7 @@ const mcpRequestHandler: RequestHandler = async (
       toolArguments: req.body,
       toolUseId: undefined,
       mcp_tool_approval_requests_id: approvalRequestId,
+      expectedConfigId: toolAllowedInfo.server_config_id,
       messageId,
       called_at,
       jobRunId,

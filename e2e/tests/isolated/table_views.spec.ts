@@ -1332,7 +1332,7 @@ test("Map hovers show inline summary fields and SQL values without popup control
       connection: {
         table_options: {
           markers: {
-            card: { headerColumn: "label", summaryFields: ["sector"] },
+            card: { headerColumn: "label", summaryFields: ["sector", "code"] },
           },
           places: {
             card: { headerColumn: "name", summaryFields: ["population"] },
@@ -1411,7 +1411,7 @@ test("Map hovers show inline summary fields and SQL values without popup control
       );
       await projectDatabase.query(`
         INSERT INTO markers (sector, code, location, label) VALUES
-          ('North', 'A', ST_Point(-0.25, 0, 4326), 'Pier'),
+          ('North', repeat('A', 80), ST_Point(-0.25, 0, 4326), 'Pier'),
           ('North', NULL, ST_Point(0.25, 0, 4326), 'Quay'),
           ('North', NULL, ST_Point(0.75, 0, 4326), 'East'),
           ('North', NULL, ST_Point(0.75, 0, 4326), 'West')`);
@@ -1455,14 +1455,24 @@ test("Map hovers show inline summary fields and SQL values without popup control
     await expect(field).toBeVisible();
     await expect(field.locator("label")).toHaveText("Residents");
     await expect(field).toContainText("1,200");
-    await expect(field).toHaveCSS("flex-direction", "row");
-    await expect(tooltip.locator(".SmartCardContent")).toHaveCSS(
-      "flex-direction",
-      "column",
-    );
     await expect(tooltip.getByRole("button")).toHaveCount(0);
     await hoverPoint(-0.25);
     await expect(tooltip.locator(".SmartCardHeader")).toHaveText("Pier");
+    const values = field.locator("label + *");
+    await expect(values).toHaveCount(2);
+    /* Values should line up after the widest label and fit the popup. */
+    const [sectorX, codeX] = await values.evaluateAll((elements) =>
+      elements.map((element) => element.getBoundingClientRect().x),
+    );
+    expect(sectorX).toBeGreaterThan(
+      await field.first().evaluate((row) => row.getBoundingClientRect().x),
+    );
+    expect(codeX).toBe(sectorX);
+    expect(
+      await tooltip
+        .getByTestId("Popup.content")
+        .evaluate((element) => element.scrollWidth <= element.clientWidth),
+    ).toBe(true);
     await page.mouse.down();
     await page.mouse.up();
     await expect(page.getByTestId("SmartForm.delete")).toBeVisible();
@@ -1511,7 +1521,7 @@ test("Map hovers show inline summary fields and SQL values without popup control
   }
 });
 
-test("Map color rules search table values, match SQL values, and keep the layer color as fallback", async ({
+test("Map color rules use table labels and styles, match SQL values and keep the layer fallback", async ({
   page,
 }) => {
   const configId = "map-color-rules-e2e";
@@ -1527,6 +1537,49 @@ test("Map color rules search table values, match SQL values, and keep the layer 
             category: "text",
             score: "bigint",
             location: "geometry(Point, 4326)",
+          },
+        },
+      },
+      connection: {
+        table_options: {
+          map_markers: {
+            label: "Sites",
+            columns: {
+              location: { label: "Position" },
+              category: {
+                label: "Site type",
+                style: {
+                  type: "Conditional",
+                  conditions: [
+                    {
+                      operator: "=",
+                      condition: "Harbour",
+                      textColor: "#123456",
+                      chipColor: "#ffffff",
+                    },
+                    {
+                      operator: "null",
+                      condition: null,
+                      cellColor: "#abcdef",
+                    },
+                  ],
+                },
+              },
+              score: {
+                label: "Site score",
+                style: {
+                  type: "Conditional",
+                  conditions: [
+                    {
+                      operator: "in",
+                      condition: ["9007199254740992", 0],
+                      borderColor: "var(--blue-600)",
+                      chipColor: "#ffffff",
+                    },
+                  ],
+                },
+              },
+            },
           },
         },
       },
@@ -1651,11 +1704,12 @@ test("Map color rules search table values, match SQL values, and keep the layer 
       .toEqual(["sql", "table"]);
     const originalColors = await getLayerColors();
     const legend = page.locator(".DataLayerManager_Legend .LayerQuery");
+    const layerTitle = "Sites (Position)";
     const tableStyle = legend
-      .filter({ hasText: "map_markers (location)" })
+      .filter({ hasText: layerTitle })
       .getByTitle("Layer styling");
     const sqlStyle = legend
-      .filter({ hasNotText: "map_markers (location)" })
+      .filter({ hasNotText: layerTitle })
       .getByTitle("Layer styling");
     const selectColorColumn = async (columnName: string) => {
       await page
@@ -1668,8 +1722,35 @@ test("Map color rules search table values, match SQL values, and keep the layer 
     const applyColors = () =>
       page.getByRole("button", { name: "Apply colors" }).click();
 
+    await page.getByTestId("ChartLayerManager").click();
+    await page.getByTestId("ChartLayerManager.AddChartLayer.addLayer").click();
+    const layerOption = getSearchListItem(page, {
+      dataKey: "map_markers.location",
+    });
+    await expect(layerOption).toContainText("Sites");
+    await expect(layerOption).toContainText("Position");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+
+    /* Unmatched markers keep the layer color when table rules apply. */
     await tableStyle.click();
+    await expect(page.getByRole("heading", { name: layerTitle })).toBeVisible();
+    await page.getByRole("button", { name: "Select...", exact: true }).click();
+    await expect(
+      getSearchListItem(page, { dataKey: "category" }),
+    ).toContainText("Site type");
+    await page.keyboard.press("Escape");
     await selectColorColumn("category");
+    await expect(page.getByRole("button", { name: "Site type" })).toBeVisible();
+    await applyColors();
+    await expect.poll(getLayerColors).toEqual({
+      ...originalColors,
+      table: [[18, 52, 86], [171, 205, 239], originalColors.table?.[2]],
+    });
+
+    await tableStyle.click();
+    await page.getByTitle("Remove rule").last().click();
+    await page.getByTitle("Remove rule").click();
     await addRule();
     await page.getByLabel("Match value").fill("bour");
     const matches = page.getByTestId("SearchList.List");
@@ -1689,12 +1770,21 @@ test("Map color rules search table values, match SQL values, and keep the layer 
       .poll(getLayerColors)
       .toEqual({ ...originalColors, table: tableColors });
 
+    /* The alias inherits the IN list. The adjacent bigint needs its own rule. */
     await sqlStyle.click();
     await selectColorColumn("Style value");
+    await expect(
+      page.getByRole("button", { name: "Site score" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Match value")).toHaveCount(2);
     await addRule();
-    await page.getByLabel("Match value").fill("9007199254740993");
+    await page.getByLabel("Match value").last().fill("9007199254740993");
     await applyColors();
-    const sqlColors = [[46, 125, 255], ...originalColors.sql!.slice(1)];
+    const sqlColors = [
+      [34, 197, 94],
+      [28, 100, 242],
+      [28, 100, 242],
+    ];
     const configuredColors = { table: tableColors, sql: sqlColors };
     await expect.poll(getLayerColors).toEqual(configuredColors);
     await page.reload();
@@ -1703,6 +1793,12 @@ test("Map color rules search table values, match SQL values, and keep the layer 
       .toEqual(configuredColors);
 
     await tableStyle.click();
+    await page.getByTitle("Reset selection", { exact: true }).click();
+    await selectColorColumn("category");
+    await expect(page.getByTitle("Rule color").first()).toHaveCSS(
+      "background-color",
+      "rgb(239, 68, 68)",
+    );
     await page.getByTitle("Reset selection", { exact: true }).click();
     await applyColors();
     await expect

@@ -1,4 +1,5 @@
 import { MANAGED_USER_TYPES, USER_TYPES } from "@common/authTypesAndConstants";
+import type { McpToolGrant } from "@common/mcp/mcpToolAccess";
 import type { DBS } from "..";
 import type { TableSchema } from "prostgles-types";
 import type { DBSSchema } from "@common/publishUtils";
@@ -159,16 +160,44 @@ export const syncSchemaConfigResources = async ({
           "published function",
         ),
       }));
+      /* Match CLI settings exactly, even if a newer config exists. */
+      const grants: McpToolGrant[] = [];
+      for (const { server_name, tool_name, config } of rule.allowedMcpTools ??
+        []) {
+        const serverConfig =
+          config &&
+          (await tx.mcp_server_configs.findOne(
+            { server_name, config },
+            { select: { id: 1 } },
+          ));
+        if (config && !serverConfig) {
+          throw new Error(
+            `No matching MCP configuration for ${server_name}/${tool_name}`,
+          );
+        }
+        grants.push({
+          server_name,
+          server_config_id: serverConfig?.id ?? null,
+          tool_name,
+        });
+      }
       await tx.access_control.insert({
         database_id: databaseId,
         name: rule.name,
         llm_budget: rule.llm_budget,
-        allowed_credential_ids: rule.allowedCredentials?.map((name) =>
-          getNamedId(credentials, name, "LLM credential"),
-        ),
-        allowed_prompt_ids: rule.allowedPrompts?.map((name) =>
-          getNamedId(prompts, name, "LLM prompt"),
-        ),
+        ...(grants.length && { access_control_mcp_tools: grants }),
+        ...(rule.allowedCredentials?.length && {
+          access_control_llm_credentials: rule.allowedCredentials.map(
+            (name) => ({
+              credential_id: getNamedId(credentials, name, "LLM credential"),
+            }),
+          ),
+        }),
+        ...(rule.allowedPrompts?.length && {
+          access_control_llm_prompts: rule.allowedPrompts.map((name) => ({
+            prompt_id: getNamedId(prompts, name, "LLM prompt"),
+          })),
+        }),
         dbPermissions: rule.dbPermissions,
         dbsPermissions:
           rule.dbsPermissions ?

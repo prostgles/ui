@@ -27,7 +27,6 @@ export const useAskLLMToolApprove = () => {
           parent_agentic_workflow_run_id: 1,
         },
         mcp_server_tools: {
-          id: 1,
           description: 1,
           annotations: 1,
         },

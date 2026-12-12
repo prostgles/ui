@@ -1809,36 +1809,44 @@ module.exports.functions = {
       },
       { returning: "*" },
     );
+    /* Seed sibling grants to catch accidental cascades during sync. */
     await state.sql!(
       `WITH provider AS (
         INSERT INTO llm_providers (id, api_url) VALUES ('cascade-test', 'http://localhost') RETURNING id
       ), credential AS (
         INSERT INTO llm_credentials (user_id, provider_id, name)
         SELECT $1, id, 'cascade-test' FROM provider RETURNING id
+      ), credential_grant AS (
+        INSERT INTO access_control_llm_credentials (access_control_id, credential_id)
+        SELECT $2, id FROM credential
       )
-      UPDATE access_control SET allowed_credential_ids = ARRAY(SELECT id FROM credential),
-        allowed_prompt_ids = ARRAY(SELECT id FROM llm_prompts LIMIT 1) WHERE id = $2`,
+      INSERT INTO access_control_llm_prompts (access_control_id, prompt_id)
+      SELECT $2, id FROM llm_prompts LIMIT 1`,
       [
         (await state.db.users!.findOne({ username: "admin" }))!.id,
         siblingRule.id,
       ],
     );
-    const preservedRules = await state.db.access_control!.find(
-      { id: { $in: [rule.id, siblingRule.id] } },
-      { orderBy: { id: 1 } },
-    );
+    const getPreservedRules = () =>
+      state.db.access_control!.find(
+        { id: { $in: [rule.id, siblingRule.id] } },
+        {
+          orderBy: { id: 1 },
+          select: {
+            "*": 1,
+            access_control_llm_credentials: "*",
+            access_control_llm_prompts: "*",
+          },
+        },
+      );
+    const preservedRules = await getPreservedRules();
     for (const configuredSource of [
       source,
       source + "\nmodule.exports.accessControl = []; ",
     ]) {
       writeFileSync(join(configPath, "index.js"), configuredSource);
       await deployment.syncSchema();
-      expect(
-        await state.db.access_control!.find(
-          { id: { $in: [rule.id, siblingRule.id] } },
-          { orderBy: { id: 1 } },
-        ),
-      ).toEqual(preservedRules);
+      expect(await getPreservedRules()).toEqual(preservedRules);
       expect(
         await state.db.access_control_connections!.find({
           access_control_id: rule.id,
@@ -1855,7 +1863,7 @@ module.exports.functions = {
     expect(await state.db.access_control!.find(connectionFilter)).toEqual([]);
     expect(
       preservedRules.find(({ id }) => id === siblingRule.id)
-        ?.allowed_credential_ids,
+        ?.access_control_llm_credentials,
     ).toHaveLength(1);
     await state.db.access_control!.delete({ id: siblingRule.id });
     const revoked = await deployment.connectStateAs("default");

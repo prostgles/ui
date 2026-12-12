@@ -1,17 +1,572 @@
 import prostgles from "../../../server/node_modules/prostgles-client";
 import { appendFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
+import {
+  chatMcpToolKey,
+  type McpToolGrant,
+} from "../../../common/mcp/mcpToolAccess";
 import type { DBSSchema } from "../../../common/publishUtils";
+import { getAggFuncs } from "../../../common/ColumnConfig/FUNCTIONS";
 import { getConnectionApiPaths } from "../../../common/utils";
 import { test, expect } from "../utils/fixtures";
+import type { JSONB } from "prostgles-types";
+import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
+import type { uiMcpSchema } from "../../../common/mcp/ui.mcp.schema";
+import { startMockLLMProvider } from "../testAskLLM/startMockLLMProvider";
+import { makeToolUse } from "../testAskLLM/utils";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 
 type UserType = DBSSchema["user_types"]["id"];
 const readerType = "app_reader" as UserType;
 const editorType = "app_editor" as UserType;
 const customType = "support" as UserType;
+
+test("MCP grants restrict regular users to the selected tool and configuration", async ({
+  browser,
+}) => {
+  const deployment = await createBusinessAccessDeployment();
+  try {
+    const admin = await deployment.connectStateAs("admin");
+    const owner = await deployment.connectStateAs("owner");
+    const reader = await deployment.connectStateAs("reader");
+    const [connection] = await owner.db.connections!.find();
+    const readerRule = await owner.db.access_control!.findOne({
+      $existsJoined: { access_control_user_types: { user_type: readerType } },
+    });
+    const ownerRule = await admin.db.access_control!.findOne({
+      $existsJoined: {
+        access_control_user_types: { user_type: "connection_admin" },
+      },
+    });
+    const user_id = admin.auth.user?.id;
+    if (!connection || !readerRule || !ownerRule || !user_id) {
+      throw new Error("Missing MCP grant fixtures");
+    }
+
+    /* Give both users the same model, credential and prompt for their chats. */
+    const [credential] = await admin.sql!(
+      `INSERT INTO llm_credentials (provider_id, name, api_key, user_id)
+       VALUES ('OpenRouter', 'MCP test', 'test-key', $1) RETURNING id`,
+      [user_id],
+      { returnType: "rows" },
+    );
+    if (!credential) {
+      throw new Error("Missing credential fixture");
+    }
+    const model = await admin.db.llm_models!.insert(
+      {
+        provider_id: "OpenRouter",
+        name: "mcp-test-model",
+        mcp_tool_support: true,
+        pricing_info: { input: 0, output: 0 },
+      },
+      { returning: { id: 1 } },
+    );
+    const prompt = await admin.db.llm_prompts!.insert(
+      { name: "MCP test" },
+      { returning: { id: 1 } },
+    );
+    const ruleIds = [ownerRule.id, readerRule.id];
+    await admin.db.access_control_llm_credentials!.insertMany(
+      ruleIds.map((access_control_id) => ({
+        access_control_id,
+        credential_id: credential.id,
+      })),
+    );
+    await admin.db.access_control_llm_prompts!.insertMany(
+      ruleIds.map((access_control_id) => ({
+        access_control_id,
+        prompt_id: prompt.id,
+      })),
+    );
+
+    /* Test two configurations for the same tool on the same server. */
+    const webConfig = await admin.db.mcp_server_configs!.findOne({
+      server_name: "web",
+    });
+    const secondConfig = await admin.db.mcp_server_configs!.insert(
+      {
+        server_name: "web",
+        config: {
+          type: "local",
+          value: { access: { mode: "allow", urls: ["example.test"] } },
+        },
+      },
+      { returning: { id: 1 } },
+    );
+    if (!webConfig) {
+      throw new Error("Missing Web MCP configuration");
+    }
+    const grant = {
+      server_name: webConfig.server_name,
+      tool_name: "fetch",
+      server_config_id: webConfig.id,
+    } satisfies McpToolGrant;
+    const snapshotGrant = { ...grant, tool_name: "get_snapshot" };
+    const fetchTool = { server_name: grant.server_name, name: grant.tool_name };
+    await admin.db.mcp_servers!.update(
+      { name: { $in: ["prostgles-ui", grant.server_name] } },
+      { enabled: true },
+    );
+    const connectionId = connection.id;
+    const readerRuleKey = { access_control_id: readerRule.id };
+    const ruleGrants = owner.db.access_control_mcp_tools!;
+    const newChat = {
+      connection_id: connectionId,
+      llm_prompt_id: prompt.id,
+      model: model.id,
+    };
+    const readerId = reader.auth.user?.id;
+    const ownerId = owner.auth.user?.id;
+    if (!readerId || !ownerId) {
+      throw new Error("Missing chat users");
+    }
+    const readerChat = await reader.db.llm_chats!.insert(
+      { ...newChat, user_id: readerId },
+      { returning: { id: 1 } },
+    );
+    const ownerChat = await owner.db.llm_chats!.insert(
+      { ...newChat, user_id: ownerId },
+      { returning: { id: 1 } },
+    );
+    const chatGrant = { ...grant, chat_id: readerChat.id };
+    const tool = {
+      chat_id: readerChat.id,
+      server_name: grant.server_name,
+      tool_name: grant.tool_name,
+    };
+    const chatTools = reader.db.llm_chats_allowed_mcp_tools!;
+    const upsertGrants = (grants: Parameters<typeof chatTools.insertMany>[0]) =>
+      chatTools.insertMany(grants, {
+        onConflict: {
+          action: "DoUpdate",
+          conflictColumns: chatMcpToolKey,
+        },
+      });
+    const accessDenied = {
+      message: expect.stringContaining(
+        "MCP tool and configuration are not allowed",
+      ),
+    };
+
+    /* The owner can use configurations without seeing their settings.
+     * The reader needs an explicit grant for the same tool. */
+    expect(owner.db.mcp_server_configs).toBeUndefined();
+    expect(owner.db.mcp_servers).not.toHaveProperty("update");
+    expect(await owner.methods!.getMcpToolOptions!({ connectionId })).toEqual(
+      expect.arrayContaining([grant]),
+    );
+    await owner.db.llm_chats_allowed_mcp_tools!.insert({
+      ...chatGrant,
+      chat_id: ownerChat.id,
+    });
+    expect(await reader.methods!.getMcpToolOptions!({ connectionId })).toEqual(
+      [],
+    );
+    await expect(chatTools.insert(chatGrant)).rejects.toMatchObject(
+      accessDenied,
+    );
+
+    /* Simulate a grant created before access rules were required. */
+    await admin.sql!(
+      `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, tool_name, server_name, server_config_id)
+       VALUES ($1, $2, $3, $4)`,
+      [
+        chatGrant.chat_id,
+        chatGrant.tool_name,
+        chatGrant.server_name,
+        chatGrant.server_config_id,
+      ],
+    );
+    const getChatTools = () =>
+      reader.methods!.getLLMAllowedChatTools!({ chatId: readerChat.id });
+    const readerProject = await deployment.connectProjectAs("reader");
+    const callProxy = () =>
+      readerProject.methods!.checkMcpProxyGrant!({ chatId: readerChat.id });
+    const pendingApprovals = { chat_id: readerChat.id, response: null };
+    const expectProxyDenial = async () => {
+      const response = await callProxy();
+      expect(response).toEqual({
+        status: 401,
+        body: { error: "Tool web/fetch is not allowed" },
+      });
+      expect(
+        await reader.db.mcp_tool_approval_requests!.find(pendingApprovals),
+      ).toEqual([]);
+    };
+    expect(await getChatTools()).toEqual([]);
+    await expectProxyDenial();
+
+    /* The matching rule activates the existing chat grant. */
+    const visibleTools = () =>
+      reader.db.mcp_server_tools!.find(
+        {},
+        { select: { server_name: 1, name: 1 } },
+      );
+    expect(await visibleTools()).toEqual([]);
+    await ruleGrants.insert({ ...readerRuleKey, ...grant });
+    expect(await visibleTools()).toEqual([fetchTool]);
+    await test.step("disabling a server hides granted tools until it is enabled again", async () => {
+      const server = { name: grant.server_name };
+      await admin.db.mcp_servers!.update(server, { enabled: false });
+      expect(await visibleTools()).toEqual([]);
+      expect(await getChatTools()).toEqual([]);
+      expect(
+        await reader.methods!.getMcpToolOptions!({ connectionId }),
+      ).toEqual([]);
+      await expectProxyDenial();
+      await expect(
+        chatTools.update(chatGrant, { auto_approve: true }),
+      ).rejects.toMatchObject(accessDenied);
+      await admin.db.mcp_servers!.update(server, { enabled: true });
+    });
+    const databaseTool = { server_name: "db", tool_name: "find" };
+    await test.step("chat grants must match both the tool and configuration server", async () => {
+      await expect(
+        chatTools.insert({
+          ...chatGrant,
+          tool_name: snapshotGrant.tool_name,
+          server_name: databaseTool.server_name,
+          server_config_id: null,
+        }),
+      ).rejects.toMatchObject({ code: "23503" });
+      await expect(
+        chatTools.insert({
+          ...chatGrant,
+          ...databaseTool,
+        }),
+      ).rejects.toMatchObject({ code: "23503" });
+    });
+    await test.step("an invalid grant rolls back all changes to the rule", async () => {
+      const before = await owner.db.access_control!.findOne({
+        id: readerRule.id,
+      });
+      await expect(
+        owner.methods!.updateAccessRule!({
+          accessControlId: readerRule.id,
+          rule: { name: "Must roll back" },
+          userTypes: { add: [], remove: [{ user_type: readerType }] },
+          mcpTools: {
+            remove: [grant],
+            add: [{ ...grant, ...databaseTool }],
+          },
+        }),
+      ).rejects.toMatchObject({ code: "23503" });
+      expect(
+        await owner.db.access_control!.findOne({ id: readerRule.id }),
+      ).toEqual(before);
+      expect(await ruleGrants.find(readerRuleKey)).toEqual([
+        { ...readerRuleKey, ...grant },
+      ]);
+      expect(await visibleTools()).toEqual([fetchTool]);
+    });
+    expect(await reader.methods!.getMcpToolOptions!({ connectionId })).toEqual([
+      grant,
+    ]);
+    expect(await getChatTools()).toEqual([expect.objectContaining(grant)]);
+    await expect(
+      chatTools.update(tool, { server_config_id: secondConfig.id }),
+    ).rejects.toMatchObject(accessDenied);
+    await expect(
+      chatTools.insert({ ...chatGrant, ...snapshotGrant }),
+    ).rejects.toMatchObject(accessDenied);
+    await chatTools.delete(tool);
+    await test.step("same-named tools on different servers have independent grants", async () => {
+      const web = { ...grant, tool_name: "get_document_text" };
+      const documents = {
+        server_name: "documents",
+        tool_name: web.tool_name,
+        server_config_id: null,
+      } satisfies McpToolGrant;
+      const webGrant = { ...web, chat_id: readerChat.id };
+      const documentsGrant = { ...documents, chat_id: readerChat.id };
+      await admin.db.mcp_servers!.update(
+        { name: documents.server_name },
+        { enabled: true },
+      );
+      await ruleGrants.insert({ ...readerRuleKey, ...web });
+      await expect(chatTools.insert(documentsGrant)).rejects.toMatchObject(
+        accessDenied,
+      );
+      await ruleGrants.insert({ ...readerRuleKey, ...documents });
+      await upsertGrants([webGrant, documentsGrant]);
+      expect(await getChatTools()).toHaveLength(2);
+      await ruleGrants.delete({ ...readerRuleKey, ...web });
+      expect(await getChatTools()).toEqual([
+        expect.objectContaining(documents),
+      ]);
+      await chatTools.delete(webGrant);
+      expect(await chatTools.findOne(documentsGrant)).toMatchObject(documents);
+      await chatTools.delete(documentsGrant);
+      await ruleGrants.delete({ ...readerRuleKey, ...documents });
+    });
+    await upsertGrants([chatGrant]);
+
+    await test.step("switching configurations denies pending approvals and resets auto-approval", async () => {
+      const alternateGrant = { ...grant, server_config_id: secondConfig.id };
+      await ruleGrants.insert({ ...readerRuleKey, ...alternateGrant });
+      await chatTools.update(tool, { auto_approve: true });
+      await chatTools.update(tool, { server_config_id: webConfig.id });
+      expect(await chatTools.findOne(tool)).toMatchObject({
+        auto_approve: true,
+      });
+      await chatTools.update(tool, { server_config_id: secondConfig.id });
+      expect(await chatTools.findOne(tool)).toMatchObject({
+        ...alternateGrant,
+        auto_approve: false,
+      });
+      await chatTools.update(tool, { server_config_id: webConfig.id });
+      const context = await browser.newContext({
+        storageState: deployment.storageStateAs("reader"),
+      });
+      try {
+        const page = await context.newPage();
+        await page.goto(deployment.dashboardUrl);
+        await page.getByTestId("AskLLM").click();
+        await page.getByTestId("LLMChatOptions.MCPTools").click();
+        const alternateOption = page.getByRole("option").filter({
+          hasText: `Configuration #${secondConfig.id}`,
+        });
+        await expect(alternateOption).toBeVisible();
+        const approvals = reader.db.mcp_tool_approval_requests!;
+        const switchConfiguration = async () => {
+          await expect.poll(() => approvals.count(pendingApprovals)).toBe(1);
+          const request = await approvals.findOne(pendingApprovals);
+          if (!request) {
+            throw new Error("Missing pending approval");
+          }
+          expect(request.server_config_id).toBe(webConfig.id);
+          await expect(
+            page.getByTestId("AskLLMToolApprover.Deny"),
+          ).toBeVisible();
+          await page.keyboard.press("Escape");
+          await chatTools.update(tool, { auto_approve: true });
+          await alternateOption.click();
+          return request;
+        };
+        /* Switch configs while the proxy waits for approval. */
+        const [response, request] = await Promise.all([
+          callProxy(),
+          switchConfiguration(),
+        ]);
+        expect(response).toMatchObject({ status: 401 });
+        expect(await approvals.findOne({ id: request.id })).toMatchObject({
+          response: "deny",
+        });
+        await expect(
+          reader.methods!.approveToolUse!({
+            id: request.id,
+            response: "auto-approve",
+            schema: "",
+          }),
+        ).rejects.toBeTruthy();
+        await expect
+          .poll(() => chatTools.find(tool))
+          .toEqual([{ ...chatGrant, ...alternateGrant, auto_approve: false }]);
+        await expect(alternateOption.getByRole("checkbox")).toBeChecked();
+        await alternateOption.click();
+        await expect.poll(getChatTools).toEqual([]);
+        await expect(alternateOption.getByRole("checkbox")).not.toBeChecked();
+        await alternateOption.click();
+        await expect
+          .poll(getChatTools)
+          .toEqual([expect.objectContaining(alternateGrant)]);
+      } finally {
+        await context.close();
+      }
+    });
+
+    await test.step("a reader can approve the latest permitted configuration per requested tool", async () => {
+      const requestGrant = {
+        tool_name: "request_tool_access",
+        server_name: "prostgles-ui",
+        server_config_id: null,
+      } satisfies McpToolGrant;
+      await ruleGrants.insertMany([
+        { ...readerRuleKey, ...snapshotGrant },
+        { ...readerRuleKey, ...requestGrant },
+      ]);
+      /* An explicit new approval on a configuration switch survives a mixed upsert. */
+      await upsertGrants([
+        { ...requestGrant, chat_id: readerChat.id, auto_approve: false },
+        { ...chatGrant, auto_approve: true },
+      ]);
+      expect(await chatTools.findOne(chatGrant)).toMatchObject({
+        auto_approve: true,
+      });
+      await chatTools.delete({ chat_id: readerChat.id, server_name: "web" });
+      /* Only fetch has access to the newer configuration. */
+      const provider = await startMockLLMProvider([
+        {
+          tool: [
+            makeToolUse(requestGrant.server_name, requestGrant.tool_name, {
+              mcpServerTools: { web: { fetch: 1, get_snapshot: 1 } },
+            } satisfies JSONB.GetType<
+              typeof uiMcpSchema.request_tool_access.schema
+            >),
+          ],
+        },
+      ]);
+      const context = await browser.newContext({
+        storageState: deployment.storageStateAs("reader"),
+      });
+      try {
+        await admin.db.llm_providers!.update(
+          { id: "OpenRouter" },
+          { api_url: provider.apiUrl },
+        );
+        await reader.methods!.askLLM!({
+          connectionId,
+          chatId: readerChat.id,
+          type: "new-message",
+          schema: "",
+          userMessage: [{ type: "text", text: "Request web tools" }],
+        });
+        const page = await context.newPage();
+        await page.goto(deployment.dashboardUrl);
+        await page.getByTestId("AskLLM").click();
+        await page.getByTestId("RequestToolAccess.Approve").click();
+        await expect(page.getByTestId("RequestToolAccess")).toContainText(
+          "Added tool access",
+        );
+        expect(
+          await chatTools.find({ chat_id: readerChat.id, server_name: "web" }),
+        ).toEqual(
+          expect.arrayContaining([
+            {
+              ...chatGrant,
+              server_config_id: secondConfig.id,
+              auto_approve: false,
+            },
+            { ...chatGrant, ...snapshotGrant, auto_approve: false },
+          ]),
+        );
+
+        await test.step("old access requests remain readable and cannot be approved", async () => {
+          const legacyResult = {
+            validatedTools: [
+              { server_name: "web", id: 42, config_id: webConfig.id },
+            ],
+          };
+          await admin.sql!(
+            `UPDATE llm_messages
+             SET message = jsonb_set(message, '{0,content,0,text}', to_jsonb($2::text))
+             WHERE chat_id = $1 AND message->0->>'type' = 'tool_result'
+               AND message->0->>'tool_name' = $3`,
+            [
+              readerChat.id,
+              JSON.stringify(legacyResult),
+              getProstglesMCPFullToolName(
+                "prostgles-ui",
+                "request_tool_access",
+              ),
+            ],
+          );
+          await expect(page.getByTestId("RequestToolAccess")).toContainText(
+            "This request has expired",
+          );
+          await expect(
+            page.getByTestId("RequestToolAccess.Approve"),
+          ).toHaveCount(0);
+        });
+      } finally {
+        await context.close();
+        await provider.close();
+      }
+    });
+
+    /* Revoke the rule while leaving the chat selections in place. */
+    await ruleGrants.delete(readerRuleKey);
+    expect(await visibleTools()).toEqual([]);
+    expect(await getChatTools()).toEqual([]);
+    await expectProxyDenial();
+
+    await test.step("deleting a configuration removes its grant and leaves the rule editable", async () => {
+      await ruleGrants.insert({ ...readerRuleKey, ...grant });
+      await admin.db.mcp_server_configs!.delete({ id: webConfig.id });
+      expect(await ruleGrants.find(readerRuleKey)).toEqual([]);
+      expect(
+        await reader.methods!.getMcpToolOptions!({ connectionId }),
+      ).toEqual([]);
+      const context = await browser.newContext({
+        storageState: deployment.storageStateAs("owner"),
+      });
+      try {
+        const page = await context.newPage();
+        await page.goto(
+          `${deployment.endpoint}/connection-config/${connection.url_path}?section=access_control`,
+        );
+        await page.getByTestId("config.ac").click();
+        await page
+          .locator(".ExistingAccessRules_Item")
+          .filter({ hasText: readerType })
+          .click();
+        await page.getByTestId("AskLLMAccessControl").click();
+        await page.getByTestId("AskLLMAccessControl.McpTools").click();
+        await expect(
+          page.getByRole("option").filter({
+            hasText: `Configuration #${webConfig.id}`,
+          }),
+        ).toHaveCount(0);
+        await page
+          .getByRole("option")
+          .filter({ hasText: "web / fetch" })
+          .filter({
+            hasText: `Configuration #${secondConfig.id}`,
+          })
+          .click();
+        await page.keyboard.press("Escape");
+        await page.getByRole("button", { name: "Done", exact: true }).click();
+        await page.getByTestId("config.ac.save").click();
+        await expect
+          .poll(() => ruleGrants.find(readerRuleKey))
+          .toEqual([
+            { ...readerRuleKey, ...grant, server_config_id: secondConfig.id },
+          ]);
+      } finally {
+        await context.close();
+      }
+    });
+
+    await test.step("unconfigured tools are visible for setup and cannot be granted", async () => {
+      await admin.db.mcp_server_configs!.delete({ server_name: "web" });
+      const unconfiguredGrant = { ...grant, server_config_id: null };
+      expect(
+        await owner.methods!.getMcpToolOptions!({ connectionId }),
+      ).toContainEqual({
+        ...unconfiguredGrant,
+        requiresConfiguration: true,
+      });
+      await expect(
+        ruleGrants.insert({ ...readerRuleKey, ...unconfiguredGrant }),
+      ).rejects.toMatchObject({
+        message: expect.stringContaining("unavailable"),
+      });
+      expect(
+        await reader.methods!.getMcpToolOptions!({ connectionId }),
+      ).toEqual([]);
+    });
+
+    await test.step("deleting a credential or prompt removes every rule grant for it", async () => {
+      await admin.db.llm_credentials!.delete({ id: credential.id });
+      await admin.db.llm_prompts!.delete({ id: prompt.id });
+      expect(
+        await admin.db.access_control_llm_credentials!.find({
+          credential_id: credential.id,
+        }),
+      ).toEqual([]);
+      expect(
+        await admin.db.access_control_llm_prompts!.find({
+          prompt_id: prompt.id,
+        }),
+      ).toEqual([]);
+    });
+  } finally {
+    await deployment.dispose();
+  }
+});
 
 test("business admins manage global users, types and rules without state administration", async ({
   browser,
@@ -59,12 +614,40 @@ test("business admins manage global users, types and rules without state adminis
       !restrictedPrompt
     )
       throw new Error("AI delegation fixtures missing");
-    const allowedLLM = {
-      allowed_credential_ids: [allowedCredential.id as number],
-      allowed_prompt_ids: [allowedPrompt.id as number],
-    } satisfies Partial<DBSSchema["access_control"]>;
-    const noLlmAccess = { allowed_credential_ids: [], allowed_prompt_ids: [] };
-    await admin.db.access_control!.update({ id: ownerRule.id }, allowedLLM);
+    const readRuleWithLlmGrants = (id: number) =>
+      admin.db.access_control!.findOne(
+        { id },
+        {
+          select: {
+            "*": 1,
+            access_control_llm_credentials: { credential_id: 1 },
+            access_control_llm_prompts: { prompt_id: 1 },
+          },
+        },
+      );
+    const allowedLlmGrants = {
+      access_control_llm_credentials: [{ credential_id: allowedCredential.id }],
+      access_control_llm_prompts: [{ prompt_id: allowedPrompt.id }],
+    };
+    const updateLlmGrants = (
+      client: typeof owner,
+      accessControlId: number,
+      action: "add" | "remove",
+    ) =>
+      client.methods!.updateAccessRule!({
+        accessControlId,
+        credentials: {
+          add: [],
+          remove: [],
+          [action]: allowedLlmGrants.access_control_llm_credentials,
+        },
+        prompts: {
+          add: [],
+          remove: [],
+          [action]: allowedLlmGrants.access_control_llm_prompts,
+        },
+      });
+    await updateLlmGrants(admin, ownerRule.id, "add");
 
     await test.step("REST and WebSocket clients can use the project UUID and the state WebSocket path", async () => {
       const [session] = deployment.storageStateAs("reader").cookies;
@@ -399,24 +982,28 @@ test("business admins manage global users, types and rules without state adminis
       expect(owner.db.llm_providers).toBeUndefined();
       expect(outsider.db.access_control).toBeUndefined();
       for (const id of [readerRule.id, ownerRule.id]) {
-        for (const restrictedResource of [
-          { allowed_credential_ids: [restrictedCredential.id as number] },
-          { allowed_prompt_ids: [restrictedPrompt.id as number] },
-        ]) {
-          await expect(
-            owner.db.access_control!.update({ id }, restrictedResource),
-          ).rejects.toBeTruthy();
-        }
+        await expect(
+          owner.db.access_control_llm_credentials!.insert({
+            access_control_id: id,
+            credential_id: restrictedCredential.id,
+          }),
+        ).rejects.toBeTruthy();
+        await expect(
+          owner.db.access_control_llm_prompts!.insert({
+            access_control_id: id,
+            prompt_id: restrictedPrompt.id,
+          }),
+        ).rejects.toBeTruthy();
       }
-      await owner.db.access_control!.update({ id: readerRule.id }, allowedLLM);
+      await updateLlmGrants(owner, readerRule.id, "add");
       expect(await readerState.db.llm_credentials!.count()).toBe(1);
-      await owner.db.access_control!.update({ id: readerRule.id }, noLlmAccess);
+      await updateLlmGrants(owner, readerRule.id, "remove");
       expect(await readerState.db.llm_credentials!.count()).toBe(0);
-      await admin.db.access_control!.update({ id: ownerRule.id }, noLlmAccess);
+      await updateLlmGrants(admin, ownerRule.id, "remove");
       await expect(
-        owner.db.access_control!.update({ id: ownerRule.id }, allowedLLM),
+        updateLlmGrants(owner, ownerRule.id, "add"),
       ).rejects.toBeTruthy();
-      await admin.db.access_control!.update({ id: ownerRule.id }, allowedLLM);
+      await updateLlmGrants(admin, ownerRule.id, "add");
     });
 
     await test.step("only instance admins can grant SQL through rules or user types", async () => {
@@ -553,13 +1140,9 @@ test("business admins manage global users, types and rules without state adminis
         connection_id: alias.id,
         access_control_id: readerRule.id,
       });
-      expect(
-        await owner.db.access_control!.update(
-          { id: readerRule.id },
-          allowedLLM,
-          { returning: "*" },
-        ),
-      ).toEqual([]);
+      await expect(
+        updateLlmGrants(owner, readerRule.id, "add"),
+      ).rejects.toBeTruthy();
       expect(
         await owner.db.access_control!.find({ id: readerRule.id }),
       ).toEqual([]);
@@ -743,6 +1326,9 @@ test("business admins manage global users, types and rules without state adminis
         .getByRole("button", { name: "All views/tables", exact: true })
         .click();
       await page.getByTestId("selectRule").click();
+      await page.getByTestId("AskLLMAccessControl").click();
+      await page.getByTestId("AskLLMAccessControl.AllowAll").click();
+      await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByTestId("config.ac.save").click();
       await expect(page.getByTestId("config.ac.edit.user")).toBeHidden();
       const createdRule = await owner.db.access_control!.findOne({
@@ -752,6 +1338,9 @@ test("business admins manage global users, types and rules without state adminis
         type: "All views/tables",
         allowAllTables: ["select"],
       });
+      expect(await readRuleWithLlmGrants(createdRule!.id)).toMatchObject(
+        allowedLlmGrants,
+      );
       await owner.db.access_control!.delete({ id: createdRule!.id });
       await owner.db.user_types!.delete({ id: customType });
       await page
@@ -771,9 +1360,9 @@ test("business admins manage global users, types and rules without state adminis
       await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByTestId("config.ac.save").click();
       await expect
-        .poll(() => admin.db.access_control!.findOne({ id: readerRule.id }))
+        .poll(() => readRuleWithLlmGrants(readerRule.id))
         .toMatchObject({
-          ...allowedLLM,
+          ...allowedLlmGrants,
           llm_budget: { amount_usd: 3, interval: "1 day" },
         });
       await expect(page.getByTestId("config.ac.edit.user")).toBeHidden();
@@ -786,26 +1375,46 @@ test("business admins manage global users, types and rules without state adminis
       await page.getByRole("button", { name: "Done", exact: true }).click();
       await page.getByTestId("config.ac.save").click();
       await expect
-        .poll(() => admin.db.access_control!.findOne({ id: readerRule.id }))
-        .toMatchObject(noLlmAccess);
+        .poll(() => readRuleWithLlmGrants(readerRule.id))
+        .toMatchObject({
+          access_control_llm_credentials: [],
+          access_control_llm_prompts: [],
+        });
       await expect(page.getByTestId("config.ac.edit.user")).toBeHidden();
       await page
         .locator(".ExistingAccessRules_Item")
         .filter({ hasText: "app_editor" })
         .click();
+      await test.step("reordering user types does not enable Save", async () => {
+        await page.getByTestId("config.ac.edit.user").click();
+        const editor = page
+          .getByRole("option")
+          .getByText(editorType, { exact: true });
+        await editor.click();
+        await editor.click();
+        await page.getByTestId("SmartSelect.Done").click();
+        await expect(page.getByTestId("config.ac.save")).toHaveAttribute(
+          "title",
+          "Nothing to update",
+        );
+      });
       await page.getByTestId("AskLLMAccessControl").click();
       await page
         .getByTestId("AskLLMAccessControl.budgetUsd")
         .locator("input")
         .fill("4");
       await page.getByRole("button", { name: "Done", exact: true }).click();
+      /* A budget edit in an open tab must preserve a grant revocation. */
+      await updateLlmGrants(admin, ownerRule.id, "remove");
       await page.getByTestId("config.ac.save").click();
       await expect
-        .poll(() => admin.db.access_control!.findOne({ id: ownerRule.id }))
+        .poll(() => readRuleWithLlmGrants(ownerRule.id))
         .toMatchObject({
-          ...allowedLLM,
+          access_control_llm_credentials: [],
+          access_control_llm_prompts: [],
           llm_budget: { amount_usd: 4, interval: "1 day" },
         });
+      await updateLlmGrants(admin, ownerRule.id, "add");
       await page.goto(`${deployment.endpoint}/users`);
       await expect(
         page.getByText("owner", { exact: true }).first(),
@@ -969,6 +1578,117 @@ test("business admins can manage a second connection and choose between connecti
       ),
     ).rejects.toMatchObject({ code: "23505" });
 
+    await test.step("user types and published workspace tables are scoped to this connection", async () => {
+      const ownerId = owner.auth.user?.id;
+      if (!ownerId) {
+        throw new Error("Missing workspace owner");
+      }
+      /* Both connections start with the same CLI rules. Free the reader on just this one. */
+      const secondConnectionFilter = {
+        $existsJoined: {
+          path: ["access_control", "access_control_connections"],
+          filter: { connection_id: secondConnection.id },
+        },
+      };
+      await owner.db.access_control_user_types!.delete({
+        ...secondConnectionFilter,
+        user_type: readerType,
+      });
+      const workspace = await owner.db.workspaces!.insert(
+        {
+          connection_id: secondConnection.id,
+          user_id: ownerId,
+          published: true,
+          name: "Records overview",
+        },
+        { returning: "*" },
+      );
+      /* Both windows should grant the aggregate's source field only once. */
+      const count = getAggFuncs().find(({ key }) => key === "$count");
+      if (!count) {
+        throw new Error("Missing COUNT aggregate");
+      }
+      await owner.db.windows!.insertMany(
+        ["First", "Second"].map((name) => ({
+          workspace_id: workspace.id,
+          user_id: ownerId,
+          type: "table" as const,
+          table_name: "records",
+          name,
+          columns: [
+            {
+              name: "Total",
+              show: true,
+              computedConfig: {
+                funcDef: count,
+                column: "value",
+                udt_name: "int8",
+                tsDataType: "string" as const,
+              },
+            },
+          ],
+        })),
+      );
+      await page.goto(
+        `${deployment.endpoint}/connection-config/${secondConnection.url_path}?section=access_control`,
+      );
+      await page.getByTestId("config.ac").click();
+      await page.getByTestId("config.ac.create").click();
+      await page.getByTestId("config.ac.edit.user").click();
+      await expect(
+        page.getByRole("listitem").filter({ hasText: editorType }),
+      ).toHaveAttribute("aria-disabled", "true");
+      await page
+        .getByRole("option")
+        .getByText(readerType, { exact: true })
+        .click();
+      await page.getByTestId("SmartSelect.Done").click();
+      await page
+        .getByTestId("config.ac.edit.type")
+        .getByText("Custom", { exact: true })
+        .click();
+      await page.getByTestId("config.ac.edit.publishedWorkspaces").click();
+      await page.getByRole("option").getByText(workspace.name).click();
+      await page.keyboard.press("Escape");
+      await page.getByTestId("config.ac.save").click();
+      await expect
+        .poll(() =>
+          owner.db.access_control!.findOne({
+            $and: [
+              {
+                $existsJoined: {
+                  access_control_connections: {
+                    connection_id: secondConnection.id,
+                  },
+                },
+              },
+              {
+                $existsJoined: {
+                  access_control_user_types: { user_type: readerType },
+                },
+              },
+            ],
+          }),
+        )
+        .toEqual(
+          expect.objectContaining({
+            dbsPermissions: expect.objectContaining({
+              viewPublishedWorkspaces: { workspaceIds: [workspace.id] },
+            }),
+            dbPermissions: {
+              type: "Custom",
+              customTables: [
+                {
+                  tableName: "records",
+                  select: { fields: ["value"], filterFields: ["value"] },
+                },
+              ],
+            },
+          }),
+        );
+      await page.goto(deployment.endpoint + secondPath);
+    });
+
     const adminContext = await browser.newContext({
       storageState: deployment.storageStateAs("admin"),
     });
@@ -1077,9 +1797,19 @@ const createBusinessAccessDeployment = () => {
     ],
   } satisfies SchemaConfig;
   const configPath = createConfigTestProject(config);
+  const serverPath = resolve(__dirname, "../../../server/dist/server/src");
+  /* Call the real proxy as the reader without starting a container. */
+  const proxyPath = join(
+    serverPath,
+    "McpHub/DockerSandbox/dockerMCPServerProxy",
+  );
   appendFileSync(
     join(configPath, "index.js"),
     `
+    const { randomUUID } = require("node:crypto");
+    const state = require(${JSON.stringify(join(serverPath, "init/startProstgles"))});
+    const { getOrCreateDockerMCPServerProxy } = require(${JSON.stringify(join(proxyPath, "dockerMCPServerProxy"))});
+    const { dockerContainerAuthRegistry } = require(${JSON.stringify(join(proxyPath, "dockerContainerAuthRegistry"))});
     module.exports.functions = {
       editors: {
         userFilter: { type: "app_editor" },
@@ -1090,7 +1820,33 @@ const createBusinessAccessDeployment = () => {
             return user.type;
           }
         } }
-      }
+      },
+      readers: {
+        userFilter: { type: ${JSON.stringify(readerType)} },
+        functions: { checkMcpProxyGrant: {
+          input: { chatId: "integer" },
+          run: async ({ chatId }, { user }) => {
+            const chat = await state.statePrgl.db.llm_chats.findOne({ id: chatId, user_id: user.id });
+            if (!chat) {
+              throw new Error("Missing proxy test chat");
+            }
+            const proxy = await getOrCreateDockerMCPServerProxy();
+            const secret = randomUUID();
+            return dockerContainerAuthRegistry.runContainerWithAuth({
+              user, secret, sid_token: "test", timestamp: new Date(), jobRunId: undefined,
+              mcpToolsScope: { chat, messageId: undefined },
+            }, async () => {
+              const response = await fetch(proxy.getBaseUrl("bridge") + "/mcp-proxy/" + secret + "/web/fetch", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ url: "https://example.test" }),
+                signal: AbortSignal.timeout(10000),
+              });
+              return { status: response.status, body: await response.json() };
+            });
+          },
+        } }
+      },
     };
   `,
   );

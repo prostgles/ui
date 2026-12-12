@@ -27,7 +27,7 @@ export const useLLMChat = (props: UseLLMChatProps) => {
   } = props;
   const chatsFilter = useMemo(() => {
     return {
-      connection_id: { $in: [props.connectionId, null] },
+      connection_id: props.connectionId,
       ...(!selectedChat ?
         {
           parent_agentic_workflow_run_id: null,

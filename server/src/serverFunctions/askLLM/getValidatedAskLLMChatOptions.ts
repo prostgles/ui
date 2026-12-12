@@ -19,12 +19,14 @@ export const getValidatedAskLLMChatOptions = async ({
   if (!Number.isInteger(chatId)) {
     throw "chatId must be an integer";
   }
-  const getChat = () => dbs.llm_chats.findOne({ id: chatId, user_id: user.id });
+  const getChat = () =>
+    dbs.llm_chats.findOne({
+      id: chatId,
+      user_id: user.id,
+      connection_id: connectionId,
+    });
   const maybeChat = await getChat();
-  if (
-    !maybeChat ||
-    (maybeChat.connection_id && maybeChat.connection_id !== connectionId)
-  ) {
+  if (!maybeChat) {
     throw new Error("Chat not found on this connection");
   }
   const { llm_prompt_id } = maybeChat;

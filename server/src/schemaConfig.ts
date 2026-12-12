@@ -14,6 +14,7 @@ export type {
   AlertRule,
 } from "./Alerts/AlertTypes";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
+import type { McpToolOption } from "@common/mcp/mcpToolAccess";
 export { USER_TYPES } from "@common/authTypesAndConstants";
 export { createActionColumn } from "@common/createActionColumn";
 export type { ActionColumnValue } from "@common/createActionColumn";
@@ -157,12 +158,7 @@ export type SchemaConfigDatabase = Partial<
 /** Normal access rules, with generated IDs omitted and resource references by name. */
 export type SchemaConfigAccessControl = Omit<
   DBGeneratedSchema["access_control"]["columns"],
-  | "id"
-  | "database_id"
-  | "created"
-  | "dbsPermissions"
-  | "allowed_credential_ids"
-  | "allowed_prompt_ids"
+  "id" | "database_id" | "created" | "dbsPermissions"
 > & {
   userTypes: string[];
   dbsPermissions?: Omit<
@@ -175,6 +171,10 @@ export type SchemaConfigAccessControl = Omit<
   publishedMethods?: string[];
   allowedCredentials?: string[];
   allowedPrompts?: string[];
+  /** Match an existing configuration exactly. Use null for unconfigured servers. */
+  allowedMcpTools?: (Pick<McpToolOption, "server_name" | "tool_name"> & {
+    config: DBSSchema["mcp_server_configs"]["config"] | null;
+  })[];
 };
 
 export type { SchemaConfigAudit } from "prostgles-server";

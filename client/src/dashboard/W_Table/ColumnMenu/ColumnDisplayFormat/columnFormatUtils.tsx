@@ -1,7 +1,6 @@
 import type { TableWindowInsertModel } from "@common/DashboardTypes";
 import type { InternalColumnFormat } from "@common/managedTableSchema";
 import { HTML_COLUMN_ALLOWED_STYLES } from "@common/htmlColumnStyles";
-import { getAge } from "@common/utils";
 import { SvgIcon } from "@components/SvgIcon";
 import { ColorSwatch } from "@components/ColorSwatch";
 import { FlexRowWrap } from "@components/Flex";
@@ -17,7 +16,6 @@ import {
   getKeys,
   includes,
   isObject,
-  omitKeys,
   type AnyObject,
   type ValidatedColumnInfo,
 } from "prostgles-types";
@@ -25,11 +23,9 @@ import React from "react";
 import sanitizeHtml from "sanitize-html";
 import { DoclingDocumentViewerPopupBtn } from "src/dashboard/AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
-import { dateAsYMD_Time } from "../../../Charts";
 import { PrglContext } from "@pages/ProjectConnection/PrglContextProvider";
 import { getAuditExecutionName } from "../../../AuditTrail/getAuditExecutionName";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
-import { StyledInterval } from "../../../W_SQL/customRenderers";
 import type {
   RenderColumnProps,
   RenderedColumn,
@@ -56,6 +52,7 @@ import {
 } from "@common/columnDisplayFormat.schema";
 import { formatUnit, formatUnitRatio, isUnitValue } from "src/utils/formatUnit";
 import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
+import { AgeColumn } from "./AgeColumn";
 import { MarkdownColumn } from "./MarkdownColumn";
 import { StopwatchColumn } from "./StopwatchColumn";
 
@@ -507,29 +504,14 @@ export const DISPLAY_FORMATS: {
   },
   Age: {
     tsDataType: ["string", "number"],
-    render: (value, row, context, { params }) => {
+    render: (value, _row, _context, { params }) => {
       if (value === null || value === undefined || value === "") return value;
       const date = new Date(value);
-      if (!Number.isFinite(date.getTime())) return value;
-      const age = (
-        <StyledInterval
-          value={omitKeys(getAge(+date, Date.now(), true), ["milliseconds"])}
-          mode={params?.variant ?? "short"}
-          showAgo={params?.showAgo ?? false}
-        />
-      );
-      return params?.showTimestamp ?
-          <span className="flex-col">
-            {age}
-            <time
-              className="text-2"
-              dateTime={date.toISOString()}
-              title={date.toISOString()}
-            >
-              {dateAsYMD_Time(date)}
-            </time>
-          </span>
-        : age;
+      const timestamp = date.getTime();
+      if (!Number.isFinite(timestamp)) {
+        return value;
+      }
+      return <AgeColumn key={timestamp} date={date} params={params} />;
     },
   },
   Stopwatch: {

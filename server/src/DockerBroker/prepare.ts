@@ -1,5 +1,11 @@
 /* Runs at image build time. Only immutable service definitions enter the broker. */
-import { cpSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  cpSync,
+  lstatSync,
+  readdirSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import {
   prostglesServices,
@@ -12,7 +18,7 @@ import {
   type BrokerServiceRegistry,
 } from "./serviceRegistry";
 
-if (require.main === module) {
+const prepareBroker = () => {
   const [directory, project] = process.argv.slice(2);
   if (!directory) {
     throw new Error("Expected a broker output directory");
@@ -28,7 +34,9 @@ if (require.main === module) {
     },
     project ? loadCliServices(resolve(project)) : undefined,
   ]) {
-    if (!group) continue;
+    if (!group) {
+      continue;
+    }
     for (const [name, service] of Object.entries<ProstglesService>(
       group.services,
     )) {
@@ -37,11 +45,13 @@ if (require.main === module) {
       }
       const { configs, env, gpus, port, pullBaseImages, volumes } = service;
       const context = join("contexts", String(Object.keys(registry).length));
+      const stagedContext = join(directory, context);
       cpSync(
         resolveServiceBuildContext(group.serviceRoot, name, service),
-        join(directory, context),
+        stagedContext,
         { recursive: true, verbatimSymlinks: true },
       );
+      makeContextReadable(stagedContext);
       registry[name] = {
         configs,
         env,
@@ -61,4 +71,21 @@ if (require.main === module) {
     resolve(__dirname, "../../../docker-broker/server.js"),
     join(directory, "server.js"),
   );
+};
+
+/* The broker hashes the copied context after dropping privileges. */
+const makeContextReadable = (entryPath: string) => {
+  const entry = lstatSync(entryPath);
+  if (entry.isDirectory()) {
+    chmodSync(entryPath, entry.mode | 0o555);
+    for (const child of readdirSync(entryPath)) {
+      makeContextReadable(join(entryPath, child));
+    }
+  } else if (entry.isFile()) {
+    chmodSync(entryPath, entry.mode | 0o444);
+  }
+};
+
+if (require.main === module) {
+  prepareBroker();
 }

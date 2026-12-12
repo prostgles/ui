@@ -1,4 +1,3 @@
-import { sliceText } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
@@ -12,7 +11,10 @@ import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { isDefined, isEqual } from "prostgles-types";
 import React, { useMemo, useState } from "react";
 import { addChart } from "src/dashboard/Dashboard/addChart";
-import { getChartCols } from "src/dashboard/W_Table/TableMenu/getChartCols";
+import {
+  getChartColumnLabel,
+  getChartCols,
+} from "src/dashboard/W_Table/TableMenu/getChartCols";
 import type { LinkSyncItem } from "../../Dashboard/dashboardUtils";
 import { OSMLayerOptions } from "../OSMLayerOptions";
 import { SQLChartLayerEditor } from "../SQLChartLayerEditor";
@@ -20,10 +22,10 @@ import type { ChartLinkOptions, DataLayerProps } from "./DataLayer";
 
 export const DataLayerDataSource = (
   props: DataLayerProps & {
-    hideDesc?: boolean;
+    description?: string;
   },
 ) => {
-  const { myLinks, layer, w, getLinksAndWindows, hideDesc } = props;
+  const { myLinks, layer, w, getLinksAndWindows, description } = props;
   const [popupAnchor, setPopupAnchor] = useState<HTMLButtonElement>();
 
   const thisLink = myLinks.find((l) => l.id === layer.linkId);
@@ -36,21 +38,6 @@ export const DataLayerDataSource = (
   }
 
   const { dataSource } = linkOptions;
-
-  const tableName =
-    props.layer.type === "table" ? props.layer.tableName
-    : props.layer.type === "local-table" ? props.layer.localTableName
-    : undefined;
-  const joinPath =
-    dataSource?.type === "table" ? dataSource.joinPath : undefined;
-  const column =
-    props.type === "map" ? props.layer.geomColumn : props.layer.dateColumn;
-  const osmOrSQLQuery =
-    dataSource?.type === "osm" ? dataSource.osmLayerQuery
-    : dataSource?.type === "sql" ? dataSource.sql
-    : undefined;
-
-  const layerDesc = `${joinPath?.at(-1)?.table || tableName || sliceText(osmOrSQLQuery, 20)} (${column})`;
 
   const iconPath =
     dataSource?.type === "local-table" ? mdiTable
@@ -88,9 +75,9 @@ export const DataLayerDataSource = (
           />
         </Popup>
       )}
-      {!hideDesc && (
-        <div className="text-ellipsis" title={layerDesc}>
-          {layerDesc}
+      {description && (
+        <div className="text-ellipsis" title={description}>
+          {description}
         </div>
       )}
     </FlexRow>
@@ -148,6 +135,7 @@ const DataLayerDataSourceInfo = ({
   }
 
   const { joinPath, tableName } = dataSource;
+  const sourceTable = tables.find((table) => table.name === tableName);
   const thisLinkOpts = thisLink.options;
   const chartableColumns =
     thisLinkOpts.type === "map" ? joinedChartCols?.otherGeoCols
@@ -162,24 +150,36 @@ const DataLayerDataSourceInfo = ({
           {[{ table: tableName, on: [] }, ...(joinPath ?? [])]
             .toReversed()
             .map(({ table, on }, i, arr) => {
+              const tableInfo = tables.find(
+                (candidate) => candidate.name === table,
+              );
+              const columnLabel = (name: string) =>
+                getChartColumnLabel(tableInfo, name);
+              /* In reverse order, this table owns the previous join's keys
+               * and the current join's values. */
               const prevOn = arr[i - 1]?.on;
-              const isLast = i === (joinPath?.length ?? 0);
+              const isLast = i === arr.length - 1;
               const leftCondition =
-                !i || !prevOn ?
-                  ""
-                : ` (${typeof prevOn === "string" ? prevOn : prevOn.map((cond) => Object.keys(cond))})`;
-
-              const nextOn = on;
+                typeof prevOn === "string" ? prevOn : (
+                  prevOn?.flatMap(Object.keys).map(columnLabel).join(", ")
+                );
               const rightCondition =
-                nextOn.length ?
-                  ` (${typeof nextOn === "string" ? nextOn : nextOn.map((cond) => Object.values(cond))})`
-                : "";
+                typeof on === "string" ? on : (
+                  on
+                    .flatMap((pair) => Object.values(pair))
+                    .map(columnLabel)
+                    .join(", ")
+                );
               return (
                 <div key={i} style={{ marginLeft: `${i}em` }}>
                   {" "}
-                  <span style={{ fontSize: 14 }}>{leftCondition}</span>{" "}
-                  <strong>{table}</strong>{" "}
-                  <span style={{ fontSize: 14 }}>{rightCondition}</span>{" "}
+                  <span style={{ fontSize: 14 }}>
+                    {leftCondition && `(${leftCondition})`}
+                  </span>{" "}
+                  <strong>{tableInfo?.label || table}</strong>{" "}
+                  <span style={{ fontSize: 14 }}>
+                    {rightCondition && `(${rightCondition})`}
+                  </span>{" "}
                   {isLast ? "" : " -> "}
                 </div>
               );
@@ -197,16 +197,18 @@ const DataLayerDataSourceInfo = ({
             <SearchList
               label={
                 <>
-                  Add another joined layer to <strong>{tableName}</strong>
+                  Add another joined layer to{" "}
+                  <strong>{sourceTable?.label || tableName}</strong>
                 </>
               }
               items={chartableColumns.map((column) => {
                 const table = tables.find(
                   (t) => t.name === column.path.at(-1)?.table,
                 );
+                const columnLabel = getChartColumnLabel(table, column.name);
                 return {
                   key: column.key,
-                  label: column.label + ` (${column.name})`,
+                  label: `${column.displayLabel} (${columnLabel})`,
                   iconLeft: {
                     type: "SvgIcon",
                     pathName:

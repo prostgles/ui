@@ -1,6 +1,5 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import {
-  filterArr,
   getFinishedAgentMessage,
   getLLMMessageText,
   isAssistantMessageRequestingToolUse,
@@ -18,10 +17,8 @@ import {
 } from "prostgles-types";
 import { type DBS } from "../..";
 import type { LLMMessageWithRole } from "./fetchLLMResponse";
-import {
-  getAdvertisedChatTools,
-  getLLMToolsAllowedInThisChat,
-} from "./getLLMToolsAllowedInThisChat";
+import { getAdvertisedChatTools } from "./getAdvertisedChatTools";
+import { getLLMToolsAllowedInThisChat } from "./getLLMToolsAllowedInThisChat";
 
 import {
   getMCPToolNameParts,
@@ -40,7 +37,7 @@ import { getValidatedAskLLMChatOptions } from "./getValidatedAskLLMChatOptions";
 import { handleToolUseResultConfirmation } from "./handleToolUseResultConfirmation";
 import { runApprovedTools } from "./runApprovedTools/runApprovedTools";
 import { applyCreateAgentDefaultsToMessage } from "./applyCreateAgentDefaultsToMessage";
-import { getPendingToolUseMessages } from "./getPendingToolUseMessages";
+import { getPendingToolCalls } from "./getPendingToolCalls";
 import { saveToolUseResults } from "./saveToolUseResults";
 import { fetchModelsForCredentials } from "./fetchModels";
 import type { OpenAIResponse } from "./openAIResponses";
@@ -139,14 +136,14 @@ export const askLLM = async (args: AskLLMArgs) => {
   const lastMessage = pastMessages.at(-1);
 
   /** If user stopped chat must add tool use responses to prevent errors */
-  const pendingToolUseMessages = getPendingToolUseMessages(pastMessages);
-  if (pendingToolUseMessages.length && args.type === "new-message") {
+  const { pendingToolCalls } = getPendingToolCalls(pastMessages);
+  if (pendingToolCalls.length && args.type === "new-message") {
     await saveToolUseResults({
       ...args,
-      userMessage: pendingToolUseMessages.map((m) => ({
+      userMessage: pendingToolCalls.map(({ name, id }) => ({
         type: "tool_result" as const,
-        tool_name: m.name,
-        tool_use_id: m.id,
+        tool_name: name,
+        tool_use_id: id,
         is_error: true,
         content:
           chat.status?.state === "stopped" ?
@@ -156,7 +153,7 @@ export const askLLM = async (args: AskLLMArgs) => {
     });
     await dbs.mcp_tool_approval_requests.update(
       {
-        tool_use_id: { $in: pendingToolUseMessages.map((m) => m.id) },
+        tool_use_id: { $in: pendingToolCalls.map(({ id }) => id) },
         chat_id: chatId,
       },
       {
@@ -166,8 +163,8 @@ export const askLLM = async (args: AskLLMArgs) => {
     pastMessages = await getPastMessages(dbs, chatId);
   }
 
-  if (args.type === "tool-use-result" && !pendingToolUseMessages.length) {
-    // Chat might have since been stopped and other user messages were added
+  if (args.type === "tool-use-result" && !pendingToolCalls.length) {
+    /* Chat might have since been stopped and other user messages were added. */
     return;
   }
 
@@ -196,28 +193,29 @@ export const askLLM = async (args: AskLLMArgs) => {
     type === "tool-use-result-with-denied"
   ) {
     const savedResults = await saveToolUseResults(args);
-    if (!savedResults) return;
-    const { toolUseMessage, remainingTools } = savedResults;
+    if (!savedResults) {
+      return;
+    }
+    /* Wait for every answer before resuming the rest of the batch. */
+    const { toolRequestMessage, remainingToolCalls } = savedResults;
     if (
-      remainingTools.some(
-        (tool) =>
-          tool.name ===
+      remainingToolCalls.some(
+        ({ name }) =>
+          name ===
           getProstglesMCPFullToolName("prostgles-ui", "ask_user_questions"),
       )
-    )
+    ) {
       return;
-    if (remainingTools.length) {
+    }
+    if (remainingToolCalls.length) {
       await runApprovedTools({
         allowedTools: await getLLMToolsAllowedInThisChat({ dbs, chat }),
         args,
         chat,
-        toolUseRequestMessages: filterArr(toolUseMessage.message, {
-          type: "tool_use" as const,
-        }),
         userApprovals: undefined,
         aborter,
         clientReq,
-        messageId: toolUseMessage.id,
+        messageId: toolRequestMessage.id,
       });
       return;
     }
@@ -458,7 +456,10 @@ export const askLLM = async (args: AskLLMArgs) => {
     );
 
     const { maximum_consecutive_tool_fails, agent_info } = chat;
-    if (isAssistantMessageRequestingToolUse({ message: aiResponseMessage })) {
+    const hasToolCalls = isAssistantMessageRequestingToolUse({
+      message: aiResponseMessage,
+    });
+    if (hasToolCalls) {
       const maxIterations =
         agent_info?.type === "agent" ? agent_info.maxIterations : undefined;
       const failedToolLimitReached =
@@ -498,15 +499,11 @@ export const askLLM = async (args: AskLLMArgs) => {
     }
     if (getFinishedAgentMessage(latestChat)) return;
 
-    const newToolUseMessages = filterArr(aiResponseMessage, {
-      type: "tool_use",
-    } as const);
-    if (newToolUseMessages.length) {
+    if (hasToolCalls) {
       await runApprovedTools({
         allowedTools: toolsWithInfo,
         args,
         chat: latestChat,
-        toolUseRequestMessages: newToolUseMessages,
         userApprovals: undefined,
         aborter,
         clientReq,

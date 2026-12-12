@@ -18,8 +18,12 @@ import { startMockLLMProvider } from "../testAskLLM/startMockLLMProvider";
 import type { JSONB } from "prostgles-types";
 import type { dbMcpSchema } from "../../../common/mcp/db.mcp.schema";
 import type { uiMcpSchema } from "../../../common/mcp/ui.mcp.schema";
+import { webMcpConfigSchema } from "../../../common/mcp/web.mcp.schema";
 import { makeToolUse, type ToolUse } from "../testAskLLM/utils";
-import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
+import type {
+  SchemaConfig,
+  SchemaConfigAccessControl,
+} from "../../../server/dist/server/src/schemaConfig";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 
 test("table metadata updates preserve omitted settings and replace arrays", async () => {
@@ -67,7 +71,7 @@ test("table metadata updates preserve omitted settings and replace arrays", asyn
     await db.llm_chats_allowed_mcp_tools!.insert({
       chat_id: chat.id,
       server_name: "prostgles-ui",
-      tool_id: metadataTool!.id,
+      tool_name: metadataTool!.name,
       auto_approve: true,
     });
     const advertisedTools = await methods!.getLLMAllowedChatTools!({
@@ -306,6 +310,18 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
   const responses: ToolUse[] = [];
   const provider = await startMockLLMProvider(responses);
   const providerName = "Ollama";
+  const sqlToolNames = [
+    "execute_sql",
+    "execute_readonly_sql",
+  ] satisfies (keyof typeof dbMcpSchema)[];
+  const webTool = {
+    server_name: "web",
+    tool_name: "fetch",
+    config: {
+      type: "local",
+      value: { access: webMcpConfigSchema.access.defaultValue },
+    },
+  } satisfies NonNullable<SchemaConfigAccessControl["allowedMcpTools"]>[number];
   const config = {
     id: "chat-sql-permission-test",
     llmCredentials: [{ provider: providerName, apiKey: "test-key" }],
@@ -315,6 +331,14 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
         userTypes: ["default"],
         allowedCredentials: [providerName],
         allowedPrompts: ["Chat"],
+        allowedMcpTools: [
+          ...sqlToolNames.map((tool_name) => ({
+            server_name: "db",
+            tool_name,
+            config: null,
+          })),
+          webTool,
+        ],
         dbPermissions: { type: "Run SQL", allowSQL: true },
       },
     ],
@@ -338,6 +362,25 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
       logPath: test.info().outputPath("deployment.log"),
     });
     const admin = await deployment.connectStateAs("admin");
+    const server = { server_name: webTool.server_name };
+    const webConfig = await admin.db.mcp_server_configs!.findOne(server);
+    if (!webConfig) {
+      throw new Error("Missing default web configuration");
+    }
+    await admin.db.mcp_server_configs!.insert({
+      ...server,
+      config: {
+        type: "local",
+        value: { access: { mode: "allow", urls: ["example.test"] } },
+      },
+    });
+    /* Re-sync must keep the configured grant even when a newer config exists. */
+    await deployment.syncSchema();
+    expect(
+      await admin.db.access_control_mcp_tools!.find(server, {
+        select: { server_config_id: 1 },
+      }),
+    ).toEqual([{ server_config_id: webConfig.id }]);
     const reader = await deployment.connectStateAs("reader");
     const connection = await reader.db.connections!.findOne({
       name: config.id,
@@ -368,18 +411,17 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
       { ...chatOptions, connection_id: connection.id },
       { returning: "*" },
     );
-    const runSqlTools = async (client: typeof reader) => {
-      responses.push({
-        tool: [
-          makeToolUse("db", "execute_sql", {
-            sql: "SELECT $1::int AS value",
-            query_params: [42],
-          }),
-          makeToolUse("db", "execute_readonly_sql", {
-            sql: "SHOW transaction_read_only",
-          }),
-        ],
-      });
+    const requestSqlTools = async (client: typeof reader) => {
+      const tool = [
+        makeToolUse("db", "execute_sql", {
+          sql: "SELECT $1::int AS value",
+          query_params: [42],
+        }),
+        makeToolUse("db", "execute_readonly_sql", {
+          sql: "SHOW transaction_read_only",
+        }),
+      ];
+      responses.push({ tool });
       await client.methods!.askLLM!({
         chatId: chat.id,
         connectionId: connection.id,
@@ -387,6 +429,11 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
         schema: "",
         userMessage: [{ type: "text", text: "Check SQL permissions" }],
       });
+      return tool;
+    };
+    /* Read only the latest pair so earlier successes cannot mask a denial. */
+    const runSqlTools = async (client: typeof reader) => {
+      await requestSqlTools(client);
       const calls = await client.db.mcp_server_tool_calls!.find(
         { chat_id: chat.id },
         { orderBy: { id: -1 }, limit: 2 },
@@ -416,11 +463,64 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
         message: "You do not have permission to run SQL on this connection",
       },
     };
-    expect(
-      await runSqlTools(await deployment.connectStateAs("reader")),
-    ).toMatchObject({
+    const reconnected = await deployment.connectStateAs("reader");
+    expect(await runSqlTools(reconnected)).toMatchObject({
       execute_sql: denied,
       execute_readonly_sql: denied,
+    });
+    await test.step("removing chat tools denies pending requests and completes their tool results", async () => {
+      const { db } = reconnected;
+      const chatFilter = { chat_id: chat.id };
+      const grants = {
+        ...chatFilter,
+        server_name: "db",
+        tool_name: { $in: sqlToolNames },
+      };
+      await db.llm_chats_allowed_mcp_tools!.update(grants, {
+        auto_approve: false,
+      });
+      await requestSqlTools(reconnected);
+      const approvals = db.mcp_tool_approval_requests!;
+      const pending = await approvals.find({ ...chatFilter, response: null });
+      expect(pending).toHaveLength(2);
+      await db.llm_chats_allowed_mcp_tools!.delete(grants);
+      expect(await approvals.count({ ...chatFilter, response: "deny" })).toBe(
+        2,
+      );
+      const results = (await db.llm_messages!.find(chatFilter)).flatMap(
+        getLLMMessageToolUseResult,
+      );
+      for (const { tool_use_id } of pending) {
+        expect(results).toContainEqual(
+          expect.objectContaining({ tool_use_id, is_error: true }),
+        );
+      }
+    });
+    await test.step("revoking the last approval cancels waiting automatic calls in the same batch", async () => {
+      const { db } = reconnected;
+      const chatFilter = { chat_id: chat.id };
+      const grants = db.llm_chats_allowed_mcp_tools!;
+      await grants.insertMany(
+        sqlToolNames.map((tool_name) => ({
+          ...chatFilter,
+          tool_name,
+          server_name: "db",
+          auto_approve: tool_name === "execute_sql",
+        })),
+      );
+      const requests = await requestSqlTools(reconnected);
+      const pending = { ...chatFilter, response: null };
+      expect(await db.mcp_tool_approval_requests!.count(pending)).toBe(1);
+      await grants.delete({ ...chatFilter, auto_approve: false });
+      expect(await db.mcp_tool_approval_requests!.count(pending)).toBe(0);
+      const results = (await db.llm_messages!.find(chatFilter)).flatMap(
+        getLLMMessageToolUseResult,
+      );
+      for (const { id } of requests) {
+        expect(results).toContainEqual(
+          expect.objectContaining({ tool_use_id: id, is_error: true }),
+        );
+      }
     });
   } finally {
     await Promise.all([deployment?.dispose(), provider.close()]);
@@ -707,10 +807,6 @@ test("parent chat receives the cause and the last three completed calls when an 
     const admin = await db.users!.findOne({ username: "admin" });
     const connection = await db.connections!.findOne({ name: configId });
     const model = await db.llm_models!.findOne({ name: modelName });
-    const agentTool = await db.mcp_server_tools!.findOne({
-      server_name: "prostgles-ui",
-      name: "create_agent",
-    });
     const failedCalls = Array.from({ length: 5 }, (_, attempt) =>
       makeToolUse("prostgles-ui", "invalid_tool", { attempt }),
     );
@@ -767,8 +863,8 @@ test("parent chat receives the cause and the last three completed calls when an 
       );
       await db.llm_chats_allowed_mcp_tools!.insert({
         chat_id: chat.id,
-        tool_id: agentTool!.id,
-        server_name: agentTool!.server_name,
+        tool_name: "create_agent",
+        server_name: "prostgles-ui",
       });
       const createAgent = makeToolUse("prostgles-ui", "create_agent", {
         name: agentName,
@@ -965,6 +1061,9 @@ test("non-admin agents use their granted credential and retain scoped database a
     accessControl: [
       {
         userTypes: ["default"],
+        allowedMcpTools: [
+          { server_name: "db", tool_name: "find", config: null },
+        ],
         llm_budget: { amount_usd: 0.12, interval: "2 hours" },
         dbPermissions: {
           type: "Custom",
@@ -1045,11 +1144,13 @@ test("non-admin agents use their granted credential and retain scoped database a
       provider_id: "Prostgles",
       is_default: false,
     });
-    if (!rule || !credential) throw new Error("Missing agent grant fixtures");
-    await state.db.access_control!.update(
-      { id: rule.id },
-      { allowed_credential_ids: [credential.id] },
-    );
+    if (!rule || !credential) {
+      throw new Error("Missing agent grant fixtures");
+    }
+    await state.db.access_control_llm_credentials!.insert({
+      access_control_id: rule.id,
+      credential_id: credential.id,
+    });
     expect(await project.methods!.runAgent!()).toEqual({ done: true });
     expect(providerRequests).toHaveLength(3);
     const findParameters = expect.objectContaining({

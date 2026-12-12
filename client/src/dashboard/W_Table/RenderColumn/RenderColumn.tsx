@@ -15,6 +15,7 @@ import {
   type ColumnFormatRenderer,
 } from "../ColumnMenu/ColumnDisplayFormat/columnFormatUtils";
 import { getColumnFormat } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
+import { isEmptyColumnValue } from "../ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 import { getColumnDrillDownDisabledInfo } from "../ColumnMenu/ColumnDisplayFormat/getColumnDrillDownDisabledInfo";
 import type { MinMaxVals } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
@@ -154,7 +155,6 @@ type RenderColumnValueProps = {
   fontWeight: React.CSSProperties["fontWeight"];
   recordLabel?: RenderColumnProps["recordLabel"];
   hideIfNullOrEmpty?: boolean;
-  showNullAsEmpty?: boolean;
 };
 
 export const RenderColumnValue = ({
@@ -169,7 +169,6 @@ export const RenderColumnValue = ({
   fontWeight,
   recordLabel,
   hideIfNullOrEmpty,
-  showNullAsEmpty = true,
 }: RenderColumnValueProps) => {
   const { name } = column;
   const format = getColumnFormat(column);
@@ -178,12 +177,9 @@ export const RenderColumnValue = ({
 
   const value = row[name];
   if (
-    hideIfNullOrEmpty &&
-    (value === null || value === undefined || value === "")
+    (hideIfNullOrEmpty && value === "") ||
+    (!recordLabel && value == null && isEmptyColumnValue(column, row))
   ) {
-    return null;
-  }
-  if (showNullAsEmpty && (value === null || value === undefined)) {
     return null;
   }
   const columnLabel = column.label || column.info?.label || name;

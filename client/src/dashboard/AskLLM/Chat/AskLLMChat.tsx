@@ -11,6 +11,7 @@ import { useDebouncedCallback } from "src/hooks/useDebouncedCallback";
 import type { Prgl } from "../../../App";
 import type { LoadedSuggestions } from "../../Dashboard/dashboardUtils";
 import { AskLLMChatActionBar } from "../ChatActionBar/AskLLMChatActionBar";
+import { AskLLMChatActionBarMCPTools } from "../ChatActionBar/AskLLMChatActionBarMCPTools";
 import type { LLMSetupStateReady } from "../Setup/LLMSetupProvider";
 import { AskLLMChatHeader } from "./AskLLMChatHeader";
 import { useAskLLMChatSend } from "./useAskLLMChatSend";
@@ -175,7 +176,7 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
               isLoading={chatIsLoading}
               onStopSending={onStopSending}
               actionBar={
-                isAdmin && (
+                isAdmin ?
                   <AskLLMChatActionBar
                     activeChat={activeChat}
                     setupState={setupState}
@@ -183,7 +184,7 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
                     dbSchemaForPrompt={dbSchemaForPrompt}
                     llmMessages={llmMessages ?? []}
                   />
-                )
+                : <AskLLMChatActionBarMCPTools activeChat={activeChat} />
               }
             />
           </RecordReferencesProvider>

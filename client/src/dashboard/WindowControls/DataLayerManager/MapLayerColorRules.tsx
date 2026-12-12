@@ -2,18 +2,23 @@ import {
   COLOR_PALETTE,
   getPaletteRGBColor,
 } from "@common/ColumnConfig/COLOR_PALETTE";
+import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
+import type { ChipStyle } from "@common/ColumnConfig/columnStyleTypes";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRow } from "@components/Flex";
 import FormField from "@components/FormField/FormField";
 import { Select } from "@components/Select/Select";
 import { mdiClose, mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
+import { color as parseColor } from "d3";
 import { usePromise } from "prostgles-client";
 import React, { useId, useState } from "react";
+import { resolveColor } from "src/utils/resolveColor";
 import type {
   DBSchemaTableWJoins,
   MapLinkOptions,
 } from "../../Dashboard/dashboardUtils";
+import type { DeckGlColor } from "../../Map/DeckGLMap";
 import {
   getFilterableCols,
   SmartSearch,
@@ -45,22 +50,35 @@ export const MapLayerColorRules = ({
   const { db, sql, tables } = usePrgl();
   const searchId = useId();
   const sqlColumns = usePromise(async () => {
-    if (layer.type !== "sql" || !sql) return [];
+    if (layer.type !== "sql" || !sql) {
+      return [];
+    }
     const { columns } = await getSQLMapSource(layer, sql);
     return columns.filter(
       (column, index) =>
         columns.findIndex(({ name }) => name === column.name) === index,
     );
   }, [layer, sql]);
+  /* Match SQL values by alias, but inherit labels and styles from the source. */
   const columns = (
     table?.columns.filter(({ select }) => select) ??
     sqlColumns ??
     []
-  ).filter(
-    (column) =>
-      !isGeoCol(column) &&
-      ["string", "number", "boolean"].includes(column.tsDataType),
-  );
+  )
+    .filter(
+      (column) =>
+        !isGeoCol(column) &&
+        ["string", "number", "boolean"].includes(column.tsDataType),
+    )
+    .map((column) => {
+      const source =
+        "ref" in column ?
+          tables
+            .find(({ oid }) => oid === column.tableID)
+            ?.columns.find(({ name }) => name === column.columnName)
+        : column;
+      return { name: column.name, udt_name: column.udt_name, source };
+    });
   const [columnName, setColumnName] = useState(conditionalMode?.columnName);
   const [conditions, setConditions] = useState(
     conditionalMode?.conditions ?? [],
@@ -73,7 +91,9 @@ export const MapLayerColorRules = ({
     table &&
     getFilterableCols(table.columns).some(({ name }) => name === columnName);
 
-  if (!columns.length && !conditionalMode) return null;
+  if (!columns.length && !conditionalMode) {
+    return null;
+  }
   return (
     <FlexCol className="gap-p5" style={{ flexBasis: "100%" }}>
       <Select
@@ -84,18 +104,23 @@ export const MapLayerColorRules = ({
         optional={true}
         fullOptions={[
           { key: undefined, label: "Single color" },
-          ...columns.map(({ name, udt_name }) => ({
+          ...columns.map(({ name, udt_name, source }) => ({
             key: name,
+            label: source?.label || name,
             subLabel: udt_name,
           })),
         ]}
         onChange={(name) => {
-          if (name === columnName) return;
+          if (name === columnName) {
+            return;
+          }
           setColumnName(name);
           setConditions(
             name === conditionalMode?.columnName ?
               (conditionalMode?.conditions ?? [])
-            : [],
+            : getTableColorRules(
+                columns.find((column) => column.name === name)?.source,
+              ),
           );
         }}
       />
@@ -211,4 +236,47 @@ export const MapLayerColorRules = ({
       )}
     </FlexCol>
   );
+};
+
+const getTableColorRules = (
+  column: Pick<ColumnConfig, "name" | "style"> | undefined,
+): ColorRule[] => {
+  const { style, name } = column ?? {};
+  if (
+    style?.type !== "Conditional" ||
+    (style.column && style.column !== name)
+  ) {
+    return [];
+  }
+
+  /* Map rules match exact values. Expand IN lists and skip ranges. */
+  return style.conditions.flatMap((rule) => {
+    const values =
+      rule.operator === "=" ? [rule.condition]
+      : rule.operator === "in" ? rule.condition
+      : rule.operator === "null" ? [null]
+      : [];
+    const colorArr = getRuleColor({ ...style.defaultStyle, ...rule });
+    if (!colorArr) {
+      return [];
+    }
+    return values.flatMap((condition) => {
+      const value = toMapColorRuleValue(condition);
+      return value === undefined ? [] : [{ value, colorArr }];
+    });
+  });
+};
+
+const getRuleColor = ({
+  textColor,
+  borderColor,
+  chipColor,
+  cellColor,
+}: ChipStyle): DeckGlColor | undefined => {
+  for (const color of [textColor, borderColor, chipColor, cellColor]) {
+    const rgb = color && parseColor(resolveColor(color))?.rgb();
+    if (rgb && rgb.opacity) {
+      return [rgb.r, rgb.g, rgb.b, Math.round(rgb.opacity * 255)];
+    }
+  }
 };

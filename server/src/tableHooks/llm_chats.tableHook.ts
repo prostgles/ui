@@ -69,20 +69,13 @@ export const llmChatsTableHooks: TableHooks<DBGeneratedSchema> = {
 
           if (toolsToAllow.length) {
             toolsToAllow = Array.from(new Set(toolsToAllow));
-            const tools = await dbx.mcp_server_tools.find({
-              server_name: "db",
-              name: { $in: toolsToAllow },
-            });
-            if (tools.length !== toolsToAllow.length) {
-              throw new Error("Some tools not found");
-            }
             await dbx.llm_chats_allowed_mcp_tools.insertMany(
-              tools.map((tool) => ({
+              toolsToAllow.map((tool_name) => ({
                 chat_id: row.id,
-                tool_id: tool.id,
-                server_name: tool.server_name,
+                tool_name,
+                server_name: "db",
                 auto_approve:
-                  tool.name === "get_existing_tables_schema" ?
+                  tool_name === "get_existing_tables_schema" ?
                     true
                   : (dataAccess?.auto_approve ?? false),
               })),

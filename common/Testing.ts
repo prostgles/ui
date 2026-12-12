@@ -377,6 +377,7 @@ export const COMMANDS = {
   "Login.error": "",
   AskLLMAccessControl: "",
   "AskLLMAccessControl.AllowAll": "",
+  "AskLLMAccessControl.McpTools": "",
   "Chat.messageList": "",
   "Chat.sendWrapper": "",
   "Chat.send": "",

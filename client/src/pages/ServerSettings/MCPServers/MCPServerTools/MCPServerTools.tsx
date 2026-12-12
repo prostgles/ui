@@ -43,13 +43,14 @@ export const MCPServerTools = ({
       data-command="MCPServerTools"
       className="gap-p25 flex-row-wrap o-auto no-scroll-bar"
     >
-      {toolsSortedByReadonly.map((tool, i) => {
+      {toolsSortedByReadonly.map((tool) => {
         const allowedTool = llm_chats_allowed_mcp_tools?.find(
-          (at) => at.tool_id === tool.id,
+          ({ server_name, tool_name }) =>
+            server_name === server.name && tool_name === tool.name,
         );
         return (
           <Chip
-            key={`${tool.name}${i}`}
+            key={tool.name}
             title={tool.description}
             className={"pointer " + (allowedTool ? "noselect" : "")}
             leftIcon={
@@ -79,7 +80,7 @@ export const MCPServerTools = ({
                 async () => {
                   const checked = !allowedTool;
                   await onToggleTools(
-                    [tool.id],
+                    [tool.name],
                     checked ? "approve" : "remove",
                   );
                 }

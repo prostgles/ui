@@ -18,11 +18,13 @@ import { loadGeneratedWorkspacesFunction } from "./loadGeneratedWorkspaces/loadG
 import { userServerFunctions } from "./userServerFunctions/userServerFunctions";
 import { getConnectionUser } from "@src/ConnectionManager/getConnectionUser";
 import { userInviteFunctions } from "./userInviteFunctions";
+import { accessRuleFunctions } from "./updateAccessRule";
 
 export const stateServerFunctions = {
   ...userServerFunctions,
   ...stateServerAdminFunctions,
   ...userInviteFunctions,
+  accessRules: accessRuleFunctions,
   anyUser: defineFunctionGroup({
     userFilter: {},
     functions: {

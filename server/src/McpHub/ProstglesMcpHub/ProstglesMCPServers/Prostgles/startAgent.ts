@@ -118,15 +118,11 @@ export const startAgent = async (
   try {
     if (toolsWithInfo?.length) {
       await dbs.llm_chats_allowed_mcp_tools.insertMany(
-        toolsWithInfo.map(({ id, server_name, configId }) => {
-          return {
-            chat_id: agentChat.id,
-            tool_id: id,
-            server_name,
-            auto_approve: autoApproveAllTools,
-            server_config_id: configId ?? null,
-          } satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"];
-        }),
+        toolsWithInfo.map(({ grant }) => ({
+          ...grant,
+          chat_id: agentChat.id,
+          auto_approve: autoApproveAllTools,
+        })) satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"][],
         { onConflict: "DoUpdate" },
       );
     }

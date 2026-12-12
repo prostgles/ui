@@ -9,9 +9,53 @@ import type { DBSConnectionInfo } from "../electronConfig";
 export const getTableConfigMigrations = (stateConnection: DBSConnectionInfo) =>
   ({
     silentFail: false,
-    version: 12,
+    version: 14,
     onMigrate: async ({ db, oldVersion }) => {
       console.warn("Migrating from version: ", oldVersion);
+
+      if (oldVersion !== undefined && oldVersion < 14) {
+        const chatsWithoutConnectionQuery =
+          "SELECT id, user_id, name FROM llm_chats WHERE connection_id IS NULL";
+        if (await db.oneOrNone(`${chatsWithoutConnectionQuery} LIMIT 1`)) {
+          throw new Error(
+            `Cannot upgrade. Assign a valid connection_id to each chat returned by this state database query, then restart.\n${chatsWithoutConnectionQuery}`,
+          );
+        }
+      }
+
+      if (oldVersion !== undefined && oldVersion < 13) {
+        /* Replace tool IDs with names, discard mismatched grants and expire
+         * requests that predate configuration checks. */
+        const legacyToolId = await db.oneOrNone<{}>(`
+          SELECT column_name FROM information_schema.columns
+          WHERE table_schema = current_schema()
+            AND table_name = 'llm_chats_allowed_mcp_tools'
+            AND column_name = 'tool_id'
+        `);
+        if (legacyToolId) {
+          await db.none(`
+            ALTER TABLE llm_chats_allowed_mcp_tools ADD COLUMN tool_name TEXT;
+            UPDATE llm_chats_allowed_mcp_tools AS grant_row
+            SET tool_name = tool.name
+            FROM mcp_server_tools AS tool
+            WHERE tool.id = grant_row.tool_id AND tool.server_name = grant_row.server_name;
+
+            DELETE FROM llm_chats_allowed_mcp_tools AS grant_row
+            WHERE tool_name IS NULL OR (server_config_id IS NOT NULL AND NOT EXISTS (
+              SELECT FROM mcp_server_configs
+              WHERE id = grant_row.server_config_id AND server_name = grant_row.server_name
+            ));
+            ALTER TABLE llm_chats_allowed_mcp_tools
+              ALTER COLUMN tool_name SET NOT NULL, DROP COLUMN tool_id;
+            ALTER TABLE mcp_server_tools DROP COLUMN id;
+            ALTER TABLE mcp_server_tools
+              ADD CONSTRAINT mcp_server_tools_pkey PRIMARY KEY USING INDEX unique_server_name_tool_name;
+
+            UPDATE mcp_tool_approval_requests SET response = 'timed-out', updated = NOW()
+            WHERE response IS NULL;
+          `);
+        }
+      }
 
       if (oldVersion !== undefined && oldVersion < 12) {
         await db.none(`

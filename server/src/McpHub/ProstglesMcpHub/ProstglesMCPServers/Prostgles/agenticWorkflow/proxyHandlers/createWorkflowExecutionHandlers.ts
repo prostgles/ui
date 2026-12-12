@@ -92,7 +92,12 @@ export const createWorkflowExecutionHandlers = async <
 
     const toolsWithInfo =
       tools &&
-      (await getValidatedMcpServerToolsAllowed(dbs, tools, mcpServerConfigs));
+      (await getValidatedMcpServerToolsAllowed(
+        dbs,
+        tools,
+        mcpServerConfigs,
+        userId,
+      ));
 
     const agentHandler = (input: string, requestTimestamp: Date) => {
       const run = () => {
@@ -138,6 +143,7 @@ export const createWorkflowExecutionHandlers = async <
       dbs,
       orchestrationTools,
       definition_override?.orchestratorMcpServerConfigs,
+      userId,
     ));
 
   return {

@@ -17,7 +17,7 @@ export const MCPServersToolbar = ({
 }) => {
   const { dbs } = usePrglCore();
   const globalSettings = dbs.global_settings.useSubscribeOne();
-  const { options, tools } = useMcpToolsSelectOptions();
+  const options = useMcpToolsSelectOptions();
 
   return (
     <>
@@ -60,8 +60,10 @@ export const MCPServersToolbar = ({
           }}
           value={undefined}
           fullOptions={options}
-          onChange={(id) => {
-            setSelectedServer(tools?.find((t) => t.id === id)?.server_name);
+          onChange={(key) => {
+            setSelectedServer(
+              options.find((option) => option.key === key)?.server_name,
+            );
           }}
         />
       </FlexRow>

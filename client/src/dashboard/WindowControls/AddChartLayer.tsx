@@ -33,14 +33,20 @@ export const AddChartLayer = (props: MapLayerManagerProps) => {
           return chartCols.map((c) => ({
             key: `${t.name}.${c.name}`,
             tableName: t.name,
+            tableLabel: t.label || t.name,
             column: c.name,
+            columnLabel: c.label || c.name,
             icon: t.icon,
           }));
         }
         return undefined;
       })
       .filter(isDefined)
-      .sort((a, b) => a.key.localeCompare(b.key));
+      .sort(
+        (a, b) =>
+          a.tableLabel.localeCompare(b.tableLabel) ||
+          a.columnLabel.localeCompare(b.columnLabel),
+      );
   }, [tables, isMap]);
 
   return (
@@ -55,8 +61,8 @@ export const AddChartLayer = (props: MapLayerManagerProps) => {
         }}
         fullOptions={chartTables.map((t) => ({
           key: t.key,
-          label: t.tableName,
-          subLabel: t.column,
+          label: t.tableLabel,
+          subLabel: t.columnLabel,
           leftContent: (
             <SvgIcon className="text-1" icon={t.icon || "Table"} size={20} />
           ),

@@ -28,8 +28,8 @@ export const MCPServerHeaderCheckbox = ({
     enabled,
   } = mcpServer;
   const { llm_chats_allowed_mcp_tools, chatId } = chatContext ?? {};
-  const toolsAllowed = llm_chats_allowed_mcp_tools?.filter((at) =>
-    mcpServerTools.some((t) => t.id === at.tool_id),
+  const toolsAllowed = llm_chats_allowed_mcp_tools?.filter(
+    (grant) => grant.server_name === mcpServer.name,
   );
   const someToolsAllowed = !!toolsAllowed?.length;
   const name = mcpServer.name;
@@ -45,12 +45,12 @@ export const MCPServerHeaderCheckbox = ({
     void onErrorAlert(async () => {
       if (someToolsAllowed) {
         await onToggleTools(
-          toolsAllowed.map((t) => t.tool_id),
+          toolsAllowed.map((t) => t.tool_name),
           "remove",
         );
       } else {
         await onToggleTools(
-          mcpServerTools.map((t) => t.id),
+          mcpServerTools.map((t) => t.name),
           "approve",
         );
       }
@@ -110,7 +110,7 @@ export const MCPServerHeaderCheckbox = ({
 
       {isDefined(chatId) && (
         <MCPServerToolsGroupToggle
-          llm_chats_allowed_mcp_tools={llm_chats_allowed_mcp_tools}
+          allowedTools={toolsAllowed}
           onToggleTools={onToggleTools}
           tools={mcpServerTools}
         />

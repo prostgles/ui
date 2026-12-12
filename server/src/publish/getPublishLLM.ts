@@ -1,9 +1,19 @@
 import type { getAllowedLlmIds } from "../ConnectionManager/fetchUserAccessControlRules";
-import { USER_TYPES } from "@common/authTypesAndConstants";
+import {
+  canManageBusinessAccess,
+  USER_TYPES,
+} from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
 import type { Publish } from "prostgles-server/dist/PublishParser/PublishParser";
 import { getPublishLlmChats } from "./getPublishLlmChats";
+import type { DBS } from "@src/index";
+import {
+  getAvailableMcpToolFilter,
+  isMcpToolAllowed,
+  getMcpToolAccessFilter,
+} from "@src/McpHub/getMcpToolAccessFilter";
+import { getMcpToolGrantFilter } from "@src/McpHub/getMcpToolGrantFilter";
 
 export const getPublishLLM = (
   user_id: string,
@@ -21,6 +31,28 @@ export const getPublishLLM = (
       },
     },
   } as const;
+
+  const validateMcpChatGrant = async ({
+    row,
+    dbx,
+  }: {
+    row: DBSSchema["llm_chats_allowed_mcp_tools"];
+    dbx: DBS;
+  }) => {
+    const chat = await dbx.llm_chats.findOne(
+      { id: row.chat_id, user_id },
+      { select: { connection_id: 1 } },
+    );
+    if (!chat) {
+      throw new Error("Chat not found");
+    }
+    const access = await getMcpToolAccessFilter(dbx, { ...chat, userType });
+    if (!(await isMcpToolAllowed(dbx, access, row))) {
+      throw new Error(
+        "MCP tool and configuration are not allowed on this connection",
+      );
+    }
+  };
 
   const result = {
     llm_providers: isAdmin && {
@@ -106,10 +138,6 @@ export const getPublishLLM = (
         fields: "*",
         forcedFilter,
       },
-      update: {
-        fields: "*",
-        forcedFilter,
-      },
     },
     mcp_servers:
       isAdmin ?
@@ -139,11 +167,17 @@ export const getPublishLLM = (
             },
           },
         },
+    /* List tools across connections and check grants per chat connection. */
     mcp_server_tools:
       isAdmin ? "*" : (
         {
           select: {
             fields: "*",
+            forcedFilter: getAvailableMcpToolFilter(
+              canManageBusinessAccess(userType) ? null : (
+                getMcpToolGrantFilter(userType)
+              ),
+            ),
           },
         }
       ),
@@ -161,11 +195,13 @@ export const getPublishLLM = (
       insert: {
         fields: "*",
         checkFilter: userOwnsRelatedChat,
+        postValidate: isAdmin ? undefined : validateMcpChatGrant,
       },
       update: {
         fields: "*",
         forcedFilter: userOwnsRelatedChat,
         checkFilter: userOwnsRelatedChat,
+        postValidate: isAdmin ? undefined : validateMcpChatGrant,
       },
       delete: {
         filterFields: "*",

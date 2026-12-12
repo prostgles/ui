@@ -68,7 +68,7 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
             title: "MCP Servers are disabled",
           })}
         >
-          {chatId && llm_chats_allowed_mcp_tools && (
+          {chatId && !!llm_chats_allowed_mcp_tools?.length && (
             <Btn
               variant="faded"
               data-command="MCPServers.toggleAutoApprove"
@@ -79,10 +79,10 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
               onClickPromise={async () => {
                 await dbs.llm_chats_allowed_mcp_tools.update(
                   {
-                    chat_id: chatId,
-                    tool_id: {
-                      $in: llm_chats_allowed_mcp_tools.map((t) => t.tool_id),
-                    },
+                    $or: llm_chats_allowed_mcp_tools.map((grant) => ({
+                      ...grant,
+                      chat_id: chatId,
+                    })),
                   },
                   { auto_approve: !someToolsAutoApproved },
                 );

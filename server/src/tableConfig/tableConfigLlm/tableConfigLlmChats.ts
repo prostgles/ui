@@ -36,7 +36,7 @@ export const tableConfigLlmChats: TableConfig<{ en: 1 }> = {
       id: `INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY`,
       name: `TEXT NOT NULL DEFAULT 'New chat'`,
       user_id: `UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE`,
-      connection_id: `UUID REFERENCES connections(id) ON DELETE CASCADE`,
+      connection_id: `UUID NOT NULL REFERENCES connections(id) ON DELETE CASCADE`,
       parent_chat_id: {
         sqlDefinition: `INTEGER REFERENCES llm_chats(id) ON DELETE SET NULL`,
         info: {

@@ -82,21 +82,6 @@ export type WorkspaceSyncItem = SyncDataItem<
 
 export type UserData = Omit<DBSSchema["users"], "password">;
 
-/**
- * A user group is defined by a filter
- */
-export type UserFilter = Record<keyof UserData, any>;
-
-export type UserGroupData = {
-  id: string;
-  filter: UserFilter;
-};
-export type UserTypeData = {
-  id: string;
-};
-
-export type AccessControlUserTypes = DBSSchema["access_control_user_types"];
-
 export type Backups = DBSSchema["backups"];
 
 export type LoadedSuggestions = {

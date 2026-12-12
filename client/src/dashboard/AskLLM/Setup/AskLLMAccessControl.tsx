@@ -10,16 +10,19 @@ import { SectionHeader } from "../../AccessControl/AccessControlRuleEditor";
 import type { ValidEditedAccessRuleState } from "../../AccessControl/useEditedAccessRule";
 import { useLLMSetup } from "./LLMSetupProvider";
 import { SetupLLMCredentials } from "./SetupLLMCredentials";
+import { McpToolGrantSelect } from "./McpToolGrantSelect";
 
 export const AskLLMAccessControl = ({
   editedRule,
+  connectionId,
 }: {
   editedRule: ValidEditedAccessRuleState | undefined;
+  connectionId: string;
 }) => {
   const rule = editedRule?.newRule ?? editedRule?.rule;
   const state = useLLMSetup();
   const { credentials, prompts } = state;
-  const isAllowed = Boolean(rule?.allowed_credential_ids?.length);
+  const isAllowed = Boolean(rule?.access_control_llm_credentials?.length);
   const budget = rule?.llm_budget;
 
   return (
@@ -55,8 +58,8 @@ export const AskLLMAccessControl = ({
                   className: "ml-auto",
                   onClick: () => {
                     editedRule?.onChange({
-                      allowed_credential_ids: [],
-                      allowed_prompt_ids: [],
+                      access_control_llm_credentials: [],
+                      access_control_llm_prompts: [],
                     });
                   },
                 },
@@ -75,7 +78,11 @@ export const AskLLMAccessControl = ({
               <Select
                 label="Allowed credentials"
                 multiSelect={true}
-                value={rule?.allowed_credential_ids ?? []}
+                value={
+                  rule?.access_control_llm_credentials?.map(
+                    ({ credential_id }) => credential_id,
+                  ) ?? []
+                }
                 fullOptions={
                   credentials?.map(({ id, name, provider_id }) => ({
                     key: id,
@@ -83,33 +90,54 @@ export const AskLLMAccessControl = ({
                     subLabel: provider_id,
                   })) ?? []
                 }
-                onChange={(allowed_credential_ids) =>
-                  editedRule?.onChange({ allowed_credential_ids })
+                onChange={(credentialIds) =>
+                  editedRule?.onChange({
+                    access_control_llm_credentials: credentialIds.map(
+                      (credential_id) => ({ credential_id }),
+                    ),
+                  })
                 }
               />
               <Select
                 label="Allowed chat prompts"
                 multiSelect={true}
-                value={rule?.allowed_prompt_ids ?? []}
+                value={
+                  rule?.access_control_llm_prompts?.map(
+                    ({ prompt_id }) => prompt_id,
+                  ) ?? []
+                }
                 fullOptions={
                   prompts?.map(({ id, name }) => ({ key: id, label: name })) ??
                   []
                 }
-                onChange={(allowed_prompt_ids) =>
-                  editedRule?.onChange({ allowed_prompt_ids })
+                onChange={(promptIds) =>
+                  editedRule?.onChange({
+                    access_control_llm_prompts: promptIds.map((prompt_id) => ({
+                      prompt_id,
+                    })),
+                  })
+                }
+              />
+              <McpToolGrantSelect
+                connectionId={connectionId}
+                grants={rule?.access_control_mcp_tools ?? []}
+                onChange={(access_control_mcp_tools) =>
+                  editedRule?.onChange({ access_control_mcp_tools })
                 }
               />
               <Btn
                 data-command="AskLLMAccessControl.AllowAll"
                 onClick={() =>
                   editedRule?.onChange({
-                    allowed_credential_ids:
-                      credentials?.map(({ id }) => id) ?? [],
-                    allowed_prompt_ids: prompts?.map(({ id }) => id) ?? [],
+                    access_control_llm_credentials:
+                      credentials?.map(({ id }) => ({ credential_id: id })) ??
+                      [],
+                    access_control_llm_prompts:
+                      prompts?.map(({ id }) => ({ prompt_id: id })) ?? [],
                   })
                 }
               >
-                Allow all
+                Allow all credentials and prompts
               </Btn>
               <FormField
                 type="number"

@@ -7,6 +7,7 @@ import {
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   appendFileSync,
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -1679,12 +1680,25 @@ test("llmCredentials syncs multiple named keys atomically and chat creation refe
       },
     ]);
     /* A different key and concurrent chats share the remaining three cents. */
-    await state.db.access_control!.update(
-      {
-        $existsJoined: { access_control_user_types: { user_type: "default" } },
-      },
-      { allowed_credential_ids: [original.id] },
-    );
+    const credentialGrants =
+      await state.db.access_control_llm_credentials!.find({
+        $existsJoined: {
+          access_control: {
+            $existsJoined: {
+              access_control_user_types: { user_type: "default" },
+            },
+          },
+        },
+      });
+    for (const { access_control_id, credential_id } of credentialGrants) {
+      await state.methods!.updateAccessRule!({
+        accessControlId: access_control_id,
+        credentials: {
+          add: [{ credential_id: original.id }],
+          remove: [{ credential_id }],
+        },
+      });
+    }
     const otherChat = await reader.db.llm_chats!.insert(
       {
         connection_id: connection.id,
@@ -2458,6 +2472,8 @@ test("runs a generated config project with temporary databases and Docker Compos
       ],
       { cwd: testRoot },
     );
+    /* Reproduce deployments that stage project files as owner-readable only. */
+    chmodSync(join(appRoot, "src/services/myService/src/Dockerfile"), 0o600);
     copyFileSync(packageArchive, join(appRoot, "prostgles.tgz"));
     copyFileSync(join(appRoot, ".env.example"), join(appRoot, ".env"));
     const packageFile = join(appRoot, "package.json");

@@ -2378,10 +2378,10 @@ test.describe("Main test", () => {
     );
     await runDbsSql(
       page,
-      `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_id, server_config_id)
-       SELECT $1, server_name, id, $2 FROM mcp_server_tools
-       WHERE server_name = 'web' AND name = 'fetch'
-       ON CONFLICT (chat_id, tool_id) DO UPDATE SET server_config_id = EXCLUDED.server_config_id`,
+      `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_name, server_config_id)
+       VALUES ($1, 'web', 'fetch', $2)
+       ON CONFLICT (chat_id, server_name, tool_name)
+       DO UPDATE SET server_config_id = EXCLUDED.server_config_id`,
       [parentChat.id, chatConfig.id],
     );
 

@@ -3,6 +3,7 @@ import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
 import {
   getAllowedLlmIds,
   getUserAccessControlRuleFilter,
+  llmCredentialAndPromptSelect,
 } from "@src/ConnectionManager/fetchUserAccessControlRules";
 import type { DBS } from "../..";
 
@@ -17,13 +18,11 @@ export const getChatCredentialAccess = async (
   if (userType === USER_TYPES.ADMIN) {
     return { credentialFilter: {}, budgets: [] };
   }
-  if (!chat.connection_id) throw new Error("Chat connection required");
   const rules = await dbs.access_control.find(
     getUserAccessControlRuleFilter(userType, chat.connection_id),
     {
       select: {
-        allowed_credential_ids: 1,
-        allowed_prompt_ids: 1,
+        ...llmCredentialAndPromptSelect,
         llm_budget: 1,
       },
     },

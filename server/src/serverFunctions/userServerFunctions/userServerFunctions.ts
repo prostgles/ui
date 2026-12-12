@@ -14,11 +14,11 @@ import {
 import { askLLM, type LLMMessage, stopAskLLM } from "../askLLM/askLLM";
 import { getActiveChatFilter } from "../askLLM/agentFailure";
 import { getFullPrompt } from "../askLLM/getFullPrompt";
-import {
-  getAdvertisedChatTools,
-  getLLMToolsAllowedInThisChat,
-} from "../askLLM/getLLMToolsAllowedInThisChat";
+import { getAdvertisedChatTools } from "../askLLM/getAdvertisedChatTools";
+import { getLLMToolsAllowedInThisChat } from "../askLLM/getLLMToolsAllowedInThisChat";
 import { approveToolUse } from "./approveToolUse";
+import { getMcpToolAccessFilter } from "@src/McpHub/getMcpToolAccessFilter";
+import { getMcpToolOptions } from "@src/McpHub/getMcpToolOptions";
 
 export const userServerFunctions = {
   normalUser: {
@@ -248,13 +248,27 @@ export const userServerFunctions = {
             user_id: user.id,
           });
           if (!chat) throw "Invalid chat";
-          const connectionId = chat.connection_id;
-          if (!connectionId) throw "Chat connection_id not found";
           const allowedTools = await getLLMToolsAllowedInThisChat({
             chat,
             dbs,
           });
           return getAdvertisedChatTools(allowedTools, chat);
+        },
+      }),
+      getMcpToolOptions: defineFunction({
+        unrestrictedDbAccess: true,
+        input: { connectionId: "string" },
+        run: async ({ connectionId }, { dbo: dbs, user }) => {
+          if (!connectionId) {
+            return [];
+          }
+          return getMcpToolOptions(
+            dbs,
+            await getMcpToolAccessFilter(dbs, {
+              userType: user.type,
+              connection_id: connectionId,
+            }),
+          );
         },
       }),
     },

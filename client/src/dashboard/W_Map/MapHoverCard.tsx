@@ -11,6 +11,7 @@ import { SmartCardColumn } from "../SmartCard/SmartCardColumn";
 import { inlineCardLabelStyle } from "../SmartCard/getSectionedCardColumns";
 import type { W_MapProps } from "./W_Map";
 import type { MapHoverData } from "./onMapHover";
+import "./MapHoverCard.css";
 
 export const MapHoverCard = ({
   prgl,
@@ -24,11 +25,13 @@ export const MapHoverCard = ({
       fullData={{ rows: [data.row], index: 0 }}
       cardMode="summary"
       variant="col"
+      className="ai-stretch"
+      contentClassname="MapHoverFields"
       showViewEditBtn={false}
       flat={false}
       style={{ boxShadow: "none", border: 0 }}
     />
-  : <div className="flex-col gap-p5 p-p5">
+  : <div className="MapHoverFields gap-p5 p-p5">
       {data.fields.map(([name, value], index) => (
         <SmartCardColumn
           key={index}

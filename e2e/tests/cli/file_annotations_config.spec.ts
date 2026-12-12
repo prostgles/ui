@@ -2700,9 +2700,10 @@ module.exports.onMount = ({ dbo, context }) => {
     const jobSummaryCard = jobDetails.locator(".SmartCard");
     await expect(jobSummaryCard).toBeVisible();
     await expect(jobSummaryCard).not.toHaveCSS("border-top-left-radius", "0px");
-    await expect(
-      jobSummaryCard.getByTitle("Queued", { exact: true }).getByRole("button"),
-    ).toContainText("48min");
+    const queuedAge = jobSummaryCard
+      .getByTitle("Queued", { exact: true })
+      .getByRole("button");
+    await expect(queuedAge).toContainText("48min");
     await expect(jobSummaryCard).not.toContainText("Extract file text");
     await expect(
       jobSummaryCard.getByText("running", { exact: true }).locator(".."),
@@ -2722,7 +2723,10 @@ module.exports.onMount = ({ dbo, context }) => {
     await expect(runningStopwatch).toHaveText(/\d+\.\ds$/);
     await expect(runningStopwatch).not.toContainText("48m");
     const runningDuration = await runningStopwatch.innerText();
+    /* Ages that show seconds advance while the card stays open. */
+    const displayedQueuedAge = await queuedAge.innerText();
     await page.clock.fastForward(2_000);
+    await expect(queuedAge).not.toHaveText(displayedQueuedAge);
     await expect(runningStopwatch).not.toHaveText(runningDuration);
     await expect(
       jobDetails.getByRole("button", { name: "View JSON", exact: true }),

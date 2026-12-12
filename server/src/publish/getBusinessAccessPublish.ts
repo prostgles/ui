@@ -13,15 +13,6 @@ export const getBusinessAccessPublish = (
   userId: string,
   { credentialIds, promptIds }: ReturnType<typeof getAllowedLlmIds>,
 ) => {
-  const validateLlmGrants = (rule: DBSSchema["access_control"]) => {
-    if (
-      rule.allowed_credential_ids.some((id) => !credentialIds.includes(id)) ||
-      rule.allowed_prompt_ids.some((id) => !promptIds.includes(id))
-    )
-      throw new Error(
-        "Only granted AI credentials and prompts can be delegated",
-      );
-  };
   const relatedRuleFilter = {
     $existsJoined: { access_control: nonStateDbNonRunSqlAccessRuleFilter },
   } as const;
@@ -44,10 +35,7 @@ export const getBusinessAccessPublish = (
           "dbPermissions",
           "dbsPermissions",
           "llm_budget",
-          "allowed_credential_ids",
-          "allowed_prompt_ids",
         ],
-        postValidate: ({ row }) => validateLlmGrants(row),
         requiredNestedInserts: [
           { ftable: "access_control_connections", minRows: 1, maxRows: 1 },
         ],
@@ -58,15 +46,11 @@ export const getBusinessAccessPublish = (
           dbPermissions: 1,
           dbsPermissions: 1,
           llm_budget: 1,
-          allowed_credential_ids: 1,
-          allowed_prompt_ids: 1,
         },
         forcedFilter: nonStateDbNonRunSqlAccessRuleFilter,
         checkFilter: nonStateDbNonRunSqlAccessRuleFilter,
-        postValidate: async ({ row, dbx }) => {
-          validateLlmGrants(row);
-          await validateBusinessRuleWorkspaces(row, dbx);
-        },
+        postValidate: ({ row, dbx }) =>
+          validateBusinessRuleWorkspaces(row, dbx),
       },
       delete: {
         filterFields: "*",
@@ -126,6 +110,34 @@ export const getBusinessAccessPublish = (
               "Function must belong to a connection using this rule",
             );
         },
+      },
+      delete: { filterFields: "*", forcedFilter: relatedRuleFilter },
+    },
+    /* Limit delegation to the business admin's credentials and prompts. */
+    access_control_llm_credentials: {
+      select: { fields: "*", forcedFilter: relatedRuleFilter },
+      insert: {
+        fields: ["access_control_id", "credential_id"],
+        checkFilter: {
+          ...relatedRuleFilter,
+          credential_id: { $in: credentialIds },
+        },
+      },
+      delete: { filterFields: "*", forcedFilter: relatedRuleFilter },
+    },
+    access_control_llm_prompts: {
+      select: { fields: "*", forcedFilter: relatedRuleFilter },
+      insert: {
+        fields: ["access_control_id", "prompt_id"],
+        checkFilter: { ...relatedRuleFilter, prompt_id: { $in: promptIds } },
+      },
+      delete: { filterFields: "*", forcedFilter: relatedRuleFilter },
+    },
+    access_control_mcp_tools: {
+      select: { fields: "*", forcedFilter: relatedRuleFilter },
+      insert: {
+        fields: "*",
+        checkFilter: relatedRuleFilter,
       },
       delete: { filterFields: "*", forcedFilter: relatedRuleFilter },
     },
