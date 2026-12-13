@@ -205,7 +205,14 @@ const getJobsTableOptions = (
       },
     },
     progress_message: { label: "Progress message", width: 260 },
-    progress_numeric: { label: "Progress", width: 180 },
+    progress_numeric: {
+      label: "Progress",
+      width: 180,
+      defaultRenderAs: {
+        type: "Internal",
+        params: { component: "JobProgress" },
+      },
+    },
     attempts: { label: "Attempts", width: 100 },
     created_at: { label: "Queued", width: 160, renderAs: jobAgeFormat },
     [jobQueuedAgoColumn.name]: {

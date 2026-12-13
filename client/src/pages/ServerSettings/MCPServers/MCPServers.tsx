@@ -3,7 +3,7 @@ import { FlexCol } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
 import { mdiCheck, mdiCheckAll } from "@mdi/js";
 import { usePromise } from "prostgles-client";
-import React, { useState } from "react";
+import React from "react";
 import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
 import { SmartCardList } from "../../../dashboard/SmartCardList/SmartCardList";
 import type { ColumnSort } from "@common/ColumnConfig/ColumnConfig";
@@ -40,8 +40,6 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
     (t) => t.auto_approve,
   );
 
-  const [loaded, setLoaded] = useState(false);
-
   if (chatId && !chatContext) {
     return null;
   }
@@ -51,10 +49,6 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
       <FlexCol
         className="p-1 pt-0 min-w-0 f-1 max-w-800"
         data-command="MCPServers"
-        style={{
-          opacity: loaded ? 1 : 0,
-          transition: "opacity 0.2s ease-in-out",
-        }}
       >
         <MCPServersHeader envInfo={envInfo} />
         <MCPServersToolbar
@@ -110,9 +104,6 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
             orderBy={orderByEnabledAndName}
             fieldConfigs={fieldConfigs}
             enableListAnimations={true}
-            onSetData={() => {
-              setLoaded(true);
-            }}
             getRowFooter={(r) => (
               <MCPServerFooterActions
                 mcp_server={r}

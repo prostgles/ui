@@ -36,6 +36,7 @@ import {
 } from "../../RenderColumn/StyledTableColumn";
 
 import { FileAnnotationViewer } from "../../ManagedColumn/FileAnnotationViewer";
+import { JobProgress } from "../../ManagedColumn/JobProgress";
 import { JobTarget } from "../../ManagedColumn/JobTarget";
 import { AlertFieldSummary } from "../../ManagedColumn/Alerts/AlertFieldSummary";
 import { ActionColumns } from "./ActionColumns";
@@ -292,6 +293,9 @@ export const DISPLAY_FORMATS: {
 
       if (params.component === "AuditExecutionName") {
         return <AuditExecutionName row={row} />;
+      }
+      if (params.component === "JobProgress") {
+        return <JobProgress job={row} />;
       }
       if (params.component === "JobTarget") {
         return <JobTarget job={row} />;

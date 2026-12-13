@@ -10,7 +10,10 @@ import type {
   NestedDisplay,
 } from "@common/ColumnConfig/ColumnConfig";
 import { getLinkedRecordsFilter } from "./getLinkedRecordsFilter";
-import { NestedColumnRenderRecords } from "./NestedColumnRenderRecords";
+import {
+  getLinkedRecordsTitle,
+  NestedColumnRenderRecords,
+} from "./NestedColumnRenderRecords";
 import { NestedColumnRenderTimechart } from "./NestedColumnRenderTimechart";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { excludeFkeyActions } from "../../tableUtils/excludeFkeyActions";
@@ -106,10 +109,7 @@ export const NestedColumnRender = ({
       filter && {
         ...filter,
         rootTableName,
-        popupTitle:
-          child ?
-            `${child.label || child.info?.label || child.name}: ${table.label}`
-          : column.label || column.name,
+        popupTitle: getLinkedRecordsTitle(child ?? column, table),
       }
     );
   };

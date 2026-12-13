@@ -18,9 +18,9 @@ input.pdf-viewer-search__input {
 
 ::highlight(pdf-viewer-search) {
   color: transparent;
-  background-color: rgb(255 212 59 / 72%);
+  background-color: rgb(255 212 59 / 45%);
 }
 ::highlight(pdf-viewer-search-active) {
   color: transparent;
-  background-color: rgb(255 107 0 / 90%);
+  background-color: rgb(255 107 0 / 55%);
 }

@@ -5966,6 +5966,11 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     await expect(costCell).not.toContainText("Open cost"); // Auto labels omit the single header.
     await costButton.click();
     const popup = page.getByTestId("Popup.content").last();
+    const popupHeading = page
+      .getByTestId("Popup.header")
+      .last()
+      .getByRole("heading", { level: 4 });
+    await expect(popupHeading).toHaveText("Open cost: Tasks");
     await expect(popup).toContainText("Open one");
     await expect(popup).toContainText("Open two");
     await expect(popup).not.toContainText("Closed one");
@@ -5987,6 +5992,7 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     );
     await expect(entityButtons.locator("button")).toHaveCount(0);
     await alice.getByTestId("LinkedColumn.ViewAll").click();
+    await expect(popupHeading).toHaveText("Tasks");
     await expect(popup).toContainText("Open two"); // Beyond the nested limit.
     await expect(popup).not.toContainText("Closed one");
     await expect(popup).not.toContainText("Bob closed");
@@ -6200,6 +6206,7 @@ test("nested presentation keeps formats, drill-down, groups and entity overflow 
     await expect(openGroup).toHaveCSS("background-color", "rgb(219, 234, 254)");
     await expect(openGroup.locator("button")).toHaveCount(0);
     await openGroup.click();
+    await expect(popupHeading).toHaveText("Grouped: Tasks");
     await expect(popup).toContainText("Open one");
     await expect(popup).toContainText("Open two");
     await expect(popup).not.toContainText("Closed one");
@@ -6850,6 +6857,15 @@ test("jobs batch mapped target references and open the linked record from the li
     const first = references.filter({ hasText: "Mapped target" });
     await expect(first).toBeVisible();
     expect(lookups).toContainEqual(expect.arrayContaining(targets));
+    const progress = page
+      .getByRole("row")
+      .filter({ hasText: "Mapped target" })
+      .getByRole("progressbar", { name: "Job progress" });
+    await expect(progress).toHaveText("2 / 2");
+    await expect(progress.locator(".CellBarchartFill")).toHaveAttribute(
+      "style",
+      /width: 100%;/,
+    );
     await first.click();
     const card = page.getByTestId("SmartCardList").locator(".SmartCard");
     await expect(card).toContainText("First target");

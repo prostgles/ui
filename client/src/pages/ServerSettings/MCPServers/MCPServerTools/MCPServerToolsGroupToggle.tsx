@@ -1,17 +1,17 @@
-import type { DBSSchema } from "@common/publishUtils";
 import { useOnErrorAlert } from "@components/AlertProvider";
 import { Checkbox } from "@components/Checkbox";
 import { FlexRow } from "@components/Flex";
 import React from "react";
 import type { MCPChatAllowedTools } from "../useMCPChatAllowedTools";
 import type { useMCPServerEnable } from "../MCPServerConfig/useMCPServerEnable";
+import type { MCPServerListTool } from "../useMCPServersListProps";
 
 export const MCPServerToolsGroupToggle = ({
   tools,
   allowedTools,
   onToggleTools,
 }: {
-  tools: DBSSchema["mcp_server_tools"][];
+  tools: MCPServerListTool[];
   allowedTools: MCPChatAllowedTools | undefined;
   onToggleTools: ReturnType<typeof useMCPServerEnable>["onToggleTools"];
 }) => {

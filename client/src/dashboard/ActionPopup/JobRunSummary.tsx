@@ -3,12 +3,7 @@ import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import { ProgressBar } from "@components/ProgressBar";
-import {
-  mdiCancel,
-  mdiCheckCircleOutline,
-  mdiCircleOutline,
-  mdiLoading,
-} from "@mdi/js";
+import { mdiCancel, mdiCheckCircleOutline } from "@mdi/js";
 import {
   isObject,
   validateJSONBObjectAgainstSchema,
@@ -31,7 +26,7 @@ export type SummaryRow = JobActionRow &
   Partial<Pick<JobRecord, (typeof jobSummaryColumns)[number]>>;
 
 export const JobRunSummary = ({ job }: { job: SummaryRow }) => {
-  const { status, progress_numeric: progress } = job;
+  const { status } = job;
   if (status === "failed") {
     return (
       <div role="status" aria-label={status}>
@@ -39,9 +34,9 @@ export const JobRunSummary = ({ job }: { job: SummaryRow }) => {
       </div>
     );
   }
-  const { title, description, icon, color } = getSummary(job);
-  const active = status === "running" || status === "pending";
-  const showProgress = active && progress && progress.total > 0;
+  const { title, description, icon, color, active, progress } = getSummary(job);
+  const percentage =
+    progress && Math.round((100 * progress.done) / progress.total);
   return (
     <FlexCol
       role="status"
@@ -50,35 +45,26 @@ export const JobRunSummary = ({ job }: { job: SummaryRow }) => {
       style={{ overflowWrap: "anywhere" }}
     >
       <FlexRow className="gap-p5">
-        <Icon path={icon} className={color} spin={active && 0.8} sizePx={18}>
-          {active ?
-            <g fill="currentColor">
-              <path d={mdiCircleOutline} opacity={0.2} />
-              <path d={icon} />
-            </g>
-          : undefined}
-        </Icon>
+        {icon && <Icon path={icon} className={`${color} f-0`} sizePx={18} />}
         {active ?
-          <span className="text-1">{title}</span>
+          <span className="text-1 skeleton">{title}</span>
         : <strong>{title}</strong>}
-        {showProgress && (
-          <strong className="ml-auto JobProgress">
-            {Math.round((100 * progress.done) / progress.total)}%
-          </strong>
+        {percentage !== undefined && (
+          <strong className="ml-auto JobProgress">{percentage}%</strong>
         )}
       </FlexRow>
       {description && <div className="text-1">{description}</div>}
-      {showProgress && (
+      {active && (
         <ProgressBar
           color="indigo"
           height={6}
           className="gap-0"
           role="progressbar"
           aria-label="Job progress"
-          aria-valuenow={progress.done}
-          aria-valuemax={progress.total}
-          value={progress.done}
-          totalValue={progress.total}
+          aria-valuenow={progress?.done}
+          aria-valuemax={progress?.total}
+          value={percentage ?? -1}
+          totalValue={100}
         />
       )}
     </FlexCol>
@@ -118,8 +104,8 @@ const getSummary = (job: SummaryRow) => {
     return { icon: mdiCancel, color: "text-1", title: "Cancelled" };
   }
   return {
-    icon: mdiLoading,
-    color: "JobProgress",
+    active: true,
+    progress: progress && progress.total > 0 ? progress : undefined,
     title:
       job.cancel_requested ? "Cancelling" : (
         message || (status === "pending" ? "Queued" : "Running")

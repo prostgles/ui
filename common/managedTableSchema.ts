@@ -89,6 +89,7 @@ export type InternalColumnFormat = {
       }
     | { component: "Alert"; field: AlertFieldName }
     | { component: "AuditExecutionName" }
+    | { component: "JobProgress" }
     | { component: "JobTarget" }
     | ({ component: "ActionColumns"; dataKey: string } & ActionColumnsParams);
 };

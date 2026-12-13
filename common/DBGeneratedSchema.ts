@@ -28,12 +28,14 @@ export type DBGeneratedSchema = {
       access_control_id: number;
       credential_id: number;
     };
+    
   };
   access_control_llm_prompts: {
     columns: {
       access_control_id: number;
       prompt_id: number;
     };
+    
   };
   access_control_mcp_tools: {
     columns: {
@@ -42,6 +44,7 @@ export type DBGeneratedSchema = {
       server_name: string;
       tool_name: string;
     };
+    
   };
   access_control_methods: {
     columns: {

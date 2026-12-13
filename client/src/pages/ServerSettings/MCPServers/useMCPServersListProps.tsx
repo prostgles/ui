@@ -1,4 +1,5 @@
 import type { DBSSchema } from "@common/publishUtils";
+import type { SelectTyped } from "prostgles-types";
 import React, { useMemo, useState } from "react";
 import type { DBS } from "../../../dashboard/Dashboard/DBS";
 import type { FieldConfig } from "../../../dashboard/SmartCard/SmartCard";
@@ -7,8 +8,19 @@ import { MCPServerTools } from "./MCPServerTools/MCPServerTools";
 import { useMCPChatAllowedTools } from "./useMCPChatAllowedTools";
 import { isDefined } from "@common/filterUtils";
 
+const toolFields = {
+  name: 1,
+  description: 1,
+  annotations: 1,
+} satisfies SelectTyped<DBSSchema["mcp_server_tools"]>;
+
+export type MCPServerListTool = Pick<
+  DBSSchema["mcp_server_tools"],
+  keyof typeof toolFields
+>;
+
 export type MCPServerWithToolAndConfigs = DBSSchema["mcp_servers"] & {
-  mcp_server_tools: DBSSchema["mcp_server_tools"][];
+  mcp_server_tools: MCPServerListTool[];
   mcp_server_configs: DBSSchema["mcp_server_configs"][];
   mcp_server_logs: DBSSchema["mcp_server_logs"][];
 };
@@ -70,17 +82,10 @@ export const useMCPServersListProps = (
         },
         {
           name: "mcp_server_tools",
-          select: {
-            id: 1,
-            name: 1,
-            description: 1,
-            annotations: 1,
-            /** TODO: fix nested joins in prostgles-server */
-            // llm_chats_allowed_mcp_tools: "*",
-          },
+          select: toolFields,
           renderMode: "valueNode",
           className: "o-unset",
-          render: (tools: DBSSchema["mcp_server_tools"][], server) => {
+          render: (tools: MCPServerListTool[], server) => {
             return (
               <MCPServerTools
                 server={server}

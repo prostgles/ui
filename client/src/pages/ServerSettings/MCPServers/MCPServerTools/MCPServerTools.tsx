@@ -8,6 +8,7 @@ import {
   useMCPServerEnable,
   type MCPServerChatContext,
 } from "../MCPServerConfig/useMCPServerEnable";
+import type { MCPServerListTool } from "../useMCPServersListProps";
 
 export const MCPServerTools = ({
   server,
@@ -18,7 +19,7 @@ export const MCPServerTools = ({
   server: DBSSchema["mcp_servers"] & {
     mcp_server_configs: DBSSchema["mcp_server_configs"][];
   };
-  tools: DBSSchema["mcp_server_tools"][];
+  tools: MCPServerListTool[];
   chatContext: MCPServerChatContext | undefined;
 } & Pick<Prgl, "dbs">) => {
   const { onToggleTools } = useMCPServerEnable({

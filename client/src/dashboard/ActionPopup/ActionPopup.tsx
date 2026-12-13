@@ -8,6 +8,7 @@ import {
   getJobControlMethods,
   getJobRunActionValue,
   getSingleJobOperation,
+  type JobActionValue,
 } from "@common/jobAction";
 import { getActionFunctionArgs } from "@common/resolveActionFunction";
 import Btn, { type BtnProps } from "@components/Btn";
@@ -18,7 +19,7 @@ import { JSONBSchema } from "@components/JSONBSchema/JSONBSchema";
 import { MarkdownWithPlugins } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
 import Popup from "@components/Popup/Popup";
 import { SvgIcon } from "@components/SvgIcon";
-import { mdiCheck, mdiPlay } from "@mdi/js";
+import { mdiCheck, mdiPlay, mdiReload } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
 import type {
@@ -142,15 +143,14 @@ export const ActionPopup = ({
   const actionButton = showActionButton && (
     <Btn
       key="primary"
-      iconPath={
-        buttonStyle?.icon || operation === "cancel" ? undefined : mdiPlay
-      }
-      iconNode={
-        buttonStyle?.icon && operation !== "cancel" ?
-          <SvgIcon icon={buttonStyle.icon} size={16} />
-        : undefined
-      }
-      {...getControlStyle(operation, buttonStyle, jobActionValue)}
+      {...getControlStyle(
+        operation,
+        buttonStyle,
+        jobActionValue,
+        buttonStyle?.icon ?
+          { iconNode: <SvgIcon icon={buttonStyle.icon} size={16} /> }
+        : { iconPath: mdiPlay },
+      )}
       loading={isRunning || jobActionValue.isLoading}
       disabledInfo={
         runDisabledInfo ? runDisabledInfo
@@ -370,15 +370,14 @@ export const ActionPopup = ({
 const getControlStyle = (
   operation: JobControlOperation | undefined,
   button: ActionButtonState | undefined,
-  job: ActionButtonState,
-): Pick<BtnProps, "color" | "variant" | "style"> => {
-  if (operation === "cancel" && !button?.variant && !button?.color) {
-    return {
-      variant: "card",
-      style: { padding: "0.625em 1em" },
-    };
+  job: JobActionValue,
+  defaultIcon?: Pick<BtnProps, "iconNode" | "iconPath">,
+): Pick<BtnProps, "color" | "variant" | "iconNode" | "iconPath"> => {
+  if (operation === "cancel") {
+    return { color: "danger", variant: "faded" };
   }
   return {
+    ...(job.isRetry ? { iconPath: mdiReload } : defaultIcon),
     color: button?.color ?? job.color ?? "action",
     variant: button?.variant ?? "filled",
   };

@@ -37,6 +37,7 @@ export const NestedColumnRenderRecords = ({
   recordLabel: React.ReactNode;
 }) => {
   const { db, methods, sql } = usePrgl();
+  const popupTitle = getLinkedRecordsTitle(column, table);
   const previewLimit = column.nested.limit ?? rows.length;
   const isAggregate = shownColumns.some(
     (column) => column.computedConfig?.funcDef.isAggregate,
@@ -99,7 +100,7 @@ export const NestedColumnRenderRecords = ({
               filter && {
                 ...filter,
                 rootTableName,
-                popupTitle: column.label || column.name,
+                popupTitle,
               }
             }
             defaultToCard={!isAggregate && shownColumns.length > 1}
@@ -134,7 +135,7 @@ export const NestedColumnRenderRecords = ({
             getActions={undefined}
             rootTableName={rootTableName}
             searchFilter={linkedRecordsFilter.searchFilter}
-            popupTitle={column.label || column.name}
+            popupTitle={popupTitle}
             renderButton={({ onClick }) => (
               <Btn
                 variant="text"
@@ -149,4 +150,12 @@ export const NestedColumnRenderRecords = ({
         )}
     </div>
   );
+};
+
+export const getLinkedRecordsTitle = (
+  column: ColumnConfigWithInfo,
+  table: DBSchemaTableWithRenderInfo,
+) => {
+  const label = column.label || column.info?.label || column.name;
+  return label === table.label ? label : `${label}: ${table.label}`;
 };

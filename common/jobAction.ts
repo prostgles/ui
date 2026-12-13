@@ -35,6 +35,8 @@ type JobAction = JSONB.GetObjectType<typeof jobActionSchema> &
 export type JobActionRow = Pick<JobRecord, "status"> &
   Partial<Pick<JobRecord, "cancel_requested">>;
 
+export type JobActionValue = ActionButtonState & { isRetry?: true };
+
 export const getJobActionSelect = (
   job: JobAction | undefined,
   tables: DBSchemaTable[],
@@ -73,7 +75,7 @@ export const getJobActionValue = (
   row: AnyObject,
   operation?: JobControlOperation,
   confirmationText?: string,
-): ActionButtonState =>
+): JobActionValue =>
   getJobRunActionValue(
     options,
     options?.triggerRowArgName ?
@@ -88,7 +90,7 @@ export const getJobRunActionValue = (
   job: JobActionRow | undefined,
   operation: JobControlOperation | undefined = getSingleJobOperation(options),
   confirmationText?: string,
-): ActionButtonState => {
+): JobActionValue => {
   if (!options) return {};
 
   const allowedStatuses =
@@ -138,6 +140,7 @@ export const getJobRunActionValue = (
     };
   }
   return {
+    isRetry: true,
     text: options.retryText ?? "Retry",
     color: "warn",
     isLoading: false,
