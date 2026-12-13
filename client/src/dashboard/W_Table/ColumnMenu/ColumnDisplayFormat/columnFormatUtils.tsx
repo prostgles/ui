@@ -36,6 +36,7 @@ import {
 } from "../../RenderColumn/StyledTableColumn";
 
 import { FileAnnotationViewer } from "../../ManagedColumn/FileAnnotationViewer";
+import { JobTarget } from "../../ManagedColumn/JobTarget";
 import { AlertFieldSummary } from "../../ManagedColumn/Alerts/AlertFieldSummary";
 import { ActionColumns } from "./ActionColumns";
 import { JSONDiffPopup } from "./JSONDiffPopup";
@@ -291,6 +292,9 @@ export const DISPLAY_FORMATS: {
 
       if (params.component === "AuditExecutionName") {
         return <AuditExecutionName row={row} />;
+      }
+      if (params.component === "JobTarget") {
+        return <JobTarget job={row} />;
       }
       const fileValue = row[params.dataKey];
       const joinedValue = Array.isArray(fileValue) ? fileValue[0] : fileValue;

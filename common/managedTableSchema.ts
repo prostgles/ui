@@ -7,6 +7,10 @@ import type { RequiredKeepUndefined } from "./utils";
 
 export const DEFAULT_JOB_ICON = "BriefcaseClockOutline";
 export const jobTitleColumn = "job_title";
+export const jobTargetColumns = {
+  table: "target_table",
+  key: "target_row_pkey",
+} as const satisfies Record<string, keyof JobRecord>;
 export const jobQueuedAgoColumn = {
   name: "queued_ago",
   sourceColumn: "created_at" satisfies keyof JobRecord,
@@ -85,6 +89,7 @@ export type InternalColumnFormat = {
       }
     | { component: "Alert"; field: AlertFieldName }
     | { component: "AuditExecutionName" }
+    | { component: "JobTarget" }
     | ({ component: "ActionColumns"; dataKey: string } & ActionColumnsParams);
 };
 

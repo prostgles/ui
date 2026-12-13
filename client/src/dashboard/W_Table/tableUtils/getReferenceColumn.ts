@@ -22,6 +22,35 @@ export const getReferenceColumn = (
   if (!reference) return;
   const table = tables.find((table) => table.name === reference.ftable);
   if (!table || (component && !table.referenceDisplay)) return;
+  const buttonVariant = column.style?.buttonVariant;
+  const display = getReferenceDisplay(table, buttonVariant);
+  if (!display) {
+    return;
+  }
+  return {
+    name,
+    label: column.label ?? column.info?.label ?? column.name,
+    show: column.show,
+    idx: column.idx,
+    width: column.width,
+    ...(buttonVariant && { style: { buttonVariant } }),
+    display: display.drillDown,
+    nested: {
+      fallbackColumn: column.name,
+      fallbackOnEmpty: !table.referenceDisplay || undefined,
+      path: [getReferenceJoinPath(reference)],
+      columns: display.columns,
+      display: display.values,
+      joinType: "left",
+      limit: 1,
+    },
+  };
+};
+
+export const getReferenceDisplay = (
+  table: DBSchemaTableWithRenderInfo,
+  buttonVariant?: NonNullable<ColumnConfig["style"]>["buttonVariant"],
+) => {
   const { referenceDisplay } = table;
   const options: typeof referenceDisplay =
     referenceDisplay ??
@@ -40,7 +69,10 @@ export const getReferenceColumn = (
   )
     return;
 
-  const buttonVariant = column.style?.buttonVariant;
+  const drillDown =
+    options.display?.type !== "values" ?
+      ("drillable-records" as const)
+    : undefined;
   const columns = options.columns.map(({ name, format }) => {
     const targetColumn = table.columns.find((column) => column.name === name);
     return {
@@ -51,32 +83,15 @@ export const getReferenceColumn = (
       ...(buttonVariant && {
         style: { ...targetColumn?.style, buttonVariant },
       }),
-      display:
-        options.display?.type !== "values" ?
-          ("drillable-records" as const)
-        : undefined,
+      display: drillDown,
     };
   });
   return {
-    name,
-    label: column.label ?? column.info?.label ?? column.name,
-    show: column.show,
-    idx: column.idx,
-    width: column.width,
-    ...(buttonVariant && { style: { buttonVariant } }),
-    display:
-      options.display?.type !== "values" ? "drillable-records" : undefined,
-    nested: {
-      fallbackColumn: column.name,
-      fallbackOnEmpty: !referenceDisplay || undefined,
-      path: [getReferenceJoinPath(reference)],
-      columns,
-      display:
-        options.display?.type === "values" ?
-          options.display
-        : { type: "values", labels: "none" },
-      joinType: "left",
-      limit: 1,
-    },
+    columns,
+    drillDown,
+    values:
+      options.display?.type === "values" ?
+        options.display
+      : ({ type: "values", labels: "none" } as const),
   };
 };

@@ -3,6 +3,7 @@ import type {
   NestedColumnConfig,
 } from "@common/ColumnConfig/ColumnConfig";
 import { isObject } from "prostgles-types";
+import { jobTargetColumns } from "@common/managedTableSchema";
 import { isFileAnnotationPreview } from "../../ManagedColumn/fileAnnotation";
 import {
   getColumnActions,
@@ -17,18 +18,24 @@ export const isEmptyColumnValue = (
     "name" | "format" | "info" | "nested" | "computedConfig"
   >,
   row: Record<string, unknown>,
+  { ignoreEmptyStrings = false } = {},
 ): boolean => {
+  const isEmpty = (value: unknown) =>
+    value == null || (ignoreEmptyStrings && value === "");
   const value = row[column.name];
   if (column.nested) return value == null;
   const format = getColumnFormat(column);
   if (format?.type === "Mapped") {
-    return row[getMappedValueColumn(column, format)] == null;
+    return isEmpty(row[getMappedValueColumn(column, format)]);
   }
   const internalFormat =
     format?.type === "Internal" ? format.params : undefined;
 
   if (internalFormat?.component === "AuditExecutionName") {
     return !getAuditExecutionName(row);
+  }
+  if (internalFormat?.component === "JobTarget") {
+    return row[jobTargetColumns.table] === null;
   }
   if (format?.type === "Stopwatch") {
     return row[format.params.startColumn] == null;
@@ -45,7 +52,9 @@ export const isEmptyColumnValue = (
     );
   }
 
-  if (value != null) return false;
+  if (!isEmpty(value)) {
+    return false;
+  }
   /* Actions determine their own visibility from the row and permissions. */
   if (getColumnActions(column)) return false;
 

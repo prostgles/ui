@@ -93,6 +93,20 @@ const config = {
     },
     table_options: {
       job_targets: {
+        referenceDisplay: {
+          columns: [
+            {
+              name: "label",
+              format: {
+                type: "Mapped",
+                params: {
+                  column: "title",
+                  values: { "First target": { title: "Mapped target" } },
+                },
+              },
+            },
+          ],
+        },
         columns: {
           job_id: {
             renderAs: {
@@ -172,6 +186,8 @@ const config = {
     job_targets: {
       columns: {
         id: "serial PRIMARY KEY",
+        title: "text",
+        label: "text",
         alternate_key: "uuid NOT NULL UNIQUE DEFAULT gen_random_uuid()",
         job_id: "uuid",
         blocked: "boolean NOT NULL DEFAULT TRUE",
@@ -6694,6 +6710,81 @@ test("LLM-generated nested columns preserve presentation, drill-down and styles"
   }
 });
 
+test("jobs batch mapped target references and open the linked record from the list and action popup", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const project = await deployment.connectProjectAs("admin");
+  const original = await state.db.windows!.findOne(usersWindowFilter);
+  assert.ok(original);
+  const targets = await project.db.job_targets!.insertMany!(
+    [
+      { title: "First target", label: null, blocked: false },
+      { title: "Second target", label: "", blocked: false },
+    ],
+    { returning: { id: 1 } },
+  );
+  try {
+    for (const { id } of targets) {
+      await project.methods!.startTargetJob!({ row: { id } });
+    }
+    await state.db.windows!.update(
+      { id: original.id },
+      { table_name: "action_jobs", columns: null },
+    );
+    const lookups: unknown[][] = [];
+    page.on("websocket", (socket) => {
+      socket.on("framesent", ({ payload }) => {
+        if (typeof payload === "string" && payload.startsWith("42")) {
+          const [, request] = JSON.parse(payload.slice(payload.indexOf("[")));
+          if (request?.tableName === "job_targets" && request.param1?.$or) {
+            lookups.push(request.param1.$or);
+          }
+        }
+      });
+    });
+    await page
+      .context()
+      .addCookies([
+        { name: sidKeyName, value: sessionId, url: deployment.endpoint },
+      ]);
+    await page.goto(
+      `${deployment.dashboardUrl}?workspaceId=${original.workspace_id}`,
+    );
+    const references = page
+      .getByTestId("TableBody")
+      .getByTestId("LinkedColumn.OpenRecord");
+    await expect(references.filter({ hasText: "Second target" })).toBeVisible();
+    const first = references.filter({ hasText: "Mapped target" });
+    await expect(first).toBeVisible();
+    expect(lookups).toContainEqual(expect.arrayContaining(targets));
+    await first.click();
+    const card = page.getByTestId("SmartCardList").locator(".SmartCard");
+    await expect(card).toContainText("First target");
+    await card
+      .getByRole("button", { name: "Start target", exact: true })
+      .first()
+      .click();
+    const header = page.getByTestId("ActionPopup").locator(".SmartCardHeader");
+    const reference = header.getByTestId("LinkedColumn.OpenRecord");
+    await expect(reference).toHaveText("Mapped target");
+    await reference.click();
+    await expect(card).toHaveCount(2);
+    await expect(card.last()).toContainText("First target");
+  } finally {
+    await page.goto("about:blank");
+    await state.db.windows!.update(
+      { id: original.id },
+      { table_name: original.table_name, columns: original.columns },
+    );
+    await project.db.job_targets!.delete!({
+      id: { $in: targets.map(({ id }) => id) },
+    });
+    project.disconnect();
+    state.disconnect();
+  }
+});
+
 test("table header manual job controls show live details and follow each returned run", async ({
   page,
 }) => {
@@ -6724,6 +6815,7 @@ test("table header manual job controls show live details and follow each returne
     const runPicker = card.getByLabel("Job run");
     const footer = popup.locator(".SmartCardFooter");
     await expect(details).toContainText("Job has not started");
+    await expect(details.getByTestId("LinkedColumn.OpenRecord")).toHaveCount(0);
     await expect(runPicker).toHaveCount(0);
     await expect(popup.getByText("operation", { exact: true })).toHaveCount(0);
     await expect(popup.getByText("params", { exact: true })).toHaveCount(0);
@@ -7415,7 +7507,7 @@ test("job action buttons retain their names across states and keep controls in t
         page
           .getByTestId("ActionPopup")
           .locator(".SmartCardHeader")
-          .getByRole("heading", { level: 6 }),
+          .getByTestId("LinkedColumn.OpenRecord"),
       ).toHaveText(String(target.id));
       await expect(secondaryControls).toHaveText(
         name === "Rerun" ? ["Rerun"] : [],

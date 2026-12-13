@@ -12,7 +12,10 @@ import {
   getTableFunctionActionSelect,
 } from "@common/functionOptions";
 import { resolveActionColumns } from "@common/resolveActionColumns";
-import type { ClientTableOptions } from "@common/managedTableSchema";
+import {
+  jobTargetColumns,
+  type ClientTableOptions,
+} from "@common/managedTableSchema";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { FILE_TABLE_SELECT } from "@components/MediaViewer/managedTableUtils";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
@@ -196,9 +199,19 @@ export const getFormatColumnSelect = ({
     );
   }
 
-  if (format?.type !== "Internal" || !allowJoins) return {};
+  if (format?.type !== "Internal") {
+    return {};
+  }
 
   const { params } = format;
+  if (params.component === "JobTarget") {
+    return selectableColumns.includes(jobTargetColumns.table) ?
+        { [jobTargetColumns.table]: 1 }
+      : {};
+  }
+  if (!allowJoins) {
+    return {};
+  }
 
   if (params.component === "File") {
     const { fileTableName } = table;

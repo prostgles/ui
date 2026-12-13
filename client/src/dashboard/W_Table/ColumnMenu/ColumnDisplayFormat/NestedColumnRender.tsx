@@ -4,8 +4,11 @@ import React from "react";
 import type { DBSchemaTableWithRenderInfo } from "src/dashboard/Dashboard/getTables";
 import type { ChartValues } from "../../tableUtils/fetchChartRangeValues";
 import { RenderColumn } from "../../RenderColumn/RenderColumn";
-import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
-import type { ColumnConfigNested } from "@common/ColumnConfig/ColumnConfig";
+import type {
+  ColumnConfigNested,
+  ColumnConfigWithInfo,
+  NestedDisplay,
+} from "@common/ColumnConfig/ColumnConfig";
 import { getLinkedRecordsFilter } from "./getLinkedRecordsFilter";
 import { NestedColumnRenderRecords } from "./NestedColumnRenderRecords";
 import { NestedColumnRenderTimechart } from "./NestedColumnRenderTimechart";
@@ -13,7 +16,10 @@ import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { excludeFkeyActions } from "../../tableUtils/excludeFkeyActions";
 import { CardColumnValue } from "../../../SmartCard/CardColumnValue";
 import { getNestedFallbackColumn } from "./isEmptyColumnValue";
-import { RenderColumnButton } from "../../RenderColumn/RenderColumnButton";
+import {
+  RenderColumnButton,
+  type RelatedRecordsContext,
+} from "../../RenderColumn/RenderColumnButton";
 import { getColumnDrillDownDisabledInfo } from "./getColumnDrillDownDisabledInfo";
 
 export type NestedTimeChartMeta = {
@@ -83,22 +89,6 @@ export const NestedColumnRender = ({
     );
   }
 
-  const labels =
-    !display.labels || display.labels === "auto" ?
-      shownColumns.length === 1 ?
-        "none"
-      : "above"
-    : display.labels;
-  const canDrillDown = (child: ColumnConfigWithInfo) =>
-    child.display === "drillable-records" &&
-    !getColumnDrillDownDisabledInfo(child, "values");
-  const groupDrillDown =
-    column.display === "drillable-records" &&
-    (shownColumns.length > 1 || shownColumns[0]?.nested) &&
-    shownColumns.every(
-      (child) =>
-        !child.computedConfig?.funcDef.isAggregate && canDrillDown(child),
-    );
   const getRelatedRecords = (
     row: Record<string, unknown>,
     child: ColumnConfigWithInfo | undefined,
@@ -123,6 +113,58 @@ export const NestedColumnRender = ({
       }
     );
   };
+  return (
+    <LinkedValues
+      column={column}
+      display={display}
+      table={table}
+      tables={tables}
+      rows={rows}
+      shownColumns={shownColumns}
+      barchartVals={barchartVals}
+      getValues={getValues}
+      getRelatedRecords={getRelatedRecords}
+    />
+  );
+};
+
+export const LinkedValues = ({
+  column,
+  display,
+  table,
+  tables,
+  rows,
+  shownColumns,
+  barchartVals,
+  getValues,
+  getRelatedRecords,
+}: Pick<NestedColumnRenderProps, "tables" | "barchartVals" | "getValues"> & {
+  column: ColumnConfigWithInfo;
+  display: Extract<NestedDisplay, { type: "values" }>;
+  table: DBSchemaTableWithRenderInfo;
+  rows: Record<string, unknown>[];
+  shownColumns: ColumnConfigWithInfo[];
+  getRelatedRecords: (
+    row: Record<string, unknown>,
+    child: ColumnConfigWithInfo | undefined,
+  ) => RelatedRecordsContext | undefined;
+}) => {
+  const labels =
+    !display.labels || display.labels === "auto" ?
+      shownColumns.length === 1 ?
+        "none"
+      : "above"
+    : display.labels;
+  const canDrillDown = (child: ColumnConfigWithInfo) =>
+    child.display === "drillable-records" &&
+    !getColumnDrillDownDisabledInfo(child, "values");
+  const groupDrillDown =
+    column.display === "drillable-records" &&
+    (shownColumns.length > 1 || shownColumns[0]?.nested) &&
+    shownColumns.every(
+      (child) =>
+        !child.computedConfig?.funcDef.isAggregate && canDrillDown(child),
+    );
   const render = (
     child: ColumnConfigWithInfo,
     row: Record<string, unknown>,

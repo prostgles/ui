@@ -183,10 +183,12 @@ export const SilverGridChildHeader = (props: P) => {
       >
         {headerIcon}
       </div>
-      <div
-        className="divider mx-p5"
-        style={{ width: "1px", height: "60%", background: "var(--b-color)" }}
-      ></div>
+      {!isFixedOrSemiFixed && (
+        <div
+          className="divider mx-p5"
+          style={{ width: "1px", height: "60%", background: "var(--b-color)" }}
+        />
+      )}
       {!hideButtons.minimize && (
         <Btn
           {...dataCommand("dashboard.window.collapse")}

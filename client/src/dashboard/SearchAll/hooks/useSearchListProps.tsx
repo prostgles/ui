@@ -1,6 +1,7 @@
 import { getFunctionInputVariants } from "prostgles-types";
 import Btn from "@components/Btn";
 import { getSearchRanking } from "@components/SearchList/searchMatchUtils/getSearchRanking";
+import { SvgIcon } from "@components/SvgIcon";
 import type {
   SearchListItem,
   SearchListProps,
@@ -149,10 +150,11 @@ export const useSearchAllListProps = ({
       );
   } else {
     onSearch = searchRows;
-    items = matchedRows?.map((m, i) => {
+    items = matchedRows?.map((m, i): SearchListItem => {
       const { file } = m;
       const table = tableHash.get(m.table);
-      const icon = table?.icon;
+      const defaultIcon: SvgIconName =
+        db[m.table]?.insert ? "TableEdit" : "Table";
       const matchedText = m.match.flat().join("");
       return {
         ...m,
@@ -170,19 +172,13 @@ export const useSearchAllListProps = ({
           : m.rowTitle !== matchedText ? m.rowTitle
           : undefined,
         parentLabels: [table?.label || m.table],
+        groupIcon: <SvgIcon icon={table?.icon || defaultIcon} size={20} />,
         rowClassname: "trigger-hover",
         styles: {
           rowInner: {
             alignItems: "flex-start",
           },
           labelWrapper: { minWidth: 0 },
-        },
-        iconLeft: {
-          type: "SvgIcon",
-          pathName:
-            icon ? (icon as SvgIconName)
-            : db[m.table]?.insert ? "TableEdit"
-            : "Table",
         },
         title: "Open record details",
         contentRight: (
@@ -201,6 +197,7 @@ export const useSearchAllListProps = ({
             <div className="show-on-trigger-hover flex-row-wrap jc-end gap-p25">
               <Btn
                 size="small"
+                variant="outline"
                 data-command="SearchAll.OpenTable"
                 data-key={m.table}
                 onClick={(event) => {

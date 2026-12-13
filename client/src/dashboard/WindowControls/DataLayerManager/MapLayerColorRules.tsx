@@ -2,7 +2,6 @@ import {
   COLOR_PALETTE,
   getPaletteRGBColor,
 } from "@common/ColumnConfig/COLOR_PALETTE";
-import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import type { ChipStyle } from "@common/ColumnConfig/columnStyleTypes";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRow } from "@components/Flex";
@@ -120,6 +119,7 @@ export const MapLayerColorRules = ({
               (conditionalMode?.conditions ?? [])
             : getTableColorRules(
                 columns.find((column) => column.name === name)?.source,
+                tables,
               ),
           );
         }}
@@ -239,8 +239,16 @@ export const MapLayerColorRules = ({
 };
 
 const getTableColorRules = (
-  column: Pick<ColumnConfig, "name" | "style"> | undefined,
+  column: DBSchemaTableWJoins["columns"][number] | undefined,
+  tables: DBSchemaTableWJoins[],
 ): ColorRule[] => {
+  const [reference, otherReference] = column?.references ?? [];
+  if (column && !column.style && reference && !otherReference) {
+    const targetName = reference.fcols[reference.cols.indexOf(column.name)];
+    column = tables
+      .find(({ name }) => name === reference.ftable)
+      ?.columns.find(({ name, select }) => select && name === targetName);
+  }
   const { style, name } = column ?? {};
   if (
     style?.type !== "Conditional" ||

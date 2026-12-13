@@ -2,6 +2,7 @@ import { CHIP_COLOR_NAMES } from "@common/ColumnConfig/chipColors";
 import {
   DEFAULT_JOB_ICON,
   jobQueuedAgoColumn,
+  jobTargetColumns,
   jobTitleColumn,
   type JobDisplay,
   type TableOptions,
@@ -131,6 +132,7 @@ const getJobsTableOptions = (
   rowIconColumn: undefined,
   defaultColumns: [
     jobTitleColumn,
+    jobTargetColumns.key,
     "status",
     "progress_message",
     "progress_numeric",
@@ -146,6 +148,7 @@ const getJobsTableOptions = (
     headerColumn: jobTitleColumn,
     subHeaderColumn: "status",
     summaryFields: [
+      jobTargetColumns.key,
       "progress_numeric",
       "attempts",
       "created_at",
@@ -160,8 +163,7 @@ const getJobsTableOptions = (
           "id",
           "started_at",
           "finished_at",
-          "target_table",
-          "target_row_pkey",
+          jobTargetColumns.table,
           "params",
           "user_id",
         ],
@@ -256,8 +258,12 @@ const getJobsTableOptions = (
       width: 140,
       renderAs: { type: "JSON Summary", params: { path: [] } },
     },
-    target_table: { label: "Target table" },
-    target_row_pkey: { label: "Target row" },
+    [jobTargetColumns.table]: { label: "Target table" },
+    [jobTargetColumns.key]: {
+      label: "Target row",
+      width: 220,
+      defaultRenderAs: { type: "Internal", params: { component: "JobTarget" } },
+    },
     params: { label: "Parameters" },
     user_id: { label: "User" },
     occurrence: { label: "Occurrence", renderAs: jobAgeFormat },

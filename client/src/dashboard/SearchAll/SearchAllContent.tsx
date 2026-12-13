@@ -12,15 +12,9 @@ import {
 } from "./SearchAllResultPopup";
 
 export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
-  const {
-    defaultTerm,
-    tablesToSearch,
-    loading,
-    matchCase,
-    setMatchCase,
-    currentSearchedTable,
-  } = props;
+  const { defaultTerm, matchCase, setMatchCase, mode } = props;
   const searchRowState = useSearchTables(props);
+  const { searchProgress, searchTerm } = searchRowState;
   const [selectedResult, setSelectedResult] = useState<SearchAllResult>();
   const searchListProps = useSearchAllListProps({
     ...props,
@@ -32,7 +26,6 @@ export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
     <div className="flex-row f-1 w-full min-h-0">
       <FlexCol className="min-w-0 min-h-0 f-1">
         <SearchList
-          key={props.mode}
           autoFocus={true}
           leftContent={props.leftContent}
           onType={props.onType}
@@ -43,17 +36,19 @@ export const SearchAllContent = (props: SearchAllProps & SearchAllState) => {
             value: matchCase,
             onChange: setMatchCase,
           }}
+          noResultsContent={
+            mode === "rows" && (searchProgress || !searchTerm) ?
+              null
+            : undefined
+          }
           belowSearchBoxContent={
-            !loading ? null : (
-              <div
-                style={{ display: "none" }}
-                className={
-                  "flex-row w-fit f-0 min-h-0 ai-center h-fit text-1 mx-p5 my-p25 skeleton font-12 gap-p5"
-                }
-              >
-                <Loading sizePx={12} className="f-0" show={loading} />
-                <div className="f-1 ta-left ">{`Searching ${currentSearchedTable} (${tablesToSearch.indexOf(currentSearchedTable!) + 1}/${tablesToSearch.length})`}</div>
-              </div>
+            searchProgress && (
+              <Loading
+                show
+                sizePx={12}
+                className="w-fit f-0 text-1 mx-p5 my-p25 skeleton font-12 gap-p5"
+                message={searchProgress}
+              />
             )
           }
           id="search-all-db"

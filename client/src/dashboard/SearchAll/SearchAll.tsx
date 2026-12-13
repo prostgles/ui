@@ -56,7 +56,7 @@ export const SearchAll = (props: SearchAllProps) => {
   const state = useSearchAllState(props);
   return (
     <div className="flex-col f-1 min-h-0 gap-0" data-command="SearchAll.Popup">
-      <SearchAllContent {...state} {...props} />
+      <SearchAllContent key={state.mode} {...state} {...props} />
       <Footer className="f-0 px-0 pt-p5">
         <SearchAllFooter {...state} />
       </Footer>

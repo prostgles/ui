@@ -51,6 +51,7 @@ export type SearchListItem = TestSelectors & {
    * Parent labels are used to group items in the search list.
    */
   parentLabels?: string[];
+  groupIcon?: React.ReactNode;
   rowStyle?: React.CSSProperties;
   rowClassname?: string;
   title?: string;

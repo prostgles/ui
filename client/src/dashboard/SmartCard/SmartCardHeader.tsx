@@ -37,9 +37,9 @@ export const SmartCardHeader = ({
             {heading.title}
           </h4>
           {heading.subtitle && (
-            <h6 className="m-0 font-14 font-normal text-1">
+            <div className="m-0 font-14 font-normal text-1">
               {heading.subtitle}
-            </h6>
+            </div>
           )}
         </FlexCol>
       </FlexRow>

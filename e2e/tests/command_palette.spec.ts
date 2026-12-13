@@ -369,16 +369,24 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       .locator("footer")
       .getByTitle("Filter tables", { exact: true });
     await expect(tableFilter).toHaveText("All tables");
-    /* Table groups contain row titles, configured icons and right-aligned match columns. */
+    /* Show progress instead of an empty result while the data search is pending. */
+    const searchProgress = popup.getByText(/^Searching/);
+    const noResults = popup.getByText("No results", { exact: true });
+    await expect(noResults).toBeHidden();
     await popup.getByTestId("SearchAll").fill("Acme");
+    await expect(searchProgress).toBeVisible();
+    expect(await noResults.isVisible()).toBe(false);
+    /* Table groups contain row titles, configured icons and right-aligned match columns. */
     await expect(searchResults).toHaveCount(3);
+    await expect(searchProgress).toBeHidden();
     const tableGroups = popup.locator(".SearchList_GroupHeader");
     await expect(tableGroups).toHaveCount(2);
+    await expect(searchResults.locator("svg")).toHaveCount(0);
     await expect(
-      tableGroups.getByText("Activity log", { exact: true }),
-    ).toBeVisible();
+      tableGroups.filter({ hasText: "Activity log" }).locator("svg path"),
+    ).toHaveAttribute("d", configuredTableIcon!);
     await expect(
-      tableGroups.getByText("Other records", { exact: true }),
+      tableGroups.filter({ hasText: "Other records" }).locator("svg"),
     ).toBeVisible();
     await expect(
       searchResults.filter({ hasText: "Configured search title" }),
@@ -396,7 +404,6 @@ test("Unified search switches commands, views and data", async ({ page }) => {
     await expect(detailedCard.locator(".SmartCard")).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(detailedCard).toBeHidden();
-    await expect(popup.getByText(/^Searching /)).not.toBeVisible();
     await tableFilter.click();
     const tableCount = await page
       .getByTestId("SearchList.List")
@@ -419,10 +426,6 @@ test("Unified search switches commands, views and data", async ({ page }) => {
     );
     await expect(searchResults.first().locator(".SubLabel")).toHaveText(
       "Configured search title",
-    );
-    await expect(searchResults.first().locator("svg path")).toHaveAttribute(
-      "d",
-      configuredTableIcon!,
     );
     await expect(
       searchResults.first().getByText("Acme search result", { exact: true }),

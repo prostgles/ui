@@ -3,7 +3,6 @@ import type { SearchAllProps } from "../SearchAll";
 import type { SearchAllResult } from "../SearchAllResultPopup";
 import { type SearchMatch } from "../SearchMatchRow";
 import type { SearchAllState } from "./useSearchAllState";
-import { useIsMounted } from "prostgles-client";
 import { getBestTextColumns } from "../../SmartForm/SmartFormField/fetchForeignKeyOptions";
 import type { DetailedFilterBase } from "@common/filterUtils";
 import { getReferenceJoinPath } from "../../W_Table/tableUtils/getReferenceJoinPath";
@@ -26,15 +25,7 @@ type SelectedFileSource = Partial<
 >;
 
 export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
-  const {
-    db,
-    mode,
-    tables,
-    setLoading,
-    tablesToSearch,
-    matchCase,
-    setCurrentSearchedTable,
-  } = props;
+  const { db, mode, tables, tablesToSearch, matchCase } = props;
 
   const [matchedRows, setMatchedRows] = useState<
     (SearchMatch & {
@@ -52,42 +43,24 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
   >();
 
   const [searchTerm, setSearchTerm] = useState("");
-
-  const searchingRef = React.useRef<{
-    timeout: ReturnType<typeof setTimeout> | null;
-    term: string;
-    mode: "views and queries" | "rows";
-    abortController: AbortController;
-  }>();
-  const getIsMounted = useIsMounted();
+  const [searchProgress, setSearchProgress] = useState<string>();
+  const cancelSearch = React.useRef<VoidFunction>();
+  React.useEffect(() => () => cancelSearch.current?.(), []);
   const searchRows = useCallback(
-    (searchTerm = "") => {
-      setSearchTerm(searchTerm);
-      if (searchingRef.current) {
-        const { timeout, abortController } = searchingRef.current;
-        timeout && clearTimeout(timeout);
-        abortController.abort();
+    (term = "") => {
+      cancelSearch.current?.();
+      setSearchTerm(term);
+      setMatchedRows(undefined);
+      setSearchProgress(term ? "Searching..." : undefined);
+      if (!term) {
+        return;
       }
       const abortController = new AbortController();
-      searchingRef.current = {
-        term: searchTerm,
-        mode,
-        timeout: null,
-        abortController,
-      };
-
-      searchingRef.current.timeout = setTimeout(async () => {
-        const term = searchingRef.current?.term ?? searchTerm;
-
+      const timeout = setTimeout(async () => {
         if (mode === "rows") {
-          setLoading(true);
-
-          // setItems(undefined);
-          setMatchedRows(undefined);
-
           try {
             const pageSource = getFilePageSearchSource(tables);
-            for (const k of tablesToSearch) {
+            for (const [index, k] of tablesToSearch.entries()) {
               /** Exclude numeric and timestamp columns when term contains characters  */
               let colsToSearch: "*" | string[] = "*";
               const table = tables.find((t) => t.name === k);
@@ -125,14 +98,10 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
               }
 
               const tableHandler = db[k];
-              if (
-                tableHandler?.find &&
-                getIsMounted() &&
-                colsToSearch.length &&
-                term === searchingRef.current?.term &&
-                !abortController.signal.aborted
-              ) {
-                setCurrentSearchedTable(k);
+              if (tableHandler?.find && colsToSearch.length) {
+                setSearchProgress(
+                  `Searching ${k} (${index + 1}/${tablesToSearch.length})`,
+                );
                 const s = {
                     $term_highlight: [
                       colsToSearch,
@@ -168,8 +137,9 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
                     limit: 3,
                   }); /** Search top 3 records per table */
 
-                // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                if (abortController.signal.aborted) break;
+                if (abortController.signal.aborted) {
+                  break;
+                }
 
                 const _matches = res
                   .filter((r) => r.s)
@@ -227,18 +197,8 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
                     };
                   });
 
-                if (
-                  // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
-                  searchingRef.current &&
-                  term === searchingRef.current.term &&
-                  searchingRef.current.mode === "rows"
-                ) {
-                  // if (items.length) {
-                  //   setItems((prev) => [...(prev || []), ...items]);
-                  // }
+                if (_matches.length) {
                   setMatchedRows((prev) => [...(prev || []), ..._matches]);
-                } else {
-                  setLoading(false);
                 }
               }
             }
@@ -247,26 +207,21 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
               throw error;
             }
           } finally {
-            setLoading(false);
-            setMatchedRows((prev) => prev);
-            // setItems((prev) => [...(prev || [])]);
+            if (!abortController.signal.aborted) {
+              setSearchProgress(undefined);
+            }
           }
-        } else console.error("Unexpected option");
+        }
       }, 600);
+      cancelSearch.current = () => {
+        clearTimeout(timeout);
+        abortController.abort();
+      };
     },
-    [
-      mode,
-      db,
-      setLoading,
-      tablesToSearch,
-      tables,
-      getIsMounted,
-      setCurrentSearchedTable,
-      matchCase,
-    ],
+    [mode, db, tablesToSearch, tables, matchCase],
   );
 
-  return { searchRows, matchedRows, searchTerm };
+  return { searchRows, matchedRows, searchTerm, searchProgress };
 };
 
 const getFilePageSearchSource = (tables: SearchAllProps["tables"]) => {

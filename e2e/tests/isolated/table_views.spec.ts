@@ -1521,7 +1521,7 @@ test("Map hovers show inline summary fields and SQL values without popup control
   }
 });
 
-test("Map color rules use table labels and styles, match SQL values and keep the layer fallback", async ({
+test("Map color rules inherit foreign key styles, match SQL values and keep the layer fallback", async ({
   page,
 }) => {
   const configId = "map-color-rules-e2e";
@@ -1531,10 +1531,13 @@ test("Map color rules use table labels and styles, match SQL values and keep the
       id: configId,
       onInitSQL: "CREATE EXTENSION IF NOT EXISTS postgis",
       tableConfig: {
+        marker_categories: {
+          columns: { id: "text PRIMARY KEY" },
+        },
         map_markers: {
           columns: {
             id: "integer PRIMARY KEY",
-            category: "text",
+            category: "text REFERENCES marker_categories(id)",
             score: "bigint",
             location: "geometry(Point, 4326)",
           },
@@ -1542,14 +1545,12 @@ test("Map color rules use table labels and styles, match SQL values and keep the
       },
       connection: {
         table_options: {
-          map_markers: {
-            label: "Sites",
+          marker_categories: {
             columns: {
-              location: { label: "Position" },
-              category: {
-                label: "Site type",
+              id: {
                 style: {
                   type: "Conditional",
+                  column: "id",
                   conditions: [
                     {
                       operator: "=",
@@ -1565,6 +1566,13 @@ test("Map color rules use table labels and styles, match SQL values and keep the
                   ],
                 },
               },
+            },
+          },
+          map_markers: {
+            label: "Sites",
+            columns: {
+              location: { label: "Position" },
+              category: { label: "Site type" },
               score: {
                 label: "Site score",
                 style: {
@@ -1624,6 +1632,7 @@ test("Map color rules use table labels and styles, match SQL values and keep the
     logPath: test.info().outputPath("map-color-rules-server.log"),
     seed: async ({ stateDatabase, projectDatabase }) => {
       await projectDatabase.query(`
+        INSERT INTO marker_categories VALUES ('Harbour'), ('Other');
         INSERT INTO map_markers VALUES
           (1, 'Harbour', 9007199254740993, ST_Point(-0.25, 0, 4326)),
           (2, NULL, 9007199254740992, ST_Point(0, 0, 4326)),

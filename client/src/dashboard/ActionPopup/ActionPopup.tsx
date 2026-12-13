@@ -30,6 +30,7 @@ import type {
 import React from "react";
 import SmartTable from "../SmartTable";
 import { getTableRowIdentityColumns } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
+import { JobTargetReference } from "../W_Table/ManagedColumn/JobTarget";
 import { useFunctionExecution } from "./useFunctionExecution";
 import { useManualJobRun } from "./useManualJobRun";
 import { JobActionDetails } from "./JobActionDetails";
@@ -127,18 +128,6 @@ export const ActionPopup = ({
     : manual?.run?.id;
   const description = details ?? method.description;
   const tableInfo = tables.find(({ name }) => name === table?.name);
-  const recordTitleColumn = tableInfo?.card?.headerColumn;
-  const recordTitle = recordTitleColumn ? row[recordTitleColumn] : undefined;
-  const recordSubtitle =
-    recordTitle != null && recordTitle !== "" ? String(recordTitle)
-    : tableInfo ?
-      getTableRowIdentityColumns(tableInfo)
-        .map(({ name }) => row[name])
-        .filter((value) => value != null)
-        .join(" · ")
-    : undefined;
-  const outputTableName = functionOptions?.outputTable;
-  const outputTable = tables.find(({ name }) => name === outputTableName);
   const jobActions =
     method.jobControl && table ?
       getJobActionFunctions(
@@ -262,7 +251,9 @@ export const ActionPopup = ({
           top: anchorXY?.y ?? bounds?.bottom ?? 0,
         }}
         title={popupTitle}
-        subtitle={recordSubtitle}
+        subtitle={
+          tableInfo && <JobTargetReference table={tableInfo} row={row} />
+        }
         icon={buttonStyle?.icon}
         onClose={onClose}
         tableName={method.jobControl.jobsTableName}
@@ -280,6 +271,18 @@ export const ActionPopup = ({
     );
   }
 
+  const recordTitleColumn = tableInfo?.card?.headerColumn;
+  const recordTitle = recordTitleColumn ? row[recordTitleColumn] : undefined;
+  const recordSubtitle =
+    recordTitle != null && recordTitle !== "" ? String(recordTitle)
+    : tableInfo ?
+      getTableRowIdentityColumns(tableInfo)
+        .map(({ name }) => row[name])
+        .filter((value) => value != null)
+        .join(" · ")
+    : undefined;
+  const outputTableName = functionOptions?.outputTable;
+  const outputTable = tables.find(({ name }) => name === outputTableName);
   return (
     <Popup
       data-command="ActionPopup"

@@ -195,7 +195,7 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
       { id: firstWindow.id },
       { options: { ...firstWindow.options, showFilters: false } },
     );
-    const tableHeader = firstView.locator(".silver-grid-item-header--icon");
+    const tableHeader = firstView.locator(".silver-grid-item-header");
     const filterToggle = tableHeader.getByTestId(
       "dashboard.window.toggleFilterBar",
     );

@@ -143,7 +143,7 @@ export type SmartCardProps<T extends AnyObject = AnyObject> = Pick<
     renderTitle?: (value: React.ReactNode, row: T) => React.ReactNode;
     heading?: {
       title: string;
-      subtitle: string | undefined;
+      subtitle: React.ReactNode;
       icon: string;
     };
     children?: React.ReactNode;

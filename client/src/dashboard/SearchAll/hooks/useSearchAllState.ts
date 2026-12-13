@@ -44,8 +44,6 @@ export const useSearchAllState = ({
     tablesAndViews.map((t) => t.name),
   );
   const [matchCase, setMatchCase] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [currentSearchedTable, setCurrentSearchedTable] = useState<string>();
 
   return {
     agenticWorkflows,
@@ -57,10 +55,6 @@ export const useSearchAllState = ({
     mode,
     matchCase,
     setMatchCase,
-    loading,
-    setLoading,
-    currentSearchedTable,
-    setCurrentSearchedTable,
   };
 };
 

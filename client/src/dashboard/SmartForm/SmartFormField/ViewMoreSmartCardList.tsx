@@ -83,6 +83,7 @@ export const ViewMoreSmartCardList = ({
       {anchorEl && (
         <Popup
           title={popupTitle ?? ftable.label}
+          contentClassName="p-0 o-hidden"
           headerRightContent={
             <div className="min-w-0" ref={setHeaderControlsTarget} />
           }
@@ -100,7 +101,7 @@ export const ViewMoreSmartCardList = ({
               headerControlsTarget={headerControlsTarget}
               flat={false}
               db={db}
-              style={{ flex: 1 }}
+              style={{ flex: 1, margin: 0, padding: "1em" }}
               sql={sql}
               methods={methods}
               tables={tables}

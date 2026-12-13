@@ -2,6 +2,7 @@ import { getJobStatusSelect } from "@common/jobAction";
 import {
   DEFAULT_JOB_ICON,
   jobQueuedAgoColumn,
+  jobTargetColumns,
   jobTitleColumn,
 } from "@common/managedTableSchema";
 import ErrorComponent from "@components/ErrorComponent";
@@ -24,7 +25,7 @@ import "./JobActionDetails.css";
 type JobActionDetailsProps = {
   anchorRect: React.ComponentProps<typeof CardPopup>["anchorRect"];
   title: string;
-  subtitle: string | undefined;
+  subtitle: React.ReactNode;
   icon: string | undefined;
   selectRun: React.ReactNode;
   controls: React.ReactNode;
@@ -69,6 +70,7 @@ export const JobActionDetails = ({
       hideColumns: [
         jobTitleColumn,
         jobQueuedAgoColumn.name,
+        jobTargetColumns.key,
         "status" satisfies keyof SummaryRow,
         ...jobProgressColumns,
       ],

@@ -2517,6 +2517,7 @@ module.exports.onMount = ({ dbo, context }) => {
         headerColumn: "job_title",
         subHeaderColumn: "status",
         summaryFields: [
+          "target_row_pkey",
           "progress_numeric",
           "attempts",
           "created_at",
@@ -2538,6 +2539,7 @@ module.exports.onMount = ({ dbo, context }) => {
       },
       defaultColumns: expect.arrayContaining([
         "job_title",
+        "target_row_pkey",
         "status",
         "duration",
         "error",
@@ -2710,6 +2712,11 @@ module.exports.onMount = ({ dbo, context }) => {
     await expect(extractingButton).toBeVisible();
     await extractingButton.click();
     const jobDetails = page.getByRole("region", { name: "Job details" });
+    await expect(
+      jobDetails
+        .locator(".SmartCardHeader")
+        .getByTestId("LinkedColumn.OpenRecord"),
+    ).toHaveText(blocked.id);
     const runDetails = jobDetails.getByRole("button", { name: "More details" });
     await expect(jobDetails.getByRole("status")).toHaveAccessibleName(
       "running",
