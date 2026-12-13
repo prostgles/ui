@@ -5,9 +5,14 @@ import {
   actionColumnsParamsSchema,
 } from "./actionColumn";
 import { HTML_COLUMN_ALLOWED_STYLES } from "./htmlColumnStyles";
-import { UNIT_SCALES, type URLFormatParams } from "./DashboardTypes";
+import {
+  type AgeFormatParams,
+  UNIT_SCALES,
+  type URLFormatParams,
+} from "./DashboardTypes";
 
 export const ContentTypes = ["image", "video", "audio"] as const;
+export const DEFAULT_HIDE_SECONDS_AFTER_MINUTE = true;
 export const DEFAULT_SHOW_TENTHS = true;
 export const URL_TEMPLATE_VALUE = "{value}";
 
@@ -338,7 +343,15 @@ export const columnDisplayFormatSchema = {
               'Add "ago" for past timestamps or "in" for future timestamps',
             optional: true,
           },
-        },
+          hideSecondsAfterMinute: {
+            type: "boolean",
+            title: "Hide seconds after one minute",
+            defaultValue: DEFAULT_HIDE_SECONDS_AFTER_MINUTE,
+            description:
+              "Show seconds only for intervals shorter than one minute.",
+            optional: true,
+          },
+        } as const satisfies Record<keyof AgeFormatParams, JSONB.FieldType>,
       },
     },
     {

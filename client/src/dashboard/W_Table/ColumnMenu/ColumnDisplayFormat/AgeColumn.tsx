@@ -1,5 +1,8 @@
-import type { UserColumnFormat } from "@common/columnDisplayFormat.schema";
-import { getAge, MINUTE, SECOND } from "@common/utils";
+import {
+  DEFAULT_HIDE_SECONDS_AFTER_MINUTE,
+  type UserColumnFormat,
+} from "@common/columnDisplayFormat.schema";
+import { getAgeFromDiff, MINUTE, SECOND } from "@common/utils";
 import React, { useEffect, useState } from "react";
 import { dateAsYMD_Time } from "../../../Charts";
 import {
@@ -15,23 +18,30 @@ export const AgeColumn = ({
   params: Extract<UserColumnFormat, { type: "Age" }>["params"];
 }) => {
   const [now, setNow] = useState(Date.now);
-  const { milliseconds: _milliseconds, ...age } = getAge(+date, now, true);
+  const elapsed = now - date.getTime();
+  const { milliseconds: _milliseconds, ...age } = getAgeFromDiff(elapsed);
   const { seconds: _seconds, ...largerUnits } = age;
-  const variant = params?.variant ?? "short";
-  /* Refresh every second only when the format has room to display seconds. */
+  const {
+    variant = "short",
+    hideSecondsAfterMinute = DEFAULT_HIDE_SECONDS_AFTER_MINUTE,
+  } = params ?? {};
+  const hideSeconds = hideSecondsAfterMinute && Math.abs(elapsed) >= MINUTE;
   const hasRoomForSeconds =
     Object.values(largerUnits).filter(Boolean).length <
     INTERVAL_UNIT_LIMITS[variant];
-  const refreshInterval = hasRoomForSeconds ? SECOND : MINUTE;
+  const refreshInterval = !hideSeconds && hasRoomForSeconds ? SECOND : MINUTE;
 
   useEffect(() => {
-    const interval = setInterval(() => setNow(Date.now()), refreshInterval);
-    return () => clearInterval(interval);
-  }, [refreshInterval]);
+    /* Refresh on the next unit boundary, even when opened mid-minute. */
+    const remainder = Math.abs(elapsed) % refreshInterval;
+    const delay = elapsed < 0 ? remainder + 1 : refreshInterval - remainder;
+    const timeout = setTimeout(() => setNow(Date.now()), delay);
+    return () => clearTimeout(timeout);
+  }, [elapsed, refreshInterval]);
 
   const ageLabel = (
     <StyledInterval
-      value={age}
+      value={hideSeconds ? largerUnits : age}
       mode={variant}
       showAgo={params?.showAgo ?? false}
     />

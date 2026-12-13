@@ -501,6 +501,13 @@ export default class FormField<
       ...inputProps.style,
     };
 
+    const singleLineStyle: React.CSSProperties =
+      size === "small" ?
+        {
+          ...smallFormFieldTextStyle,
+          minHeight: "calc(var(--small-control-size) - 2px)",
+        }
+      : { fontSize: "16px", minHeight: "38px" };
     const inputFinalStyle = {
       ...(inputProps.type !== "file" ?
         {
@@ -509,8 +516,7 @@ export default class FormField<
       : {
           paddingBottom: "4px",
         }),
-      minHeight: size === "small" ? "30px" : "38px",
-      ...(size === "small" && { fontSize: "14px", fontWeight: 600 }),
+      ...singleLineStyle,
       ...inputProps.style,
       ...(rval === null && { fontStyle: "italic" }),
     };
@@ -730,8 +736,7 @@ export default class FormField<
           <Select
             className="FormField_Select noselect f-1"
             style={{
-              fontSize: "16px",
-              fontWeight: 500,
+              ...singleLineStyle,
               paddingLeft: "6px",
             }}
             data-command={this.props["data-command"]}
@@ -778,3 +783,8 @@ export default class FormField<
     );
   }
 }
+
+export const smallFormFieldTextStyle = {
+  fontSize: "14px",
+  fontWeight: 600,
+} satisfies React.CSSProperties;

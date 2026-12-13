@@ -2356,7 +2356,20 @@ test("CLI extraction jobs run once, preserve annotation text, limit concurrency 
           files: { card: { summaryFields: ["description", "url"] } },
           app_jobs: {
             label: "Background jobs",
-            columns: { status: { label: "State" } },
+            columns: {
+              status: { label: "State" },
+              created_at: {
+                renderAs: {
+                  type: "Age",
+                  params: {
+                    variant: "short",
+                    showAgo: true,
+                    showTimestamp: true,
+                    hideSecondsAfterMinute: false,
+                  },
+                },
+              },
+            },
           },
         },
       },
@@ -2697,36 +2710,29 @@ module.exports.onMount = ({ dbo, context }) => {
     await expect(extractingButton).toBeVisible();
     await extractingButton.click();
     const jobDetails = page.getByRole("region", { name: "Job details" });
-    const jobSummaryCard = jobDetails.locator(".SmartCard");
-    await expect(jobSummaryCard).toBeVisible();
-    await expect(jobSummaryCard).not.toHaveCSS("border-top-left-radius", "0px");
-    const queuedAge = jobSummaryCard
-      .getByTitle("Queued", { exact: true })
-      .getByRole("button");
-    await expect(queuedAge).toContainText("48min");
-    await expect(jobSummaryCard).not.toContainText("Extract file text");
+    const runDetails = jobDetails.getByRole("button", { name: "More details" });
+    await expect(jobDetails.getByRole("status")).toHaveAccessibleName(
+      "running",
+    );
+    await runDetails.click();
+    const jobCard = jobDetails.locator(".SmartCard");
+    await expect(jobCard).toHaveCount(1);
     await expect(
-      jobSummaryCard.getByText("running", { exact: true }).locator(".."),
-    ).toHaveCSS("border-radius", "12px");
-    await expect(
-      jobSummaryCard.locator(".SmartCardCol").filter({
-        has: page.getByText("Queued", { exact: true }),
-      }),
-    ).toHaveCount(0);
-    await expect(
-      jobSummaryCard.getByText("Started", { exact: true }),
-    ).toHaveCount(0);
-    await expect(
-      jobSummaryCard.getByText("Duration", { exact: true }),
-    ).toBeVisible();
-    const runningStopwatch = jobSummaryCard.locator(".Stopwatch");
+      jobCard.getByText("Extract file text", { exact: true }),
+    ).toHaveCount(1);
+    const queuedAge = jobCard.locator(".SmartCardCol").filter({
+      has: page.getByText("Queued", { exact: true }),
+    });
+    /* The detailed card honors the configured timestamp and second precision. */
+    await expect(queuedAge.locator("time")).toBeVisible();
+    await expect(queuedAge).toContainText(/48min \d+s ago/);
+    await expect(jobCard.getByText("Started", { exact: true })).toBeVisible();
+    await expect(jobCard.getByText("Duration", { exact: true })).toBeVisible();
+    const runningStopwatch = jobCard.locator(".Stopwatch");
     await expect(runningStopwatch).toHaveText(/\d+\.\ds$/);
     await expect(runningStopwatch).not.toContainText("48m");
     const runningDuration = await runningStopwatch.innerText();
-    /* Ages that show seconds advance while the card stays open. */
-    const displayedQueuedAge = await queuedAge.innerText();
     await page.clock.fastForward(2_000);
-    await expect(queuedAge).not.toHaveText(displayedQueuedAge);
     await expect(runningStopwatch).not.toHaveText(runningDuration);
     await expect(
       jobDetails.getByRole("button", { name: "View JSON", exact: true }),
@@ -2802,10 +2808,17 @@ module.exports.onMount = ({ dbo, context }) => {
     ).toMatchObject({
       output: { processing_time: 0.1, timings: {} },
     });
+    /* Cross the first minute without advancing the browser past its socket timeout. */
+    await project.sql!(
+      "UPDATE app_jobs SET created_at = now() - interval '50 seconds' WHERE id = $1",
+      [successfulFile.text_extraction_job_id],
+    );
     await fileCards
       .filter({ hasText: "success.pdf" })
       .getByRole("button", { name: "Extract file text", exact: true })
       .click();
+    await expect(jobDetails.getByRole("status")).toHaveText("Complete");
+    await runDetails.click();
     await expect(
       page
         .getByRole("region", { name: "Job details" })
@@ -2814,12 +2827,14 @@ module.exports.onMount = ({ dbo, context }) => {
     const finishedStopwatch = page
       .getByRole("region", { name: "Job details" })
       .locator(".Stopwatch");
-    await expect(jobDetails.getByText("Finished", { exact: true })).toHaveCount(
-      0,
-    );
+    await expect(
+      jobDetails.getByText("Finished", { exact: true }),
+    ).toBeVisible();
     await expect(finishedStopwatch).toHaveText(/\d+\.\ds$/);
     const finishedDuration = await finishedStopwatch.innerText();
-    await page.clock.fastForward(5_000);
+    await expect(queuedAge).toContainText(/\d+s ago/);
+    await page.clock.fastForward(10_000);
+    await expect(queuedAge).toContainText("1min");
     await expect(finishedStopwatch).toHaveText(finishedDuration);
     await page
       .getByRole("region", { name: "Job details" })

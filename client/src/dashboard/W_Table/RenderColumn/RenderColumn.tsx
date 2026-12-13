@@ -1,4 +1,3 @@
-import type { DBSchemaTable } from "prostgles-types";
 import React from "react";
 import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import type { DBSchemaTablesWJoins } from "../../Dashboard/dashboardUtils";
@@ -12,11 +11,11 @@ import type { NestedTimeChartMeta } from "../ColumnMenu/ColumnDisplayFormat/Nest
 import { NestedColumnRender } from "../ColumnMenu/ColumnDisplayFormat/NestedColumnRender";
 import {
   DISPLAY_FORMATS,
+  type ColumnFormat,
   type ColumnFormatRenderer,
 } from "../ColumnMenu/ColumnDisplayFormat/columnFormatUtils";
 import { getColumnFormat } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { isEmptyColumnValue } from "../ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
-import { getColumnDrillDownDisabledInfo } from "../ColumnMenu/ColumnDisplayFormat/getColumnDrillDownDisabledInfo";
 import type { MinMaxVals } from "../W_Table";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { FlexRow } from "@components/Flex";
@@ -32,7 +31,7 @@ export type RenderedColumn = ColumnConfigWithInfo;
 export type RenderColumnProps = {
   column: RenderedColumn;
   getValues: () => unknown[];
-  table: DBSchemaTable;
+  table: DBSchemaTableWithOptions;
   maxCellChars?: number;
   isNested?: boolean;
   /** Labels use inline formats and suppress their own drill-down controls. */
@@ -47,26 +46,12 @@ export const RenderColumn = (
     row: Record<string, unknown>;
   },
 ) => {
-  const {
-    row,
-    column,
-    table,
-    tables,
-    barchartVals,
-    getValues,
-    maxCellChars,
-    recordLabel,
-  } = args;
-  const value = row[column.name];
-  const showDrillDown =
-    !recordLabel &&
-    !!args.relatedRecords &&
-    !getColumnDrillDownDisabledInfo(
-      column,
-      args.isNested ? "values" : undefined,
-    );
+  const { row, column, table, tables, barchartVals, getValues, recordLabel } =
+    args;
   if (column.nested) {
-    if (recordLabel) return <CardColumnValue column={column} row={row} />;
+    if (recordLabel) {
+      return <CardColumnValue column={column} row={row} />;
+    }
     const chartLimits = barchartVals?.get(column.name);
     const nestedTimeChartMeta: NestedTimeChartMeta | undefined =
       chartLimits?.type === "date" ?
@@ -92,72 +77,73 @@ export const RenderColumn = (
     );
   }
 
+  const format = getColumnFormat(column);
+  const showDrillDown = !recordLabel && !!args.relatedRecords;
+  const valueLabel = showDrillDown ? "button" : recordLabel;
   const fontWeight =
     column.style?.fontWeight ??
     ((
       !recordLabel &&
       !column.computedConfig &&
-      (table as DBSchemaTableWithOptions).card?.headerColumn === column.name
+      table.card?.headerColumn === column.name
     ) ?
       "bold"
     : undefined);
   const renderValue = (barchartTotal?: NumericValue) => (
     <RenderColumnValue
-      column={column}
-      row={row}
+      {...args}
       barchartTotal={barchartTotal}
-      showTitle={true}
-      maxCellChars={maxCellChars}
-      getValues={getValues}
-      table={table as DBSchemaTableWithOptions}
-      barchartVals={barchartVals}
+      format={format}
       fontWeight={fontWeight}
-      recordLabel={recordLabel}
+      recordLabel={valueLabel}
     />
   );
-  const formatType = getColumnFormat(column)?.type;
+  const styleType = column.style?.type;
   const styleOnButton =
-    (showDrillDown ||
-      recordLabel === "button" ||
-      (!recordLabel && formatType === "JSON Summary")) &&
-    (!column.style?.type ||
-      ["None", "Fixed", "Conditional", "Scale"].includes(column.style.type));
+    (valueLabel === "button" ||
+      (!valueLabel && format?.type === "JSON Summary")) &&
+    (styleType === "Fixed" ||
+      styleType === "Conditional" ||
+      styleType === "Scale");
   const content =
     (
-      !column.style?.type ||
-      column.style.type === "None" ||
+      !styleType ||
+      styleType === "None" ||
       styleOnButton ||
-      formatType === "Avatar"
+      format?.type === "Avatar"
     ) ?
       renderValue()
     : <StyledTableColumn
         renderValue={renderValue}
-        value={value}
+        value={row[column.name]}
         row={row}
         table={table}
         column={column}
         barchartVals={barchartVals}
         isNested={args.isNested}
       />;
-  if (!showDrillDown) return content;
+  if (!showDrillDown) {
+    return content;
+  }
   return <RenderColumnButton {...args}>{content}</RenderColumnButton>;
 };
 
-type RenderColumnValueProps = {
-  table: DBSchemaTableWithOptions;
-  barchartVals?: MinMaxVals;
-  column: RenderedColumn;
+type RenderColumnValueProps = Pick<
+  RenderColumnProps,
+  | "table"
+  | "barchartVals"
+  | "column"
+  | "maxCellChars"
+  | "getValues"
+  | "recordLabel"
+> & {
   row: Record<string, unknown>;
-  barchartTotal?: NumericValue;
-  maxCellChars: number | undefined;
-  getValues: () => unknown[];
-  showTitle?: boolean;
+  format: ColumnFormat | undefined;
+  barchartTotal: NumericValue | undefined;
   fontWeight: React.CSSProperties["fontWeight"];
-  recordLabel?: RenderColumnProps["recordLabel"];
-  hideIfNullOrEmpty?: boolean;
 };
 
-export const RenderColumnValue = ({
+const RenderColumnValue = ({
   table,
   barchartVals,
   column,
@@ -165,26 +151,20 @@ export const RenderColumnValue = ({
   barchartTotal,
   maxCellChars = 500,
   getValues,
-  showTitle = true,
+  format,
   fontWeight,
   recordLabel,
-  hideIfNullOrEmpty,
 }: RenderColumnValueProps) => {
   const { name } = column;
-  const format = getColumnFormat(column);
   const formatRender: ColumnFormatRenderer | undefined =
     format && format.type !== "NONE" ? DISPLAY_FORMATS[format.type] : undefined;
 
   const value = row[name];
-  if (
-    (hideIfNullOrEmpty && value === "") ||
-    (!recordLabel && value == null && isEmptyColumnValue(column, row))
-  ) {
+  if (!recordLabel && value == null && isEmptyColumnValue(column, row)) {
     return null;
   }
   const columnLabel = column.label || column.info?.label || name;
-  const getNumericTitle = () =>
-    showTitle ? getNumericCellTitle(columnLabel, value) : undefined;
+  const getNumericTitle = () => getNumericCellTitle(columnLabel, value);
   const formattedRatio =
     format && barchartTotal !== undefined ?
       formatRender?.formatRatio?.(value, barchartTotal, format)
@@ -221,7 +201,6 @@ export const RenderColumnValue = ({
         column={column.info ?? column.computedConfig ?? column}
         columnLabel={columnLabel}
         value={value}
-        showTitle={showTitle}
         style={
           (
             column.display === "drillable-records" ||

@@ -1,3 +1,4 @@
+import { cardDetailsLabel } from "../ColumnConfig/cardLayout";
 import { DEFAULT_AGENT_TIMEOUT_MS } from "../llmUtils";
 import { getMCPFullToolName } from "../mcpUtils";
 import { fixIndent } from "../utils";
@@ -453,8 +454,7 @@ export const uiMcpSchema = {
   set_tables_metadata: {
     icon: "Table",
     mode: undefined,
-    description:
-      "Update rendering metadata for database tables. Nested objects are merged, preserving omitted settings. Arrays are replaced in full; use an empty array to clear a list. Configure card.summaryFields and card.layoutSections in display order. Header and summary fields remain visible in details, above the sections. Unlisted fields appear under Show additional fields. Do not repeat fields across these lists or header roles. Use column show settings only for table visibility.",
+    description: `Update rendering metadata for database tables. Nested objects are merged, preserving omitted settings. Arrays are replaced in full. Use an empty array to clear a list. Configure card.summaryFields and card.layoutSections in display order. Header and summary fields remain visible in details, above the sections. Unlisted fields appear under ${cardDetailsLabel}. Do not repeat fields across these lists or header roles. Use column show settings only for table visibility.`,
     schema: { type: { metadata: tableOptionsJsonbSchema } },
     outputSchema: {
       type: "unknown",

@@ -1,11 +1,13 @@
 import type { CardMode } from "@common/ColumnConfig/cardLayout";
-import { FlexRow } from "@components/Flex";
+import { FlexCol, FlexRow } from "@components/Flex";
+import { SvgIcon } from "@components/SvgIcon";
 import React from "react";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
 import { RecordSummary } from "./RecordSummary";
 import type { ParsedFieldConfig, SmartCardProps } from "./SmartCard";
 
 export const SmartCardHeader = ({
+  heading,
   fields,
   table,
   row,
@@ -13,13 +15,39 @@ export const SmartCardHeader = ({
   cardMode,
   renderTitle,
 }: {
+  heading: SmartCardProps["heading"];
   fields: ParsedFieldConfig[];
-  table: DBSchemaTableWJoins;
+  table: DBSchemaTableWJoins | undefined;
   row: SmartCardProps["defaultData"];
   fullData: SmartCardProps["fullData"];
   cardMode: CardMode;
   renderTitle: ((value: React.ReactNode) => React.ReactNode) | undefined;
 }) => {
+  if (heading) {
+    return (
+      <FlexRow className="SmartCardHeader f-1 min-w-0 gap-p75 ta-left">
+        <div className="SmartCardIcon p-p5">
+          <SvgIcon icon={heading.icon} />
+        </div>
+        <FlexCol
+          className="min-w-0 gap-p25"
+          style={{ overflowWrap: "anywhere" }}
+        >
+          <h4 id="modal-headline" className="m-0 font-18">
+            {heading.title}
+          </h4>
+          {heading.subtitle && (
+            <h6 className="m-0 font-14 font-normal text-1">
+              {heading.subtitle}
+            </h6>
+          )}
+        </FlexCol>
+      </FlexRow>
+    );
+  }
+  if (!table || !fields.length) {
+    return null;
+  }
   const headers = fields.flatMap(({ cardHeader }) =>
     cardHeader ? [cardHeader] : [],
   );

@@ -1,12 +1,14 @@
 import { getFunctionOptions } from "@common/functionOptions";
 import { getJobStatusSelect, type JobActionRow } from "@common/jobAction";
-import { JSONBSchemaDataLookup } from "@components/JSONBSchema/JSONBSchemaDataLookup";
+import { Select, type FullOption } from "@components/Select/Select";
+import { mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import {
   isObject,
   getCommonFunctionInputFields,
   type ClientServerFunction,
   type JobRecord,
+  type Select as ColumnSelect,
 } from "prostgles-types";
 import React, { useEffect, useState } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
@@ -30,35 +32,60 @@ export const useManualJobRun = (method: ClientServerFunction) => {
     binding && tables.find(({ name }) => name === binding.jobsTableName);
   const handler = table && db[table.name];
   const filter = { job_name: binding?.jobName, target_table: null };
+  const select = {
+    id: 1,
+    created_at: 1,
+    ...getJobStatusSelect(table),
+  } satisfies ColumnSelect<JobRecord>;
   const { data, error, isLoading } = useSubscribeOrFind(
     handler,
-    selectedId ? { ...filter, id: selectedId } : filter,
-    {
-      select: { id: 1, ...getJobStatusSelect(table) },
-      orderBy:
-        selectedId ? undefined : (
-          [
-            { key: "created_at", asc: false },
-            { key: "id", asc: false },
-          ]
-        ),
-      limit: 1,
-    },
-    { skip: !handler?.find || selectedId === null },
+    filter,
+    { select, orderBy: { created_at: -1, id: -1 } },
+    { skip: !handler?.find },
   );
-  const [found] = (data ?? []) as (Pick<JobRecord, "id"> & JobActionRow)[];
+  const history: ManualRun[] = data ?? [];
+  /* A returned ID can be missing from a non-realtime history query. */
+  const fetchSelected =
+    !!selectedId && !!data && !history.some(({ id }) => id === selectedId);
+  const selected = useSubscribeOrFind(
+    handler,
+    { ...filter, id: selectedId },
+    { select, limit: 1 },
+    { skip: !fetchSelected },
+  );
+  const [extraRun]: ManualRun[] = selected.data ?? [];
+  /* A configured selection can also be older than the visible history. */
+  const runs =
+    fetchSelected && extraRun?.id === selectedId ?
+      [...history, extraRun].sort(
+        (first, second) =>
+          new Date(second.created_at).getTime() -
+            new Date(first.created_at).getTime() ||
+          second.id.localeCompare(first.id),
+      )
+    : history;
+  const [latest] = runs;
   useEffect(() => {
-    if (selectedId === undefined && found) setSelectedId(found.id);
-  }, [selectedId, found]);
-  if (!binding) return;
+    if (selectedId === undefined && latest) {
+      setSelectedId(latest.id);
+    }
+  }, [selectedId, latest]);
+  if (!binding) {
+    return;
+  }
   const run =
-    selectedId !== null && (!selectedId || found?.id === selectedId) ?
-      found
-    : undefined;
+    selectedId === undefined ? latest : (
+      runs.find(({ id }) => id === selectedId)
+    );
   const jobId = selectedId ?? run?.id;
   const canStart = !!binding.operations.startOrRetry;
-  const waitingForRun = selectedId !== null && handler?.find && isLoading;
+  const waitingForRun =
+    selectedId !== null &&
+    handler?.find &&
+    (isLoading || (fetchSelected && selected.isLoading));
   const missingSelectedRun = selectedId && !run;
+  const showSelector =
+    !!latest || (canStart && !!missingSelectedRun && !waitingForRun);
   const emptyMessage =
     waitingForRun ? "Loading job details"
     : !handler?.find || error || missingSelectedRun ? "Job details unavailable"
@@ -79,36 +106,53 @@ export const useManualJobRun = (method: ClientServerFunction) => {
       };
     },
     run,
-    error,
+    error: error ?? (fetchSelected ? selected.error : undefined),
     emptyMessage,
     disabledInfo:
       waitingForRun || missingSelectedRun ? emptyMessage : undefined,
-    selectRun: table && handler?.find && (
-      <JSONBSchemaDataLookup
-        db={db}
-        tables={tables}
-        schema={{
-          title: "Job run",
-          description:
-            canStart ? "Clear the selection to start a new run." : undefined,
-          type: "RowLookup",
-          table: table.name,
-          filter,
-          displayColumns: ["created_at"] satisfies (keyof JobRecord)[],
-          optional: canStart,
+    selectRun: showSelector && (
+      <Select<string | null>
+        size="small"
+        btnProps={{
+          "aria-label": "Job run",
+          className: "ws-wrap",
+          style: { maxWidth: "42vw" },
         }}
-        subLabelColumns={["id"] satisfies (keyof JobRecord)[]}
-        value={jobId ? { id: jobId } : undefined}
-        onChange={(value) =>
-          setSelectedId(
-            isObject(value) && typeof value.id === "string" ? value.id : null,
-          )
-        }
+        value={run?.id ?? (missingSelectedRun ? undefined : null)}
+        emptyLabel="Run unavailable"
+        fullOptions={[
+          ...(canStart ?
+            [{ key: null, label: "New run", iconPath: mdiPlus }]
+          : []),
+          ...getRunOptions(runs),
+        ]}
+        onChange={setSelectedId}
       />
     ),
     onExecuted: (result: unknown) => {
-      if (isObject(result) && typeof result.jobId === "string")
+      if (isObject(result) && typeof result.jobId === "string") {
         setSelectedId(result.jobId);
+      }
     },
   };
+};
+
+type ManualRun = Pick<JobRecord, "id" | "created_at"> & JobActionRow;
+
+const getRunOptions = (runs: ManualRun[]): FullOption[] => {
+  const dates = runs.map(({ created_at }) =>
+    new Date(created_at).toLocaleString(),
+  );
+  return runs.map(({ id, status }, index) => {
+    const date = dates[index];
+    const sameSecond = date === dates[index - 1] || date === dates[index + 1];
+    return {
+      key: id,
+      label:
+        index === 0 ? "Latest run"
+        : sameSecond ? `#${id.slice(-8)}`
+        : date,
+      subLabel: index === 0 || sameSecond ? `${date} · ${status}` : status,
+    };
+  });
 };

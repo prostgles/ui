@@ -87,5 +87,5 @@
 }
 
 .form-field .input-wrapper > .btn-select {
-  border-color: transparent;
+  border: none;
 }

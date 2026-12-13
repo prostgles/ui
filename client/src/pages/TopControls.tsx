@@ -64,7 +64,7 @@ export const TopControls = (props: TopControlsProps) => {
   return (
     <FlexRow
       className={`TopControls w-full bg-color-0 jc-center shadow pr-p5`}
-      style={{ zIndex: 1 }}
+      style={{ zIndex: 1, gap: window.isLowWidthScreen ? 0 : undefined }}
     >
       {wrapIfNeeded(
         <>

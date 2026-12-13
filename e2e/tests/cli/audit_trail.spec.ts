@@ -583,7 +583,7 @@ test("audit users compose the configured reference fields when the title is empt
       users.getByRole("img", { name: unnamedActorUsername }),
     ).toBeVisible();
     await expect(users.locator("label")).toHaveText(["Id", "Status"]);
-    await users.getByRole("button", { name: "Show additional fields" }).click();
+    await users.getByRole("button", { name: "More details" }).click();
     await expect(users.locator("label")).toContainText(["Last Updated"]);
     await expect(details.locator(".SmartCardListControls")).toHaveCount(0);
     await expect(details.getByTestId("Popup.header")).toHaveCount(0);
@@ -665,7 +665,7 @@ test("audit users respect user table and title permissions", async ({
         await expect(details.locator("label")).toHaveText(["Id"]);
         await expect(details).not.toContainText("Audit Administrator");
         await expect(
-          details.getByRole("button", { name: "Show additional fields" }),
+          details.getByRole("button", { name: "More details" }),
         ).toHaveCount(0);
         await details.getByTestId("Popup.close").click();
       } else {

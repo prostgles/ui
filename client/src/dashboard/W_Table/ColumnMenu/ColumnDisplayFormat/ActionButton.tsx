@@ -36,7 +36,9 @@ export const ActionButton = (
   const compactJob = tableAction?.compactJob;
   const icon = values.icon || (compactJob ? "CheckCircleOutline" : undefined);
   const isIconOnly =
-    !!compactJob || (!tableAction && !!icon && values.text === "");
+    !!compactJob ||
+    (!!icon &&
+      (values.variant === "icon" || (!tableAction && values.text === "")));
   const matchesLookup = state?.matchesLookup ?? true;
   const record =
     action && row && queryRow && tableAction ?
@@ -56,7 +58,7 @@ export const ActionButton = (
         <Btn
           size={tableAction ? "small" : undefined}
           color={values.color ?? "action"}
-          variant={compactJob ? "text" : (values.variant ?? "filled")}
+          variant={values.variant ?? (compactJob ? "text" : "filled")}
           loading={values.isLoading ? "allow-clicking" : false}
           title={text}
           aria-label={isIconOnly ? text : undefined}
@@ -98,16 +100,12 @@ export const ActionButton = (
           : text}
         </Btn>
       )}
-      {triggerButton && matchesLookup && method && (!tableAction || record) && (
+      {triggerButton && matchesLookup && method && !tableAction && (
         <ActionPopup
-          key={action && `${action.methodName}:${action.argName}`}
           anchorEl={triggerButton}
           title={text}
-          buttonText={state?.buttonText}
-          disabledInfo={state?.disabledInfo ?? values.disabledInfo}
-          details={stored?.details}
+          disabledInfo={values.disabledInfo}
           method={method}
-          record={record}
           onClose={() => setTriggerButton(undefined)}
         />
       )}

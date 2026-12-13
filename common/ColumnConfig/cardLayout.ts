@@ -1,9 +1,10 @@
 import type { TableOptions } from "../managedTableSchema";
 
+export const cardDetailsLabel = "More details";
+
 export const cardLayoutSectionsSchema = {
   optional: true,
-  description:
-    "Ordered detail sections below the summary. Fields not used by the header, summary or sections appear under Show additional fields. Array order controls field placement; do not repeat fields. An empty array explicitly selects no detail fields.",
+  description: `Ordered detail sections below the summary. Fields not used by the header, summary or sections appear under ${cardDetailsLabel}. Array order controls field placement. Do not repeat fields. An empty array explicitly selects no detail fields.`,
   arrayOfType: {
     header: { type: "string", optional: true },
     layout: {

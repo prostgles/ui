@@ -1,7 +1,9 @@
 import { FlexRowWrap } from "@components/Flex";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { _PG_date, type AnyObject } from "prostgles-types";
 import React from "react";
 import { CardBodyActions } from "../../../SmartCard/CardBodyActions";
+import { getCardFieldTitle } from "../../../SmartCard/getSectionedCardColumns";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import type { IndexedRow } from "../CardView";
 import { CARD_ITEM_PADDING } from "../constants";
@@ -30,6 +32,7 @@ export const CardBody = ({
   rowIndex: number;
   indexedRows: IndexedRow[];
 }) => {
+  const { tables } = usePrgl();
   const displayedColumns = bodyColumns.filter(
     ({ column }) => bodyByColumn.get(column.name) !== null,
   );
@@ -43,7 +46,7 @@ export const CardBody = ({
       <div
         key={ci}
         data-card-field={c.name}
-        title={c.udt_name}
+        title={getCardFieldTitle(c.nested, c.udt_name, tables)}
         className={
           "flex-col gap-p25 min-w-0 max-w-full " +
           (isAction ? "CardAction"

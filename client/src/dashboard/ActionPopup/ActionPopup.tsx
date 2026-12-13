@@ -1,3 +1,4 @@
+import type { ActionButtonState } from "@common/actionColumn";
 import {
   getFunctionActionValue,
   getFunctionOptions,
@@ -9,7 +10,7 @@ import {
   getSingleJobOperation,
 } from "@common/jobAction";
 import { getActionFunctionArgs } from "@common/resolveActionFunction";
-import Btn from "@components/Btn";
+import Btn, { type BtnProps } from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow, FlexRowWrap } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
@@ -24,6 +25,7 @@ import type {
   AnyObject,
   ClientServerFunction,
   DBSchemaTable,
+  JobControlOperation,
 } from "prostgles-types";
 import React from "react";
 import SmartTable from "../SmartTable";
@@ -37,7 +39,6 @@ export const ActionPopup = ({
   anchorEl,
   anchorXY,
   title,
-  buttonText,
   disabledInfo,
   details,
   error,
@@ -48,7 +49,6 @@ export const ActionPopup = ({
   anchorEl?: HTMLButtonElement;
   anchorXY?: { x: number; y: number };
   title?: string;
-  buttonText?: string;
   disabledInfo?: string;
   details?: string;
   error?: unknown;
@@ -58,6 +58,7 @@ export const ActionPopup = ({
     queryRow: AnyObject;
     table: DBSchemaTable;
     argName: string;
+    buttonStyle: ReturnType<typeof getFunctionActionValue>;
   };
   onClose: VoidFunction;
 }) => {
@@ -79,12 +80,17 @@ export const ActionPopup = ({
   const operation = getSingleJobOperation(method.jobControl);
   const functionOptions = getFunctionOptions(method);
   const jobActionValue =
-    manual ?
-      getJobRunActionValue(functionOptions?.action.job, manual.run)
-    : getJobActionValue(functionOptions?.action.job, record?.queryRow ?? {});
-  const buttonStyle = functionOptions?.action.defaultValue;
-  const actionButtonText =
-    jobActionValue.text ?? buttonText ?? buttonStyle?.text ?? "Run";
+    record ?
+      getJobActionValue(
+        functionOptions?.action.job,
+        record.queryRow,
+        operation,
+        record.buttonStyle.confirmationText,
+      )
+    : getJobRunActionValue(functionOptions?.action.job, manual?.run);
+  const buttonStyle =
+    record?.buttonStyle ?? functionOptions?.action.defaultValue;
+  const actionButtonText = jobActionValue.text ?? buttonStyle?.text ?? "Run";
   const fixedArgs =
     manual ? manual.getFixedArgs(method)
     : record ?
@@ -107,19 +113,19 @@ export const ActionPopup = ({
     : undefined;
   const showMarkdownResult =
     functionOptions?.renderOutputAsMarkdown && typeof result === "string";
+  const showResult =
+    execution.status === "success" && !showMarkdownResult && !method.jobControl;
   const runDisabledInfo =
     disabledInfo ||
     manual?.disabledInfo ||
     (manual && jobActionValue.disabledInfo);
-  const showActionButton =
-    !showMarkdownResult &&
-    (!jobActionValue.disabledInfo || jobActionValue.isLoading);
-  const description = details ?? method.description;
+  const showActionButton = !showMarkdownResult && !jobActionValue.disabledInfo;
   const { row = {}, queryRow = {}, table } = record ?? {};
   const jobId =
     method.jobControl?.triggerRowArgName ?
       row[method.jobControl.rowJobIdColumn]
     : manual?.run?.id;
+  const description = details ?? method.description;
   const tableInfo = tables.find(({ name }) => name === table?.name);
   const recordTitleColumn = tableInfo?.card?.headerColumn;
   const recordTitle = recordTitleColumn ? row[recordTitleColumn] : undefined;
@@ -143,10 +149,141 @@ export const ActionPopup = ({
       )
     : [];
 
+  const popupTitle = title ?? functionOptions?.title ?? actionButtonText;
+  const actionButton = showActionButton && (
+    <Btn
+      key="primary"
+      iconPath={
+        buttonStyle?.icon || operation === "cancel" ? undefined : mdiPlay
+      }
+      iconNode={
+        buttonStyle?.icon && operation !== "cancel" ?
+          <SvgIcon icon={buttonStyle.icon} size={16} />
+        : undefined
+      }
+      {...getControlStyle(operation, buttonStyle, jobActionValue)}
+      loading={isRunning || jobActionValue.isLoading}
+      disabledInfo={
+        runDisabledInfo ? runDisabledInfo
+        : hasErrors && showErrors ?
+          "Complete the required fields"
+        : undefined
+      }
+      onClick={run}
+    >
+      {actionButtonText}
+    </Btn>
+  );
+  const inputs = (
+    <>
+      <ErrorComponent error={error ?? manual?.error} findMsg={true} />
+      {!showMarkdownResult && description && (
+        <MarkdownWithPlugins content={description} />
+      )}
+      {!showMarkdownResult && !!editableArgNames.length && (
+        <fieldset
+          className="b-unset m-0 p-0 min-w-0"
+          disabled={isRunning}
+          aria-busy={isRunning}
+        >
+          <JSONBSchema
+            autofillLookups
+            schema={editableSchema}
+            value={args}
+            onChange={(value) => setArgs(value)}
+            db={db}
+            tables={tables}
+            allowIncomplete={true}
+            debounceInputs={false}
+            showErrors={showErrors}
+            schemaStyles={editableArgNames.map((name) => ({
+              path: [name],
+              style: { width: "100%" },
+            }))}
+          />
+        </fieldset>
+      )}
+      {execution.status === "error" && (
+        <ErrorComponent error={execution.error} findMsg={true} />
+      )}
+    </>
+  );
+
+  if (method.jobControl) {
+    const bounds = anchorEl?.getBoundingClientRect();
+    const secondaryControls = jobActions.map(
+      ({ methodName, argName, method: controlMethod }) => {
+        const controlOperation = getSingleJobOperation(
+          controlMethod.jobControl,
+        );
+        const sameMethod = methods[methodName] === publishedMethod;
+        if (!record || (sameMethod && controlOperation === operation)) {
+          return null;
+        }
+        const values =
+          sameMethod ?
+            record.buttonStyle
+          : getFunctionActionValue(controlMethod, queryRow, methodName);
+        const control = getJobActionValue(
+          getFunctionOptions(controlMethod)?.action.job,
+          queryRow,
+          controlOperation,
+          values.confirmationText,
+        );
+        if (control.disabledInfo || values.disabledInfo) {
+          return null;
+        }
+        return (
+          <Btn
+            key={`${methodName}-${controlOperation}`}
+            {...getControlStyle(controlOperation, values, control)}
+            loading={control.isLoading}
+            onClickPromise={async () => {
+              await controlMethod.run(
+                getActionFunctionArgs(
+                  controlMethod,
+                  argName,
+                  row,
+                  record.table,
+                ),
+              );
+            }}
+          >
+            {control.text ?? values.text ?? methodName}
+          </Btn>
+        );
+      },
+    );
+    return (
+      <JobActionDetails
+        key={jobId}
+        anchorRect={{
+          left: anchorXY?.x ?? bounds?.left ?? 0,
+          top: anchorXY?.y ?? bounds?.bottom ?? 0,
+        }}
+        title={popupTitle}
+        subtitle={recordSubtitle}
+        icon={buttonStyle?.icon}
+        onClose={onClose}
+        tableName={method.jobControl.jobsTableName}
+        jobId={typeof jobId === "string" ? jobId : undefined}
+        workflowKey={functionOptions?.workflowKey}
+        emptyMessage={
+          manual?.emptyMessage ??
+          (description ? undefined : "Job has not started")
+        }
+        selectRun={manual?.selectRun}
+        controls={[...secondaryControls, actionButton]}
+      >
+        {inputs}
+      </JobActionDetails>
+    );
+  }
+
   return (
     <Popup
       data-command="ActionPopup"
-      title={title ?? functionOptions?.title ?? actionButtonText}
+      title={popupTitle}
       subTitle={recordSubtitle}
       onClose={onClose}
       anchorEl={anchorEl}
@@ -163,118 +300,16 @@ export const ActionPopup = ({
       footer={
         <FlexRowWrap className="jc-end w-full">
           <Btn onClick={onClose} className="mr-auto">
-            {(
-              method.jobControl ||
-              execution.status === "success" ||
-              actionButtonText === "Cancel"
-            ) ?
+            {execution.status === "success" || actionButtonText === "Cancel" ?
               "Close"
             : "Cancel"}
           </Btn>
-          {jobActions.map(({ methodName, argName, method: controlMethod }) => {
-            const controlOperation = getSingleJobOperation(
-              controlMethod.jobControl,
-            );
-            if (
-              !table ||
-              (methods[methodName] === publishedMethod &&
-                controlOperation === operation)
-            )
-              return null;
-            const values = getFunctionActionValue(
-              controlMethod,
-              queryRow,
-              methodName,
-            );
-            if (values.disabledInfo) return null;
-            return (
-              <Btn
-                key={`${methodName}-${controlOperation}`}
-                color={
-                  values.color ??
-                  (controlOperation === "cancel" ? "danger" : "action")
-                }
-                variant={values.variant ?? "filled"}
-                loading={values.isLoading}
-                onClickPromise={async () => {
-                  await controlMethod.run(
-                    getActionFunctionArgs(controlMethod, argName, row, table),
-                  );
-                }}
-              >
-                {values.text ?? methodName}
-              </Btn>
-            );
-          })}
-          {showActionButton && (
-            <Btn
-              iconPath={buttonStyle?.icon ? undefined : mdiPlay}
-              iconNode={
-                buttonStyle?.icon ?
-                  <SvgIcon icon={buttonStyle.icon} size={16} />
-                : undefined
-              }
-              color={
-                jobActionValue.color ??
-                buttonStyle?.color ??
-                (operation === "cancel" ? "danger" : "action")
-              }
-              variant={buttonStyle?.variant ?? "filled"}
-              loading={isRunning || jobActionValue.isLoading}
-              disabledInfo={
-                runDisabledInfo ? runDisabledInfo
-                : hasErrors && showErrors ?
-                  "Complete the required fields"
-                : undefined
-              }
-              onClick={run}
-            >
-              {actionButtonText}
-            </Btn>
-          )}
+          {actionButton}
         </FlexRowWrap>
       }
     >
       <FlexCol className="gap-1 min-w-0">
-        <ErrorComponent error={error ?? manual?.error} findMsg={true} />
-        {!showMarkdownResult && description && (
-          <MarkdownWithPlugins content={description} />
-        )}
-        {manual?.selectRun}
-        {method.jobControl && (table || manual) && (
-          <JobActionDetails
-            tableName={method.jobControl.jobsTableName}
-            jobId={typeof jobId === "string" ? jobId : undefined}
-            workflowKey={functionOptions?.workflowKey}
-            emptyMessage={manual?.emptyMessage}
-          />
-        )}
-        {!showMarkdownResult && !!editableArgNames.length && (
-          <fieldset
-            className="b-unset m-0 p-0 min-w-0"
-            disabled={isRunning}
-            aria-busy={isRunning}
-          >
-            <JSONBSchema
-              autofillLookups
-              schema={editableSchema}
-              value={args}
-              onChange={(value) => setArgs(value)}
-              db={db}
-              tables={tables}
-              allowIncomplete={true}
-              debounceInputs={false}
-              showErrors={showErrors}
-              schemaStyles={editableArgNames.map((name) => ({
-                path: [name],
-                style: { width: "100%" },
-              }))}
-            />
-          </fieldset>
-        )}
-        {execution.status === "error" && (
-          <ErrorComponent error={execution.error} findMsg={true} />
-        )}
+        {inputs}
         {showMarkdownResult && (
           <MarkdownWithPlugins
             role="status"
@@ -282,11 +317,11 @@ export const ActionPopup = ({
             content={result}
           />
         )}
-        {execution.status === "success" && !showMarkdownResult && !manual && (
+        {showResult && (
           <>
             <FlexRow role="status" className="text-green">
               <Icon path={mdiCheck} />
-              {method.jobControl ? "Job request submitted" : "Action completed"}
+              Action completed
             </FlexRow>
             {outputTableName && !outputTable && (
               <ErrorComponent
@@ -327,4 +362,21 @@ export const ActionPopup = ({
       </FlexCol>
     </Popup>
   );
+};
+
+const getControlStyle = (
+  operation: JobControlOperation | undefined,
+  button: ActionButtonState | undefined,
+  job: ActionButtonState,
+): Pick<BtnProps, "color" | "variant" | "style"> => {
+  if (operation === "cancel" && !button?.variant && !button?.color) {
+    return {
+      variant: "card",
+      style: { padding: "0.625em 1em" },
+    };
+  }
+  return {
+    color: button?.color ?? job.color ?? "action",
+    variant: button?.variant ?? "filled",
+  };
 };

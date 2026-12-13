@@ -9,7 +9,6 @@ import { RenderValue } from "../SmartForm/SmartFormField/RenderValue";
 import { Avatar } from "../W_Table/ColumnMenu/ColumnDisplayFormat/Avatar";
 import { getColumnFormat } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { isEmptyColumnValue } from "../W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
-import { RenderColumnValue } from "../W_Table/RenderColumn/RenderColumn";
 
 type RecordSummaryColumn = Omit<ColumnConfigWithInfo, "label"> & {
   label?: React.ReactNode;
@@ -51,8 +50,8 @@ export const RecordSummary = <Column extends RecordSummaryColumn>({
   subHeaderColumns: Column[];
   compact: boolean;
   hideEmptySubHeaders?: boolean;
-  renderHeader?: (renderedValue: React.ReactNode) => React.ReactNode;
-  renderSubHeader?: (
+  renderHeader: (renderedValue: React.ReactNode) => React.ReactNode;
+  renderSubHeader: (
     column: Column,
     renderedValue: React.ReactNode,
   ) => React.ReactNode;
@@ -109,7 +108,7 @@ export const RecordSummary = <Column extends RecordSummaryColumn>({
               compact ? undefined : { fontWeight: "bold", fontSize: "1.1em" }
             }
           >
-            {renderHeader ? renderHeader(headerValue) : headerValue}
+            {renderHeader(headerValue)}
           </div>
         )}
         {!!visibleSubHeaderColumns.length && (
@@ -124,25 +123,10 @@ export const RecordSummary = <Column extends RecordSummaryColumn>({
                   className={compact ? "text-ellipsis" : "min-w-0"}
                   title={getColumnLabel(column)}
                 >
-                  {renderSubHeader ?
-                    renderSubHeader(
-                      column,
-                      <RenderValue column={column} value={row[column.name]} />,
-                    )
-                  : column.nested ?
-                    <CardColumnValue column={column} row={row} />
-                  : column.name === avatarColumn?.name ?
-                    <RenderValue column={column} value={row[column.name]} />
-                  : <RenderColumnValue
-                      column={{ ...column, label: getColumnLabel(column) }}
-                      row={row}
-                      table={table}
-                      getValues={() => [row[column.name]]}
-                      maxCellChars={undefined}
-                      fontWeight={undefined}
-                      hideIfNullOrEmpty={true}
-                    />
-                  }
+                  {renderSubHeader(
+                    column,
+                    <RenderValue column={column} value={row[column.name]} />,
+                  )}
                 </div>
               </FlexRow>
             ))}

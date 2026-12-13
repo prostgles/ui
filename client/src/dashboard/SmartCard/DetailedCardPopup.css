@@ -2,6 +2,13 @@
   text-align: left;
 }
 
+/* Keep the body and actions reachable when a long title wraps on mobile. */
+.DetailedCardPopup .SmartCardHeader,
+.DetailedCardPopup .SmartCardFooter {
+  max-height: 35vh;
+  overflow-y: auto;
+}
+
 .DetailedCardPopup .SmartCardHeader:not(:has(.RecordSummary_subHeader)) {
   align-self: center;
   align-items: center;

@@ -89,14 +89,15 @@ export const NestedColumnRender = ({
         "none"
       : "above"
     : display.labels;
+  const canDrillDown = (child: ColumnConfigWithInfo) =>
+    child.display === "drillable-records" &&
+    !getColumnDrillDownDisabledInfo(child, "values");
   const groupDrillDown =
     column.display === "drillable-records" &&
     (shownColumns.length > 1 || shownColumns[0]?.nested) &&
     shownColumns.every(
       (child) =>
-        child.display === "drillable-records" &&
-        !child.computedConfig?.funcDef.isAggregate &&
-        !getColumnDrillDownDisabledInfo(child, "values"),
+        !child.computedConfig?.funcDef.isAggregate && canDrillDown(child),
     );
   const getRelatedRecords = (
     row: Record<string, unknown>,
@@ -126,8 +127,6 @@ export const NestedColumnRender = ({
     child: ColumnConfigWithInfo,
     row: Record<string, unknown>,
   ) => {
-    if (groupDrillDown && child.nested)
-      return <CardColumnValue column={child} row={row} />;
     return (
       <RenderColumn
         column={child}
@@ -136,6 +135,7 @@ export const NestedColumnRender = ({
         row={row}
         barchartVals={barchartVals}
         isNested
+        recordLabel={groupDrillDown ? "inline" : undefined}
         getValues={() =>
           getValues().flatMap(
             (rows) =>
@@ -145,7 +145,7 @@ export const NestedColumnRender = ({
           )
         }
         relatedRecords={
-          !groupDrillDown && child.display === "drillable-records" ?
+          !groupDrillDown && canDrillDown(child) ?
             getRelatedRecords(row, child)
           : undefined
         }
@@ -195,7 +195,7 @@ export const NestedColumnRender = ({
     return (
       <RenderColumnButton
         key={index}
-        column={{ ...column, udt_name: "jsonb", tsDataType: "any[]" }}
+        column={column}
         row={row}
         table={table}
         tables={tables}

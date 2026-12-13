@@ -11,7 +11,8 @@ type P = {
   value: number;
   totalValue: number;
   endContent?: React.ReactNode;
-  color?: "active" | "gray";
+  color?: "active" | "gray" | "indigo";
+  height?: number;
 } & Omit<DivProps, "children">;
 
 export const ProgressBar = ({
@@ -20,15 +21,16 @@ export const ProgressBar = ({
   value,
   totalValue,
   endContent,
-  color,
+  color = "active",
+  height = 4,
   ...divProps
 }: P) => {
   const perc =
     value === 0 ? 0
     : totalValue >= value ? Math.round((100 * value) / totalValue)
     : -1;
-  const lightColor = "var(--bg-action)";
-  const height = 4;
+  const lightColor =
+    color === "indigo" ? "var(--faded-indigo)" : "var(--bg-action)";
   const isIndeterminate = perc === -1;
 
   return (
@@ -52,9 +54,11 @@ export const ProgressBar = ({
           style={{
             borderRadius: `${height / 2}px`,
             height: `${height}px`,
-            background: { active: MINI_BARCHART_COLOR, gray: "var(--text-2)" }[
-              color ?? "active"
-            ],
+            background: {
+              active: MINI_BARCHART_COLOR,
+              gray: "var(--text-2)",
+              indigo: "var(--indigo)",
+            }[color],
             minHeight: `${height}px`,
             minWidth: "2px",
             ...(isIndeterminate ?

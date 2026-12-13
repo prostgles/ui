@@ -560,12 +560,7 @@ export type TableColumn = {
     | {
         /** Display the timestamp value as an age. Short variant (default) shows top two biggest units */
         type: "Age";
-        params?: {
-          variant: "short" | "full";
-          /** Show the date and time above the age. */
-          showTimestamp?: boolean;
-          showAgo?: boolean;
-        };
+        params?: AgeFormatParams;
       }
     | {
         type: "Stopwatch";
@@ -614,6 +609,15 @@ export type TableColumn = {
         type: "JSON Diff" | "Text Diff";
         params: { oldColumn: string; newColumn: string };
       };
+};
+
+export type AgeFormatParams = {
+  variant: "short" | "full";
+  /** Show the date and time above the age. */
+  showTimestamp?: boolean;
+  showAgo?: boolean;
+  /** Show seconds only for intervals shorter than one minute. Defaults to true. */
+  hideSecondsAfterMinute?: boolean;
 };
 
 export type URLFormatParams = {

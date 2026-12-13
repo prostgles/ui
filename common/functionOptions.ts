@@ -10,11 +10,7 @@ import {
   getActionCaseSelect,
   type ActionButtonState,
 } from "./actionColumn";
-import {
-  getJobActionSelect,
-  getJobActionValue,
-  jobActionSchema,
-} from "./jobAction";
+import { getJobActionSelect, jobActionSchema } from "./jobAction";
 
 export const functionOptionsSchema = {
   title: { type: "string", optional: true },
@@ -116,26 +112,19 @@ export const getFunctionActionValue = (
   row: AnyObject,
   key: string,
   overrides: ActionButtonState = {},
-  includeJobState = true,
-): ActionButtonState => {
+): ActionButtonState & { confirmationText: string | undefined } => {
   const state = row[getFunctionActionValueKey(key)] as string | undefined;
+  const condition =
+    state ? (JSON.parse(state) as ActionButtonState) : undefined;
   const action = getFunctionOptions(method)?.action;
-  const values = {
+  return {
     ...action?.defaultValue,
-    // Conditional states must not inherit a disabled or loading default.
+    /* Conditional states must not inherit a disabled or loading default. */
     ...(state && !action?.job ?
       { disabledInfo: undefined, isLoading: undefined }
     : {}),
-    ...(state ? (JSON.parse(state) as ActionButtonState) : {}),
+    ...condition,
     ...overrides,
-  };
-  const jobValue = getJobActionValue(
-    includeJobState ? action?.job : undefined,
-    row,
-  );
-  return {
-    ...values,
-    ...jobValue,
-    disabledInfo: jobValue.disabledInfo || values.disabledInfo,
+    confirmationText: condition?.text || undefined,
   };
 };

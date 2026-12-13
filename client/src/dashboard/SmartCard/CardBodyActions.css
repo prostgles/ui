@@ -12,6 +12,14 @@
   min-width: 0;
 }
 
+.SmartCardFooter > .CardActions {
+  align-self: center;
+}
+
+.SmartCardFooter .CardAction [role="group"] {
+  justify-content: flex-end;
+}
+
 .CardActions .btn {
   justify-content: center;
   white-space: normal;

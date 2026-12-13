@@ -11,20 +11,3 @@
   pointer-events: none;
   touch-action: none;
 }
-
-.popup-component-root.positioning_beneath-left-css {
-  position-visibility: always;
-}
-
-@position-try --popup-viewport-left {
-  position-area: span-all span-right;
-  align-self: anchor-center;
-}
-
-@position-try --popup-viewport {
-  position-area: none;
-  inset: 0;
-  align-self: anchor-center;
-  justify-self: anchor-center;
-  margin: 0;
-}

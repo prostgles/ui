@@ -1,12 +1,13 @@
 import { matchObj } from "@common/utils";
 import { FlexCol } from "@components/Flex";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useMemo } from "react";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import type { CardViewProps, IndexedRow } from "../CardView";
 import type { CardViewState } from "../useCardViewState";
 import { CardBody } from "./CardItemBody";
 import { CardHeader } from "./CardItemHeader";
-import { CARD_ITEM_PADDING } from "../constants";
+import { CARD_ITEM_CLASS, CARD_ITEM_PADDING } from "../constants";
 import "./CardViewRow.css";
 import type { CardViewFields } from "../getCardViewFields";
 import {
@@ -44,6 +45,7 @@ export type KanBanDraggedRow = IndexedRow & {
 };
 
 export const CardViewRow = (props: CardViewRowProps) => {
+  const { methods } = usePrgl();
   const {
     props: { activeRow, activeRowColor, joinFilter, onClickRow },
     indexedRow,
@@ -137,7 +139,7 @@ export const CardViewRow = (props: CardViewRowProps) => {
     ],
     row,
     props.table,
-    props.props.prgl.methods,
+    methods,
   );
 
   return (
@@ -146,7 +148,7 @@ export const CardViewRow = (props: CardViewRowProps) => {
       key={indexedRow.index}
       data-row-index={indexedRow.index}
       className={
-        "CardView_Item relative card jc-start ai-stretch f-0 min-w-0 " +
+        `CardView_Item relative ${CARD_ITEM_CLASS} jc-start ai-stretch f-0 min-w-0 ` +
         (cardRows > 1 ? " fit " : "") +
         (summaryRow ? " CardView_Item--row" : "")
       }

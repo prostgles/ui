@@ -1,7 +1,7 @@
 import type { UserColumnFormat } from "@common/columnDisplayFormat.schema";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { DEFAULT_CHIP_STYLE } from "@common/ColumnConfig/chipColors";
-import type { DBSchemaTable } from "prostgles-types";
+import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import React from "react";
 import { getColumnValueStyle } from "../../RenderColumn/StyledTableColumn";
 
@@ -18,7 +18,7 @@ export const Avatar = ({
     ColumnConfigWithInfo,
     "name" | "style" | "nested" | "tsDataType" | "udt_name"
   >;
-  table: DBSchemaTable | undefined;
+  table: DBSchemaTableWithOptions;
   params: Extract<UserColumnFormat, { type: "Avatar" }>["params"];
 }) => {
   const name =
@@ -39,14 +39,12 @@ export const Avatar = ({
     .map((word) => (word ? Array.from(word)[0] : ""))
     .join("")
     .toLocaleUpperCase();
-  const colors =
-    table &&
-    getColumnValueStyle({
-      column,
-      table,
-      row,
-      barchartVals: undefined,
-    });
+  const colors = getColumnValueStyle({
+    column,
+    table,
+    row,
+    barchartVals: undefined,
+  });
   return (
     <span
       role="img"

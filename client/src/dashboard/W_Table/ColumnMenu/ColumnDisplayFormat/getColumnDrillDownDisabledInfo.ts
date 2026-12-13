@@ -1,5 +1,6 @@
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import type { NestedDisplay } from "@common/ColumnConfig/ColumnConfig";
+import { DISPLAY_FORMATS } from "./columnFormatUtils";
 import { getColumnFormat } from "./getFormatColumnSelect";
 
 export const getColumnDrillDownDisabledInfo = (
@@ -19,21 +20,13 @@ export const getColumnDrillDownDisabledInfo = (
     return "Use the values layout to configure drill-down for individual columns.";
   }
   const formatType = getColumnFormat(column)?.type;
-  if (
-    formatType &&
-    ![
-      "NONE",
-      "Mapped",
-      "Currency",
-      "Metric Prefix",
-      "Percentage",
-      "Unit",
-      "Age",
-      "UNIX Timestamp",
-      "Avatar",
-      "Color",
-    ].includes(formatType)
-  ) {
+  if (!formatType) {
+    return;
+  }
+  const renderer = DISPLAY_FORMATS[formatType];
+  const supportsDrillDown =
+    renderer.supportsDrillDown ?? !renderer.isInteractive;
+  if (!supportsDrillDown) {
     return `Drill-down is unavailable with the ${formatType} format. Choose a plain-value format such as None.`;
   }
 };

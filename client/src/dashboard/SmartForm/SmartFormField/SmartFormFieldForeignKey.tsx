@@ -2,7 +2,11 @@ import { sliceText } from "@common/utils";
 import Btn from "@components/Btn";
 import { FileInput } from "@components/FileInput/FileInput";
 import { FlexRow, FlexRowWrap } from "@components/Flex";
-import { LookupSelect, useLookupOptions } from "@components/Select/LookupSelect";
+import { smallFormFieldTextStyle } from "@components/FormField/FormField";
+import {
+  LookupSelect,
+  useLookupOptions,
+} from "@components/Select/LookupSelect";
 import type { OptionKey } from "@components/Select/Select";
 import { mdiClose } from "@mdi/js";
 import {
@@ -79,25 +83,15 @@ export const SmartFormFieldForeignKey = (
     { column, db, table, tables, row: rowWithFKeyVals, term },
   );
 
-  const valueStyle = {
-    fontSize: "16px",
-    fontWeight: 500,
-    lineHeight: "1em",
-  };
-
+  const valueStyle: React.CSSProperties =
+    readOnly ?
+      { fontSize: "16px", fontWeight: 500, lineHeight: "1em" }
+    : smallFormFieldTextStyle;
   const selectedOption = fullOptions?.find((o) => o.key === value);
   const { label, subLabel, leftContent } = selectedOption ?? {};
-  const paddingValue = 0;
-  const isNullOrEmpty = value === null || value === undefined;
 
   const displayValue = (
-    <FlexRowWrap
-      className={"gap-p5 min-w-0"}
-      style={{
-        /** Empty values too tall */
-        padding: isNullOrEmpty && !readOnly ? 0 : `${paddingValue} 0`,
-      }}
-    >
+    <FlexRowWrap className="gap-p5 min-w-0">
       {column.file ? null : leftContent}
       <div className="text-ellipsis max-w-fit" style={valueStyle}>
         <RenderValue
@@ -228,6 +222,7 @@ export const SmartFormFieldForeignKey = (
           justifyContent: "space-between",
           flex: 1,
           paddingLeft: "6px",
+          paddingBlock: "3px",
         },
       }}
     />

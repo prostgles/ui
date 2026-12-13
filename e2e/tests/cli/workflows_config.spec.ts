@@ -806,6 +806,8 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     const configuredWorkflow = jobDetails.getByRole("option", {
       name: /Update notice/,
     });
+    await expect(configuredWorkflow).toHaveCount(0);
+    await jobDetails.getByRole("button", { name: "More details" }).click();
     await expect(jobDetails).toHaveText(/Update notice.*Job has not started/);
     await expect(jobDetails.getByRole("textbox")).toHaveCount(0);
     await expect(configuredWorkflow.locator("svg")).toHaveCount(0);

@@ -2,6 +2,7 @@ import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import type { TableOptions } from "@common/managedTableSchema";
 import type { CSSProperties } from "react";
 import type { CardMode } from "@common/ColumnConfig/cardLayout";
+import type { DBSchemaTablesWJoins } from "../Dashboard/dashboardUtils";
 import { getColumnActions } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 
 export type CardFieldSection = {
@@ -109,3 +110,15 @@ export const inlineCardLabelStyle = {
   alignItems: "baseline",
   columnGap: ".75em",
 } satisfies CSSProperties;
+
+export const getCardFieldTitle = (
+  nested: ColumnConfigWithInfo["nested"],
+  dataType: ColumnConfigWithInfo["udt_name"] | undefined,
+  tables: DBSchemaTablesWJoins,
+) => {
+  if (!nested) {
+    return dataType || "";
+  }
+  const tableName = nested.path.at(-1)?.table;
+  return tables.find((table) => table.name === tableName)?.label || tableName;
+};

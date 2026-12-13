@@ -783,13 +783,12 @@ test("user invitations confirm email, enforce roles independently of connection 
           .locator("label")
           .filter({ hasText: /^(Last Updated|Options)$/ });
         await expect(additionalFields).toHaveCount(0);
-        await userDetails
-          .getByRole("button", { name: "Show additional fields" })
-          .click();
+        const moreDetails = userDetails.getByRole("button", {
+          name: "More details",
+        });
+        await moreDetails.click();
         await expect(additionalFields).toHaveText(["Last Updated", "Options"]);
-        await userDetails
-          .getByRole("button", { name: "Hide additional fields" })
-          .click();
+        await moreDetails.click();
         await expect(additionalFields).toHaveCount(0);
         const detailsWidth = await userDetails.evaluate(
           (element) => element.getBoundingClientRect().width,

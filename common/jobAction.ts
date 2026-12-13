@@ -16,6 +16,14 @@ import {
 import type { ActionButtonState } from "./actionColumn";
 import type { FunctionOptions } from "./functionOptions";
 
+/** Optional output.summary shown on a successful job. */
+export const jobSummarySchema = {
+  title: "string",
+  description: { type: "string", nullable: true },
+} as const satisfies JSONB.ObjectType["type"];
+
+export type JobSummary = JSONB.GetObjectType<typeof jobSummarySchema>;
+
 export const jobActionSchema = {
   runningText: { type: "string", optional: true },
   succeededText: { type: "string", optional: true },
@@ -64,6 +72,7 @@ export const getJobActionValue = (
   options: JobAction | undefined,
   row: AnyObject,
   operation?: JobControlOperation,
+  confirmationText?: string,
 ): ActionButtonState =>
   getJobRunActionValue(
     options,
@@ -71,12 +80,14 @@ export const getJobActionValue = (
       row[getJobActionValueKey(options)]?.[0]
     : undefined,
     operation,
+    confirmationText,
   );
 
 export const getJobRunActionValue = (
   options: JobAction | undefined,
   job: JobActionRow | undefined,
   operation: JobControlOperation | undefined = getSingleJobOperation(options),
+  confirmationText?: string,
 ): ActionButtonState => {
   if (!options) return {};
 
@@ -94,7 +105,7 @@ export const getJobRunActionValue = (
       text:
         operation === "cancel" ?
           (options.runningText ?? "Cancel")
-        : (options.succeededText ?? "Rerun"),
+        : (options.succeededText ?? confirmationText ?? "Rerun"),
       isLoading:
         operation === "cancel" &&
         !!job?.cancel_requested &&
@@ -104,7 +115,7 @@ export const getJobRunActionValue = (
   }
   if (!job)
     return {
-      text: "Start",
+      text: confirmationText || "Start",
       isLoading: false,
       ...(!options.operations.startOrRetry && { disabledInfo }),
     };

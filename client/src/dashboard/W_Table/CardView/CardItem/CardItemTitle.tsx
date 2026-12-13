@@ -6,6 +6,7 @@ import type { CardViewRowProps } from "./CardViewRow";
 import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import type { Prgl } from "../../../../App";
 import { useOpenDetailedCard } from "../../../SmartCard/DetailedCardPopup";
+import { CARD_ITEM_CLASS } from "../constants";
 
 export const CardItemTitle = ({
   table,
@@ -51,7 +52,10 @@ export const CardItemTitle = ({
           onClick();
           return;
         }
-        const anchorRect = event.currentTarget.getBoundingClientRect();
+        const card = event.currentTarget.closest(`.${CARD_ITEM_CLASS}`);
+        const anchorRect = (
+          card ?? event.currentTarget
+        ).getBoundingClientRect();
         const { filter, error } = await getRowFilter(
           row,
           table,

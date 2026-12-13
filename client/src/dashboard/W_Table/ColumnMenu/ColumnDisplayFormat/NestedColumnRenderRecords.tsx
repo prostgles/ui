@@ -8,7 +8,6 @@ import {
   type RenderColumnProps,
 } from "../../RenderColumn/RenderColumn";
 import { RenderColumnButton } from "../../RenderColumn/RenderColumnButton";
-import { NESTED_DATA_TYPE } from "../../tableUtils/getColumnsWithInfo";
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import type { ColumnConfigNested } from "@common/ColumnConfig/ColumnConfig";
 import { getLinkedRecordsFilter } from "./getLinkedRecordsFilter";
@@ -27,7 +26,7 @@ export const NestedColumnRenderRecords = ({
   barchartVals,
   recordLabel,
 }: {
-  column: ColumnConfigNested;
+  column: ColumnConfigNested<ColumnConfigWithInfo>;
   table: DBSchemaTableWithRenderInfo;
   tables: DBSchemaTableWithRenderInfo[];
   rows: Record<string, unknown>[];
@@ -51,7 +50,7 @@ export const NestedColumnRenderRecords = ({
         nested: column.nested,
         style: { ...singleColumn.style, ...column.style },
       }
-    : { ...column, ...NESTED_DATA_TYPE };
+    : column;
   const rootTable = tables.find((table) => table.name === rootTableName);
   const linkedRecordsFilter = getLinkedRecordsFilter({
     column,

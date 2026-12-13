@@ -10,7 +10,6 @@ import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import type {
   BarchartStyle,
   ChipStyle,
-  ColumnValue,
 } from "@common/ColumnConfig/columnStyleTypes";
 import { type MinMax } from "../W_Table";
 import { blend } from "../colorBlend";
@@ -21,7 +20,7 @@ import { isNumericValue, type NumericValue } from "src/utils/isNumericValue";
 type P = Pick<OnColRenderRowInfo, "value" | "row"> &
   Pick<RenderColumnProps, "barchartVals" | "table" | "isNested"> & {
     renderValue: (total?: NumericValue) => React.ReactNode;
-    column: Pick<ColumnConfig, "name" | "style" | "nested"> &
+    column: Pick<ColumnConfig, "name" | "style"> &
       Pick<ProstglesTableColumn, "tsDataType" | "udt_name" | "info">;
   };
 
@@ -34,7 +33,6 @@ export const StyledTableColumn = ({
   isNested,
   table,
 }: P) => {
-  if (column.nested) return renderValue();
   if (column.style?.type === "Icons") {
     const valueKey = String(value?.toString() ?? "");
     const iconName = valueKey && column.style.valueToIconMap[valueKey];
@@ -98,11 +96,7 @@ export const StyledTableColumn = ({
           {value.map((v, i) => (
             <StyledCell
               key={i}
-              style={
-                column.style?.type === "Scale" && !isNested ?
-                  { textColor: style?.textColor }
-                : style
-              }
+              style={style}
               renderedVal={
                 <RenderValue
                   value={v}
@@ -197,79 +191,40 @@ export const getCellStyle = (
   val: any,
   dataRange: MinMax<NumericValue> | undefined,
 ): ChipStyle | undefined => {
-  let res: ChipStyle = {};
-  if (!style || style.type === "None") {
-    res = {};
-  } else if (style.type === "Fixed") {
-    res = { ...style };
-  } else if (style.type === "Conditional") {
-    // const val = row[col.name];
-
-    const match = style.conditions.find(({ operator, condition }) => {
-      const isNumeric =
-        udt_name === "int4" ||
-        udt_name === "float8" ||
-        udt_name === "numeric" ||
-        udt_name === "int8" ||
-        udt_name === "int2" ||
-        udt_name === "float4" ||
-        udt_name === "money";
-      const conditionalValue =
-        isNumeric ? +(condition as string) : (condition as ColumnValue);
-      if (operator === "contains") {
-        return (
-          val &&
-          `${JSON.stringify(val)}`.includes(conditionalValue?.toString() + "")
-        );
-      } else if (operator === "=") {
-        return val == conditionalValue;
-      } else if (operator === ">") {
-        return (
-          conditionalValue !== undefined &&
-          conditionalValue !== null &&
-          val > conditionalValue
-        );
-      } else if (operator === ">=") {
-        return (
-          conditionalValue !== undefined &&
-          conditionalValue !== null &&
-          val >= conditionalValue
-        );
-      } else if (operator === "<=") {
-        return (
-          conditionalValue !== undefined &&
-          conditionalValue !== null &&
-          val <= conditionalValue
-        );
-      } else if (operator === "<") {
-        return (
-          conditionalValue !== undefined &&
-          conditionalValue !== null &&
-          val < conditionalValue
-        );
-      } else if (operator === "!=") {
-        return val != conditionalValue;
-      } else if (operator === "in" || operator === "not in") {
-        const is_in = includes(condition, val);
-
-        if (operator === "in") return is_in;
-        else return !is_in;
+  if (style?.type === "Fixed") {
+    return style;
+  }
+  if (style?.type === "Conditional") {
+    const isNumeric = includes(_PG_numbers, udt_name);
+    const match = style.conditions.find(({ operator, condition }): boolean => {
+      if (operator === "in" || operator === "not in") {
+        return includes(condition, val) === (operator === "in");
+      }
+      const expected = isNumeric ? Number(condition) : condition;
+      switch (operator) {
+        case "null":
+          return val == null;
+        case "not null":
+          return val != null;
+        case "contains":
+          return !!val && JSON.stringify(val).includes(String(expected));
+        case "=":
+          return val == expected;
+        case "!=":
+          return val != expected;
+        case ">":
+          return expected != null && val > expected;
+        case ">=":
+          return expected != null && val >= expected;
+        case "<=":
+          return expected != null && val <= expected;
+        case "<":
+          return expected != null && val < expected;
       }
     });
-
-    if (!match && style.defaultStyle) {
-      res = {
-        ...style.defaultStyle,
-      };
-    }
-
-    if (match) {
-      res = {
-        ...style.defaultStyle,
-        ...match,
-      };
-    }
-  } else if (style.type === "Scale") {
+    return { ...style.defaultStyle, ...match };
+  }
+  if (style?.type === "Scale") {
     const {
       textColor = "var(--text-0)",
       minColor = "var(--light-blue)",
@@ -281,13 +236,13 @@ export const getCellStyle = (
 
     if (
       val != null &&
-      isNumber(dateOrNumber) &&
-      isNumber(min) &&
-      isNumber(max)
+      Number.isFinite(dateOrNumber) &&
+      Number.isFinite(min) &&
+      Number.isFinite(max)
     ) {
       const perc = max === min ? 0 : (dateOrNumber - min) / (max - min);
 
-      res = {
+      return {
         textColor,
         cellColor:
           minColor.includes("var(") || maxColor.includes("var(") ?
@@ -297,11 +252,7 @@ export const getCellStyle = (
     }
   }
 
-  return res;
-};
-
-export const isNumber = (v: any): v is number => {
-  return Number.isFinite(v);
+  return {};
 };
 
 export const getSingleShownNestedColumn = (

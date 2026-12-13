@@ -55,19 +55,11 @@ export const getActionButtonState = ({
   const executionValues = {
     text: action?.lookup.showInRowCard?.actionLabel,
     color: action?.lookup.showInRowCard?.actionColor,
-    ...getFunctionActionValue(
-      method,
-      queryRow,
-      stateKey,
-      {
-        ...params.defaultValue,
-        ...(stateValue ?
-          { disabledInfo: undefined, isLoading: undefined }
-        : {}),
-        ...(stateValue ? (JSON.parse(stateValue) as ActionButtonState) : {}),
-      },
-      false,
-    ),
+    ...getFunctionActionValue(method, queryRow, stateKey, {
+      ...params.defaultValue,
+      ...(stateValue ? { disabledInfo: undefined, isLoading: undefined } : {}),
+      ...(stateValue ? (JSON.parse(stateValue) as ActionButtonState) : {}),
+    }),
   };
   const functionOptions = getFunctionOptions(method);
   const jobOptions = functionOptions?.action.job;
@@ -78,6 +70,7 @@ export const getActionButtonState = ({
   const values = {
     ...executionValues,
     ...jobStatusValues,
+    color: executionValues.color ?? jobStatusValues.color,
     text: actionText,
     disabledInfo:
       jobExecutionValues.disabledInfo || executionValues.disabledInfo,
@@ -102,7 +95,7 @@ export const getActionButtonState = ({
     queryRow,
     values,
     defaultJobPlacement,
-    buttonText: jobExecutionValues.text ?? executionValues.text,
+    popupButton: executionValues,
     text: values.text ?? (method ? params.methodName : "Action unavailable"),
     disabledInfo,
     buttonDisabledInfo:

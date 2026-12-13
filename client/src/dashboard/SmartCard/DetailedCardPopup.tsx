@@ -2,10 +2,9 @@ import {
   getSmartGroupFilter,
   type DetailedFilterBase,
 } from "@common/filterUtils";
-import Popup from "@components/Popup/Popup";
+import { CardPopup, useCardDetails } from "./CardPopup";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
-import Btn from "@components/Btn";
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import {
   MAX_NESTED_JOIN_DEPTH,
   type ColumnConfig,
@@ -17,7 +16,6 @@ import type { FieldConfig } from "./SmartCard";
 import { getTableCardFieldConfigs } from "../SmartForm/SmartFormField/getTableCardFieldConfigs";
 import { getColumnsWithInfo } from "../W_Table/tableUtils/getColumnsWithInfo";
 import { getTableCardColumns } from "./getTableCardColumns";
-import "./DetailedCardPopup.css";
 import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
 
 export const DetailedCardPopup = ({
@@ -42,8 +40,6 @@ export const DetailedCardPopup = ({
   renderDetails: (props: SmartCardListProps) => React.ReactNode;
 }) => {
   const filter = useMemo(() => getSmartGroupFilter(rowFilter), [rowFilter]);
-  const [expandedFieldConfigs, setExpandedFieldConfigs] =
-    useState<FieldConfig[]>();
   const hasAdditionalFields = useMemo(() => {
     const columns = getColumnsWithInfo(table.name, prgl.tables, columnConfig, {
       maxReferenceDepth: MAX_NESTED_JOIN_DEPTH,
@@ -52,64 +48,39 @@ export const DetailedCardPopup = ({
     return getTableCardColumns(table, columns, "expanded").hasAdditionalFields;
   }, [table, prgl.tables, columnConfig]);
 
+  const { expandedFields, cardMode, footer } = useCardDetails(
+    hasAdditionalFields ?
+      () =>
+        getTableCardFieldConfigs({
+          ...prgl,
+          table,
+          columnConfig,
+          cardMode: "expanded",
+        })
+    : undefined,
+  );
+
   return (
-    <Popup
-      onClose={onClose}
+    <CardPopup
       anchorRect={anchorRect}
-      positioning="beneath-left-css"
-      clickCatchStyle={{ opacity: 1 }}
-      contentClassName="DetailedCardPopup p-0 o-hidden"
-      rootStyle={{
-        border: 0,
-        boxShadow: "none",
-        background: "transparent",
-        width: "max-content",
-        maxWidth:
-          hasCardFieldLists(table.card) ? "min(900px, 100vw)" : (
-            "min(700px, 100vw)"
-          ),
-      }}
+      onClose={onClose}
+      maxWidth={hasCardFieldLists(table.card) ? 900 : 700}
     >
       {renderDetails({
         ...prgl,
         tableName: table.name,
         filter,
         realtime: !!prgl.db[table.name]?.subscribe,
-        fieldConfigs: expandedFieldConfigs ?? fieldConfigs,
+        fieldConfigs: expandedFields ?? fieldConfigs,
         showEdit,
-        cardMode: expandedFieldConfigs ? "expanded" : "details",
-        getRowFooter:
-          hasAdditionalFields ?
-            () => (
-              <Btn
-                className="as-start m-p5"
-                onClickPromise={async () => {
-                  if (expandedFieldConfigs) {
-                    setExpandedFieldConfigs(undefined);
-                    return;
-                  }
-                  setExpandedFieldConfigs(
-                    await getTableCardFieldConfigs({
-                      ...prgl,
-                      table,
-                      columnConfig,
-                      cardMode: "expanded",
-                    }),
-                  );
-                }}
-              >
-                {expandedFieldConfigs ?
-                  "Hide additional fields"
-                : "Show additional fields"}
-              </Btn>
-            )
-          : undefined,
+        cardMode,
+        getRowFooter: footer,
         showTopBar: false,
         className: "o-hidden min-h-0",
         style: { margin: 0, padding: 0 },
         onClose,
       })}
-    </Popup>
+    </CardPopup>
   );
 };
 

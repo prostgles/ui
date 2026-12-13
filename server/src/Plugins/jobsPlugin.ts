@@ -2,6 +2,7 @@ import { CHIP_COLOR_NAMES } from "@common/ColumnConfig/chipColors";
 import {
   DEFAULT_JOB_ICON,
   jobQueuedAgoColumn,
+  jobTitleColumn,
   type JobDisplay,
   type TableOptions,
 } from "@common/managedTableSchema";
@@ -120,8 +121,6 @@ const jobAgeFormat = {
   type: "Age",
   params: { variant: "short", showAgo: true, showTimestamp: true },
 } as const;
-
-const jobTitleColumn = "job_title";
 
 const getJobsTableOptions = (
   displays: Record<string, JobDisplay>,

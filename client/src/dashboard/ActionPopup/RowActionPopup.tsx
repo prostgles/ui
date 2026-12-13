@@ -67,7 +67,6 @@ export const RowActionPopup = ({
           state.actionName
         : (currentState?.text ?? state.text)
       }
-      buttonText={currentState?.buttonText}
       disabledInfo={
         data && !selectedQueryRow ? "Record is no longer available"
         : currentState?.matchesLookup ?
@@ -78,7 +77,13 @@ export const RowActionPopup = ({
       method={state.method}
       record={
         state.action && row ?
-          { row, queryRow, table, argName: state.action.argName }
+          {
+            row,
+            queryRow,
+            table,
+            argName: state.action.argName,
+            buttonStyle: (currentState ?? state).popupButton,
+          }
         : undefined
       }
       error={error}

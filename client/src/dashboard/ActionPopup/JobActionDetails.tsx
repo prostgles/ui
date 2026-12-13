@@ -1,66 +1,160 @@
-import { jobQueuedAgoColumn } from "@common/managedTableSchema";
-import { FlexCol } from "@components/Flex";
-import { InfoRow } from "@components/InfoRow";
+import { getJobStatusSelect } from "@common/jobAction";
+import {
+  DEFAULT_JOB_ICON,
+  jobQueuedAgoColumn,
+  jobTitleColumn,
+} from "@common/managedTableSchema";
+import ErrorComponent from "@components/ErrorComponent";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React from "react";
-import {
-  SmartCardList,
-  type SmartCardListProps,
-} from "../SmartCardList/SmartCardList";
+import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 import { SavedAgenticWorkflowsAndContainers } from "../DashboardMenu/SavedAgenticWorkflowsAndContainers";
+import { CardPopup, useCardDetails } from "../SmartCard/CardPopup";
+import { getSelectForFieldConfigs } from "../SmartCard/getSelectForFieldConfigs";
+import { SmartCard } from "../SmartCard/SmartCard";
+import { getTableCardFieldConfigs } from "../SmartForm/SmartFormField/getTableCardFieldConfigs";
+import {
+  jobProgressColumns,
+  jobSummaryColumns,
+  JobRunSummary,
+  type SummaryRow,
+} from "./JobRunSummary";
+import "./JobActionDetails.css";
 
-export const JobActionDetails = ({
-  tableName,
-  jobId,
-  emptyMessage,
-  workflowKey,
-}: {
+type JobActionDetailsProps = {
+  anchorRect: React.ComponentProps<typeof CardPopup>["anchorRect"];
+  title: string;
+  subtitle: string | undefined;
+  icon: string | undefined;
+  selectRun: React.ReactNode;
+  controls: React.ReactNode;
   tableName: string;
   jobId: string | undefined;
   emptyMessage: string | undefined;
   workflowKey: string | undefined;
-}) => {
-  const prgl = usePrgl();
-  const jobTableHandler = prgl.db[tableName];
-  const jobTable = prgl.tables.find((table) => table.name === tableName);
-  const canViewQueueTime = jobTable?.columns.some(
-    ({ name, select }) => name === jobQueuedAgoColumn.sourceColumn && select,
-  );
-  return (
-    <section aria-label="Job details" className="min-w-0">
-      <FlexCol className="gap-p5">
-        {(workflowKey || jobId) && (
-          <SavedAgenticWorkflowsAndContainers
-            key={jobId}
-            filter={{ jobId, workflowKey }}
-          />
-        )}
-        {!jobId ?
-          <InfoRow variant="filled" color="info">
-            {emptyMessage ?? "Job has not started"}
-          </InfoRow>
-        : jobTable && jobTableHandler?.find ?
-          <SmartCardList
-            {...prgl}
-            tableName={tableName}
-            filter={{ id: jobId }}
-            cardMode="summary"
-            {...(canViewQueueTime && jobPopupCard)}
-            flat={false}
-            realtime={!!jobTableHandler.subscribe}
-            showTopBar={false}
-            showEdit={false}
-            limit={1}
-            noDataComponent={<div>Job details unavailable</div>}
-            noDataComponentMode="hide-all"
-          />
-        : <div>Job details unavailable</div>}
-      </FlexCol>
-    </section>
-  );
+  onClose: VoidFunction;
+  children: React.ReactNode;
 };
 
-const jobPopupCard = {
-  card: { headerColumn: jobQueuedAgoColumn.name },
-  hideColumns: [jobQueuedAgoColumn.sourceColumn],
-} satisfies Pick<SmartCardListProps, "card" | "hideColumns">;
+export const JobActionDetails = ({
+  title,
+  subtitle,
+  icon,
+  selectRun,
+  controls,
+  tableName,
+  jobId,
+  emptyMessage,
+  workflowKey,
+  anchorRect,
+  onClose,
+  children,
+}: JobActionDetailsProps) => {
+  const prgl = usePrgl();
+  const table = prgl.tables.find(({ name }) => name === tableName);
+  const getExpandedFields = async () => {
+    if (!jobId || !table) {
+      return [];
+    }
+    return getTableCardFieldConfigs({
+      ...prgl,
+      table,
+      cardMode: "expanded",
+      /* Keep the table's header fields in the body when the action owns the heading. */
+      card: {
+        headerColumn: undefined,
+        avatarColumn: undefined,
+        subHeaderColumns: [],
+      },
+      hideColumns: [
+        jobTitleColumn,
+        jobQueuedAgoColumn.name,
+        "status" satisfies keyof SummaryRow,
+        ...jobProgressColumns,
+      ],
+      columnConfig: [
+        {
+          name: "error" satisfies keyof SummaryRow,
+          format: { type: "JSON Summary", params: { path: [] } },
+        },
+      ],
+    });
+  };
+
+  const { expandedFields, cardMode, footer } = useCardDetails(
+    jobId || workflowKey ? getExpandedFields : undefined,
+  );
+  const handler = prgl.db[tableName];
+  const fields = expandedFields ?? [];
+  const select = {
+    ...getSelectForFieldConfigs(fields, table?.columns),
+    ...getJobStatusSelect(table),
+    ...Object.fromEntries(
+      jobSummaryColumns
+        .filter((name) =>
+          table?.columns.some(
+            (column) => column.name === name && column.select,
+          ),
+        )
+        .map((name) => [name, 1]),
+    ),
+  };
+  const { data, error, isLoading } = useSubscribeOrFind(
+    handler,
+    { id: jobId },
+    { select, limit: 1 },
+    { skip: !jobId || !handler?.find },
+  );
+  const [job]: SummaryRow[] = data ?? [];
+  const message =
+    !jobId ? emptyMessage
+    : handler?.find && isLoading ? "Loading job details"
+    : "Job details unavailable";
+  return (
+    <CardPopup
+      data-command="ActionPopup"
+      anchorRect={anchorRect}
+      onClose={onClose}
+      maxWidth={
+        expandedFields ? 800
+        : selectRun ?
+          420
+        : 380
+      }
+    >
+      <section
+        aria-label="Job details"
+        className="JobActionDetails flex-col min-h-0"
+      >
+        <SmartCard
+          {...prgl}
+          tableName={tableName}
+          columns={table?.columns ?? []}
+          defaultData={job ?? {}}
+          fullData={{ rows: data ?? [], index: 0 }}
+          fieldConfigs={job ? fields : []}
+          cardMode={cardMode}
+          showViewEditBtn={false}
+          onClose={onClose}
+          style={{ width: "100vw", maxWidth: "100%" }}
+          heading={{ title, subtitle, icon: icon || DEFAULT_JOB_ICON }}
+          getActions={() => selectRun}
+          footer={footer}
+          footerActions={controls}
+          contentClassname="ta-left gap-1"
+        >
+          {children}
+          {job && <JobRunSummary job={job} />}
+          {expandedFields && (
+            <SavedAgenticWorkflowsAndContainers
+              filter={{ jobId, workflowKey }}
+            />
+          )}
+          {error ?
+            <ErrorComponent error={error} findMsg={true} />
+          : !job && message && <div className="text-1">{message}</div>}
+        </SmartCard>
+      </section>
+    </CardPopup>
+  );
+};

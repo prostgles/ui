@@ -22,10 +22,6 @@
   align-items: stretch;
 }
 
-.SmartCardSectionFields > .CardActions {
-  grid-column: 1 / -1;
-}
-
 .SmartCardSectionFields--inline {
   display: flex;
   flex-wrap: wrap;

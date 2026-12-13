@@ -26,9 +26,9 @@ export const getPopupStyle = ({
     borderRadius: ".5em",
     ...stateStyle,
     maxWidth:
-      positioning === "fullscreen" ?
-        "100vw"
-      : `min(900px, ${stateStyle.maxWidth ?? "100vw"})`,
+      positioning === "fullscreen" ? "100vw" : (
+        `min(900px, ${stateStyle.maxWidth ?? "100vw"})`
+      ),
     ...rootStyle,
     ...((fullScreen || positioning === "fullscreen") && { borderRadius: 0 }),
   };
@@ -42,9 +42,6 @@ export const getPopupStyle = ({
         "right",
         "bottom",
         "position",
-        "positionAnchor",
-        "positionArea",
-        "positionTryFallbacks",
         "inset",
         "width",
         "height",

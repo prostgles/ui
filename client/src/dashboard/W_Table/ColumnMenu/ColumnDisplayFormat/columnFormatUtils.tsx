@@ -75,6 +75,8 @@ export type ColumnFormatRenderer<F extends ColumnFormat = ColumnFormat> = {
   tsDataType: ValidatedColumnInfo["tsDataType"][] | undefined;
   /** The full renderer can produce interactive content. */
   isInteractive?: true;
+  /** Non-interactive formats support drill-down unless they opt out. */
+  supportsDrillDown?: false;
   /** Value shown inside a card title or record button, without nested controls. */
   renderInline?(
     value: unknown,
@@ -462,6 +464,7 @@ export const DISPLAY_FORMATS: {
     },
   },
   HTML: {
+    supportsDrillDown: false,
     tsDataType: ["string"],
     render: (value) => {
       return (
@@ -515,6 +518,7 @@ export const DISPLAY_FORMATS: {
     },
   },
   Stopwatch: {
+    supportsDrillDown: false,
     tsDataType: undefined,
     render: (_value, row, _context, { params }) => (
       <StopwatchColumn
