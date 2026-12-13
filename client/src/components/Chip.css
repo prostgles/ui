@@ -28,55 +28,37 @@
   padding-bottom: 0.4rem;
 }
 
-.chip.green {
-  color: var(--green-500);
-}
 .chip.variant-naked {
   gap: 4px;
 }
 .chip.variant-default,
 .chip.variant-outline {
-  background-color: var(--bg-color-1);
+  background-color: var(--chip-bg);
 }
 .chip.variant-outline {
   border: 1px solid var(--text-2);
 }
 
-.chip.green.variant-default,
-.chip.green.variant-outline {
-  background-color: #00c87047;
+.chip.green {
+  color: light-dark(var(--green-500), var(--green-400));
+  --chip-bg: light-dark(var(--green-100), var(--light-green));
 }
 .chip.yellow {
   color: var(--yellow);
+  --chip-bg: light-dark(var(--yellow-50), var(--light-yellow));
 }
-.chip.yellow.variant-default,
-.chip.yellow.variant-outline {
-  background-color: var(--yellow-100);
-}
-
 .chip.orange {
-  color: light-dark(#c67108, #f49826ab);
+  color: light-dark(#c67108, #f49826);
+  --chip-bg: light-dark(#ffedd5, #f38f1321);
 }
-.chip.orange.variant-default,
-.chip.orange.variant-outline {
-  background-color: #f38f1354; /* #ffe699; */
-}
-
 .chip.red {
-  color: var(--red-500);
+  color: light-dark(var(--red-500), var(--red-400));
+  --chip-bg: var(--light-red);
 }
-.chip.red.variant-default,
-.chip.red.variant-outline {
-  background-color: var(--red-100);
-}
-.chip.gray.variant-default,
-.chip.gray.variant-outline {
-  background-color: var(--bg-color-1);
+.chip.gray {
+  --chip-bg: var(--bg-color-1);
 }
 .chip.blue {
   color: var(--blue-500);
-}
-.chip.blue.variant-default,
-.chip.blue.variant-outline {
-  background-color: light-dark(var(--blue-100), #00448fd4);
+  --chip-bg: light-dark(var(--blue-100), #00448fd4);
 }

@@ -32,7 +32,7 @@ export const getActionButtonState = ({
   row: AnyObject | undefined;
   queryRow: AnyObject;
   stateKey: string;
-  stored?: { details: string | undefined };
+  stored?: { columnName: string; details: string | undefined };
 }) => {
   const { method, action, error, hasAdditionalInputs } = resolveActionFunction(
     methods,

@@ -70,6 +70,7 @@ export type AgentDefinition = {
   modelName?: string;
   maxCostUSD?: number;
   maxIterations?: number;
+  /** Workflow agents must declare each database tool here, e.g. { db: { find: 1 } }. */
   tools?: McpServerToolsAllowed;
   maxTokens?: number;
   temperature?: number;

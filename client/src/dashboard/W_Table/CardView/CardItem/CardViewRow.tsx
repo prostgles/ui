@@ -1,5 +1,6 @@
 import { matchObj } from "@common/utils";
 import { FlexCol } from "@components/Flex";
+import { getRowClickHandler } from "@components/Table/TableRow";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useMemo } from "react";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
@@ -153,10 +154,7 @@ export const CardViewRow = (props: CardViewRowProps) => {
         (summaryRow ? " CardView_Item--row" : "")
       }
       style={style}
-      onClick={(e) => {
-        if (window.getSelection()?.toString()) return;
-        onClickRow?.(row, e);
-      }}
+      onClick={getRowClickHandler(row, onClickRow)}
     >
       <CardActionColumnsContext.Provider value={cardActions}>
         <div className="CardView_content flex-col gap-0 min-w-0">

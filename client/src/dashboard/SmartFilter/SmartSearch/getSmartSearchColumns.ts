@@ -3,15 +3,19 @@ import type {
   ColumnConfigWithInfo,
 } from "@common/ColumnConfig/ColumnConfig";
 import type { TermSearchColumn } from "@common/filterUtils";
-import type { ValidatedColumnInfo } from "prostgles-types";
+import { omitKeys, type ValidatedColumnInfo } from "prostgles-types";
 import type { DBSchemaTableWJoins } from "../../Dashboard/dashboardUtils";
 import { getJSONDiffComputedConfig } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { getComputedColumnSelect } from "../../W_Table/tableUtils/getComputedColumnSelect";
 import { getColumnsWithInfo } from "../../W_Table/tableUtils/getColumnsWithInfo";
 
-export type SmartSearchColumn = TermSearchColumn & {
+export type SmartSearchColumn = Omit<TermSearchColumn, "mappedKeys"> & {
   tableName: string;
   label: string;
+  mapping?: Extract<
+    ColumnConfig["format"],
+    { type: "Mapped" }
+  >["params"]["values"];
   info: Pick<
     ValidatedColumnInfo,
     "name" | "tsDataType" | "udt_name" | "is_pkey"
@@ -23,10 +27,11 @@ export const getSmartSearchColumns = (
   tables: DBSchemaTableWJoins[],
   columnConfigs: ColumnConfig[],
 ): SmartSearchColumn[] => {
-  if (!columnConfigs.length) return [];
   return getColumnsWithInfo(tableName, tables, columnConfigs).flatMap(
     (column): SmartSearchColumn[] => {
-      if (!column.show || column.computedConfig) return [];
+      if (!column.show) {
+        return [];
+      }
       const { nested } = column;
       if (nested) {
         const target = nested.path.at(-1);
@@ -62,12 +67,19 @@ const getSearchColumn = (
   tables: DBSchemaTableWJoins[],
 ): SmartSearchColumn | undefined => {
   const table = tables.find((table) => table.name === tableName);
+  const mapping =
+    column.format?.type === "Mapped" ? column.format.params : undefined;
+  const info =
+    mapping?.column ?
+      table?.columns.find(({ name }) => name === mapping.column)
+    : column.info;
   if (
     !table ||
     !column.show ||
-    column.computedConfig ||
-    !column.info?.filter ||
-    column.udt_name === "bytea"
+    (column.computedConfig && !mapping?.column) ||
+    !info?.select ||
+    !info.filter ||
+    info.udt_name === "bytea"
   ) {
     return;
   }
@@ -82,10 +94,47 @@ const getSearchColumn = (
     return;
   }
   return {
-    name: column.name,
-    label: column.label || column.info.label || column.name,
+    name: info.name,
+    label: column.label || column.info?.label || column.name,
     tableName,
-    info: column.info,
+    info,
+    mapping: mapping?.values,
     expression: computedConfig && getComputedColumnSelect(computedConfig),
   };
+};
+
+export const getTermSearchColumn = (
+  column: SmartSearchColumn,
+  term: string,
+  matchCase: boolean,
+): TermSearchColumn => {
+  const result = omitKeys(column, ["tableName", "label", "info", "mapping"]);
+  const { prefix, substring } = getMappedMatches(
+    column.mapping,
+    term,
+    matchCase,
+  );
+  const mappedKeys = [...prefix, ...substring];
+  return mappedKeys.length ? { ...result, mappedKeys } : result;
+};
+
+export const getMappedMatches = (
+  mapping: SmartSearchColumn["mapping"],
+  term: string,
+  matchCase: boolean,
+) => {
+  const prefix: string[] = [];
+  const substring: string[] = [];
+  if (mapping && term) {
+    const needle = matchCase ? term : term.toLowerCase();
+    for (const [key, { title }] of Object.entries(mapping)) {
+      const index = (matchCase ? title : title.toLowerCase()).indexOf(needle);
+      if (index === 0) {
+        prefix.push(key);
+      } else if (index > 0) {
+        substring.push(key);
+      }
+    }
+  }
+  return { prefix, substring };
 };

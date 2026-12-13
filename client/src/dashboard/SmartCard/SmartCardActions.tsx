@@ -1,9 +1,9 @@
 import { mdiClose, mdiPencil, mdiResize } from "@mdi/js";
-import { useMemoDeep } from "prostgles-client";
 import { type AnyObject, type ValidatedColumnInfo } from "prostgles-types";
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import Btn from "@components/Btn";
 import { FlexCol } from "@components/Flex";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { SmartForm } from "../SmartForm/SmartForm";
 import type { SmartCardProps } from "./SmartCard";
 import { t } from "../../i18n/i18nUtils";
@@ -31,9 +31,9 @@ export const SmartCardActions = <T extends AnyObject>(
     cardColumns,
     inline,
   } = props;
-  const [editMode, setEditMode] = useState(false);
+  const openRowPopup = useOpenRowPopup();
 
-  const resolvedRowFilter = useMemo(() => {
+  const localRowFilter = useMemo(() => {
     if (rowFilter) return rowFilter;
     const hasPkeys = cardColumns.some((c) => c.is_pkey);
     const pkeyCols = cardColumns.filter(
@@ -48,10 +48,6 @@ export const SmartCardActions = <T extends AnyObject>(
     }
     return rowFilter;
   }, [cardColumns, defaultData, rowFilter]);
-  const localRowFilter = useMemoDeep(
-    () => resolvedRowFilter,
-    [resolvedRowFilter],
-  );
 
   const tableHandler =
     typeof tableName === "string" ? db[tableName] : undefined;
@@ -65,7 +61,8 @@ export const SmartCardActions = <T extends AnyObject>(
   };
 
   const showViewEditRow =
-    allowedActions.update || allowedActions.delete || allowedActions.view;
+    typeof tableName === "string" &&
+    (allowedActions.update || allowedActions.delete || allowedActions.view);
 
   const extraActions = getActions?.(defaultData);
   if (!showViewEditRow && !extraActions && !onClose) {
@@ -99,7 +96,22 @@ export const SmartCardActions = <T extends AnyObject>(
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            setEditMode(true);
+            openRowPopup((closeEditor) => (
+              <SmartForm
+                db={db}
+                sql={props.sql}
+                tables={tables}
+                methods={methods}
+                asPopup={true}
+                tableName={tableName}
+                onChange={onChange}
+                rowFilter={localRowFilter}
+                confirmUpdates={true}
+                enableInsert={enableInsert}
+                {...smartFormProps}
+                onClose={closeEditor}
+              />
+            ));
           }}
         />
       )}
@@ -112,24 +124,6 @@ export const SmartCardActions = <T extends AnyObject>(
           iconPath={mdiClose}
           onClick={onClose}
           title={t.common.Close}
-        />
-      )}
-      {editMode && typeof tableName === "string" && (
-        <SmartForm
-          db={db}
-          sql={props.sql}
-          tables={tables}
-          methods={methods}
-          asPopup={true}
-          tableName={tableName}
-          onChange={onChange}
-          rowFilter={localRowFilter}
-          confirmUpdates={true}
-          enableInsert={enableInsert}
-          {...smartFormProps}
-          onClose={() => {
-            setEditMode(false);
-          }}
         />
       )}
     </FlexCol>

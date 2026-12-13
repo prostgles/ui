@@ -125,6 +125,7 @@ export const SearchListContent = <M extends boolean = false>(
   const { onKeyDown, showFirstItemAsFocused } = useSearchListOnKeyUpDown({
     refList,
     onPressEnter,
+    matchCase,
     endSearch,
     searchTerm,
     searchAll,

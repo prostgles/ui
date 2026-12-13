@@ -917,13 +917,18 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
       "background-color",
       "rgb(255, 99, 71)",
     );
-    await conditions
-      .getByRole("button", { name: "Ending phrase", exact: true })
-      .click();
+    const annotationButton = conditions.getByRole("button", {
+      name: "Ending phrase",
+      exact: true,
+    });
+    await annotationButton.click();
     await expect(page.getByTestId("SmartForm")).toHaveCount(0);
     await expect(viewer.locator(".textLayer").first()).toContainText(
       "Beginning phrase",
     );
+    /* Deleting the referencing row must preserve the open PDF and toolbar. */
+    await db.conditions!.delete!({ id: condition.id });
+    await expect(annotationButton).toHaveCount(0);
     await expect(
       page.getByTestId("PdfViewer.toolbar").getByTestId("Pagination.page"),
     ).toHaveValue("3");
@@ -942,7 +947,6 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
     ).toHaveCount(0);
     await page.getByTestId("Popup.close").last().click();
     await expect(viewer).toHaveCount(0);
-    await db.conditions!.delete!({ id: condition.id });
     await db.files!.delete!({ id: file.id });
     expect(await db.file_annotations!.count!({ file_id: file.id })).toBe(0);
   } finally {

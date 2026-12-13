@@ -12,12 +12,58 @@ export const getFullPrompt = async ({
   prompt,
   schema,
   connectionId,
+  includeRecordCitations,
 }: {
   prompt: string;
   schema: string;
   connectionId: string;
+  includeRecordCitations: boolean;
 }) => {
-  const connInfo = await connectionManager.getConnectionData(connectionId);
+  let promptWithContext = prompt
+    .replaceAll(
+      LLM_PROMPT_VARIABLES.PROSTGLES_SOFTWARE_NAME,
+      getElectronConfig()?.isElectron ? "Prostgles Desktop" : "Prostgles UI",
+    )
+    .replace(
+      LLM_PROMPT_VARIABLES.TODAY,
+      new Date().toISOString().split("T")[0]!,
+    )
+    .replace(LLM_PROMPT_VARIABLES.SCHEMA, () =>
+      getSchemaContext(schema, connectionId),
+    )
+    .replace(LLM_PROMPT_VARIABLES.DB_HANDLER_SCHEMA, () =>
+      wrapCode("typescript", prostglesApiTypes),
+    );
+
+  if (prompt.includes(LLM_PROMPT_VARIABLES.DB_TYPESCRIPT_SCHEMA)) {
+    const { is_state_db } =
+      await connectionManager.getConnectionData(connectionId);
+    const prgl =
+      is_state_db ? statePrgl : (
+        connectionManager.getActiveConnectionSilentFail(connectionId)?.prgl
+      );
+    const tsSchema = (await prgl?.getTSSchema())?.tsSchema ?? "";
+    promptWithContext = promptWithContext.replace(
+      LLM_PROMPT_VARIABLES.DB_TYPESCRIPT_SCHEMA,
+      () => wrapCode("typescript", tsSchema),
+    );
+  }
+
+  if (!includeRecordCitations) {
+    return promptWithContext;
+  }
+  return [
+    promptWithContext,
+    `Record citations let users click a link in your answer to inspect the database rows that support a claim. Each successful ${recordReferenceTool} call supplies one ${recordHrefKey}. Clicking it opens a preview of all the rows returned by that call.`,
+    `For a ${recordHrefKey}, select the unique key and the fields that support the claim. Include directly selectable card fields that help identify the record. If you need the configured header, subheader, avatar or summary field names, look them up with ${getProstglesMCPFullToolName("prostgles-ui", "get_tables_metadata")} when available.`,
+    `If you look up a list of IDs in one call, use its link only when citing the group as a whole.`,
+    `To link records individually, make a separate ${recordReferenceTool} call filtered by each record's unique key. These calls can run in parallel. Verify that each result contains exactly the intended row, then copy its exact ${recordHrefKey}, including the leading #, into that record's Markdown link. Never reuse one href for different records.`,
+    `For example, if the individual lookups for Acme and Beacon return #call_A and #call_B respectively, write [Acme](#call_A) and [Beacon](#call_B).`,
+    `You may reuse a link for the same result later in this chat. To cite a finding from SQL or another agent's chat, first obtain the supporting rows in this chat. Report counts and results without a ${recordHrefKey} as plain text.`,
+  ].join("\n\n");
+};
+
+const getSchemaContext = (schema: string, connectionId: string) => {
   const activeConnection =
     connectionManager.getActiveConnectionSilentFail(connectionId);
   const fileTableConfig = activeConnection?.dbConf.file_table_config;
@@ -51,54 +97,9 @@ export const getFullPrompt = async ({
     !schema ?
       "No database schema was supplied. This does not establish that the database is empty."
     : [
-        "Below (in the next sql code block) is the schema of database they're currently working with expressed as create statements so you have a better idea of relationships and constraints.",
-        "\n\nIMPORTANT: Wrapped in an sql code block below is the schema of EXISTING TABLES AND VIEWS from the database. Tables can be accessed through the database tools. The schema is expressed as create statements to give you a better idea of relationships and constraints.",
+        "The following SQL describes the existing tables, views and constraints.",
         wrapCode("sql", schema),
-        `\n`,
-        `When interacting with the tables through non raw SQL tools, it is important that you include double quotes for table names that need escaping. `,
-        `For example: db.find(${JSON.stringify("my users")}); db.insert("tools");`,
-      ].join("\n");
-  const promptWithContext = prompt
-    .replaceAll(
-      LLM_PROMPT_VARIABLES.PROSTGLES_SOFTWARE_NAME,
-      getElectronConfig()?.isElectron ? "Prostgles Desktop" : "Prostgles UI",
-    )
-    .replace(
-      LLM_PROMPT_VARIABLES.TODAY,
-      new Date().toISOString().split("T")[0]!,
-    )
-    .replace(
-      LLM_PROMPT_VARIABLES.SCHEMA,
-      [schemaWithInfo, fileStorageInfo].join("\n\n"),
-    )
-    .replace(
-      LLM_PROMPT_VARIABLES.DB_TYPESCRIPT_SCHEMA,
-      wrapCode(
-        "typescript",
-        await (async () => {
-          if (connInfo.is_state_db)
-            return (await statePrgl?.getTSSchema())?.tsSchema ?? "";
-          const prglConn = connectionManager.prglConnections.get(connectionId);
-          if (!prglConn || prglConn.state !== "started") return "";
-          return (await prglConn.prgl.getTSSchema()).tsSchema;
-        })(),
-      ),
-    )
-    .replace(
-      LLM_PROMPT_VARIABLES.DB_HANDLER_SCHEMA,
-      wrapCode("typescript", prostglesApiTypes),
-    );
-  // .replace(
-  //   LLM_PROMPT_VARIABLES.DASHBOARD_TYPES,
-  //   wrapCode("typescript", dashboardTypesContent),
-  // );
-  return [
-    promptWithContext,
-    `Record citations let users click a link in your answer to inspect the database rows that support a claim. Each successful ${recordReferenceTool} call supplies one ${recordHrefKey}. Clicking it opens a preview of all the rows returned by that call.`,
-    `For a ${recordHrefKey}, select the unique key and the fields that support the claim. Include directly selectable card fields that help identify the record. If you need the configured header, subheader, avatar or summary field names, look them up with ${getProstglesMCPFullToolName("prostgles-ui", "get_tables_metadata")} when available.`,
-    `If you look up a list of IDs in one call, use its link only when citing the group as a whole.`,
-    `To link records individually, make a separate ${recordReferenceTool} call filtered by each record's unique key. These calls can run in parallel. Verify that each result contains exactly the intended row, then copy its exact ${recordHrefKey}, including the leading #, into that record's Markdown link. Never reuse one href for different records.`,
-    `For example, if the individual lookups for Acme and Beacon return #call_A and #call_B respectively, write [Acme](#call_A) and [Beacon](#call_B).`,
-    `You may reuse a link for the same result later in this chat. To cite a finding from SQL or another agent's chat, first obtain the supporting rows in this chat. Report counts and results without a ${recordHrefKey} as plain text.`,
-  ].join("\n\n");
+        'When a table name needs quoting, include the double quotes in the name passed to database tools, e.g. "my users".',
+      ].join("\n\n");
+  return [schemaWithInfo, fileStorageInfo].join("\n\n");
 };

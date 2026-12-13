@@ -5,7 +5,6 @@ import { useMemoDeep } from "prostgles-client";
 import type { AnyObject } from "prostgles-types";
 import React from "react";
 import { SmartSearch } from "../SmartFilter/SmartSearch/SmartSearch";
-import { colIs } from "../SmartForm/SmartFormField/fieldUtils";
 import type { SmartFilterBarProps } from "./SmartFilterBar";
 import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 
@@ -64,7 +63,7 @@ export const SmartFilterBarSearch = ({
       columnConfigs={columns}
       detailedFilter={filter}
       extraFilters={extraFilters}
-      onPressEnter={(term, existingFilters, searchColumns) => {
+      onPressEnter={(term, existingFilters, options) => {
         onFilterChange([
           ...existingFilters,
           {
@@ -72,50 +71,11 @@ export const SmartFilterBarSearch = ({
             type: "$term_highlight",
             value: term,
             minimised: true,
-            searchColumns: columns ? searchColumns : undefined,
+            ...options,
           },
         ]);
       }}
-      onChange={(val) => {
-        const { filter: gFilter, colName, columnValue, term } = val ?? {};
-
-        if (!gFilter) {
-          onFilterChange([...filter]);
-          return;
-        }
-
-        const col = table.columns.find((c) => c.name === colName);
-
-        if (!colName) throw "Unexpected: colName missing";
-
-        let newGroupFilter = gFilter.slice(0);
-        const addedFilter = gFilter.at(-1);
-
-        if (
-          columnValue?.toString().length &&
-          col &&
-          addedFilter &&
-          !isJoinedFilter(addedFilter) &&
-          (colIs(col, "_PG_date") || colIs(col, "_PG_numbers"))
-        ) {
-          const newF: DetailedFilter = {
-            fieldName: colName,
-            minimised: true,
-            ...(colIs(col, "_PG_date") ?
-              {
-                type: "$term_highlight",
-                value: term,
-              }
-            : {
-                type: "=",
-                value: columnValue,
-              }),
-          };
-          newGroupFilter = [...gFilter.slice(0, -1), newF];
-        }
-
-        onFilterChange(newGroupFilter);
-      }}
+      onChange={(val) => onFilterChange(val?.filter ?? [...filter])}
     />
   );
 };

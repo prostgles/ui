@@ -963,6 +963,16 @@ test("Editing and linked selection use a published unique key when part of the p
     users: [{ key: "reader", type: "default" }],
     configPath: createConfigTestProject({
       id: configId,
+      connection: {
+        table_options: {
+          records: {
+            columns: { external_id: { renderAs: { type: "MarkdownPopup" } } },
+            referenceDisplay: {
+              columns: [{ name: "title" }, { name: "external_id" }],
+            },
+          },
+        },
+      },
       tableConfig: {
         records: {
           columns: {
@@ -1018,6 +1028,7 @@ test("Editing and linked selection use a published unique key when part of the p
             id: table_name,
             table_name,
             type: "table",
+            viewAs: { type: table_name === "notes" ? "card" : "table" },
           })),
         },
       ],
@@ -1049,12 +1060,25 @@ test("Editing and linked selection use a published unique key when part of the p
       .addCookies(deployment.storageStateAs("reader").cookies);
     await page.goto(deployment.dashboardUrl);
     const records = getTableWindow(page, "records");
-    const notes = getTableWindow(page, "notes").locator(".d-row");
+    const notes = getTableWindow(page, "notes").getByTestId("CardView.row");
     await expect(notes).toHaveCount(2);
     const selected = records.getByRole("row").filter({ hasText: "Second" });
     await selected.getByText("Second", { exact: true }).click();
     await expect(notes).toHaveCount(1);
     await expect(notes).toContainText("Second note");
+
+    /* Popups in the table and its linked card must preserve the selected record. */
+    await notes.getByTestId("LinkedColumn.OpenRecord").click();
+    await page.getByTestId("Popup.close").click();
+    for (const row of [selected, notes]) {
+      await row.getByRole("button", { name: "Show text" }).click();
+      await page
+        .getByTestId("Popup.content")
+        .getByText("b", { exact: true })
+        .click();
+      await page.getByTestId("Popup.close").click();
+      await expect(notes).toHaveCount(1);
+    }
 
     await selected.getByTestId("dashboard.window.viewEditRow").click();
     const form = page.getByTestId("SmartForm");

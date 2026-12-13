@@ -50,6 +50,7 @@ export const JSONBSchemaDataLookup = ({
         )
       }
       labelStyle={labelStyle}
+      hintWrapperStyle={{ gap: 0 }}
       value={value}
       onChange={onChange}
       optional={schema.optional}

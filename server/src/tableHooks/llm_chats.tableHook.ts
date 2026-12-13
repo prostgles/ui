@@ -27,6 +27,13 @@ export const llmChatsTableHooks: TableHooks<DBGeneratedSchema> = {
         changedFields: ["db_data_permissions", "db_schema_permissions"],
         validate: async (args) => {
           const { row, dbx } = args;
+          /* startAgent grants workflow agents only their explicitly declared tools. */
+          if (
+            row.parent_agentic_workflow_run_id &&
+            row.agent_info?.type === "agent"
+          ) {
+            return;
+          }
           await dbx.llm_chats_allowed_mcp_tools.delete({
             chat_id: row.id,
             server_name: "db",
@@ -75,9 +82,9 @@ export const llmChatsTableHooks: TableHooks<DBGeneratedSchema> = {
                 tool_name,
                 server_name: "db",
                 auto_approve:
-                  tool_name === "get_existing_tables_schema" ?
-                    true
-                  : (dataAccess?.auto_approve ?? false),
+                  tool_name === "get_existing_tables_schema" ? true : (
+                    (dataAccess?.auto_approve ?? false)
+                  ),
               })),
             );
           }

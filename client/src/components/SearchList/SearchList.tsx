@@ -157,8 +157,9 @@ export type SearchListProps<M extends boolean = false> = TestSelectors & {
   /**
    * If specified then pressing Enter will trigger this instead of the first result UNLESS arrow keys have been moved
    */
-  onPressEnter?: (term: string, searchAll: boolean) => any;
+  onPressEnter?: (term: string, searchAll: boolean, matchCase: boolean) => any;
 
+  defaultMatchCase?: boolean;
   matchCase?:
     | {
         hide?: undefined;

@@ -166,7 +166,15 @@ export const DetailedFilterBaseControlRouter = (props: FilterProps) => {
           variant="search-no-shadow"
           tables={tables}
           defaultValue={filter.value}
-          column={filterColumn ?? filter.fieldName}
+          defaultMatchCase={filter.matchCase}
+          columnConfigs={
+            filter.searchColumns ? (selectedColumns ?? []) : undefined
+          }
+          column={
+            filter.searchColumns ? undefined : (
+              (filterColumn ?? filter.fieldName)
+            )
+          }
           searchEmpty={true}
           noBorder={true}
           noResultsComponent={
@@ -175,12 +183,13 @@ export const DetailedFilterBaseControlRouter = (props: FilterProps) => {
               <div className="text-2">Press enter to confirm</div>
             </FlexRow>
           }
-          onPressEnter={(term) => {
-            const f = { ...filter };
-            f.value = term;
-            f.disabled = false;
-
-            void onChange(f);
+          onPressEnter={(term, _, options) => {
+            void onChange({
+              ...filter,
+              ...(filter.type === "$term_highlight" && options),
+              value: term,
+              disabled: false,
+            });
           }}
           onChange={(val) => {
             if (!isDefined(val)) {
@@ -189,6 +198,10 @@ export const DetailedFilterBaseControlRouter = (props: FilterProps) => {
                 value: undefined,
                 disabled: true,
               });
+              return;
+            }
+            if (filter.searchColumns) {
+              void onChange(val.filter.at(-1));
               return;
             }
             const { columnValue, term } = val;

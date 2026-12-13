@@ -1,7 +1,7 @@
 import React from "react";
 import "./SmartSearch.css";
 
-import type { DetailedFilter, TermSearchColumn } from "@common/filterUtils";
+import type { DetailedFilter, DetailedFilterBase } from "@common/filterUtils";
 import ErrorComponent from "@components/ErrorComponent";
 import type { SearchListProps } from "@components/SearchList/SearchList";
 import { SearchList } from "@components/SearchList/SearchList";
@@ -14,6 +14,7 @@ import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import { onSearchItems } from "./onSearchItems";
 import {
   getSmartSearchColumns,
+  getTermSearchColumn,
   type SmartSearchColumn,
 } from "./getSmartSearchColumns";
 
@@ -45,6 +46,7 @@ type P = {
   selectedColumns?: ColumnConfig[];
   onChange?: (args?: SmartSearchOnChangeArgs) => void; //   source: "row" | "enter"
   defaultValue?: string;
+  defaultMatchCase?: boolean;
   detailedFilter?: DetailedFilter[];
   className?: string;
   style?: React.CSSProperties;
@@ -68,7 +70,7 @@ type P = {
   onPressEnter?: (
     term: string,
     existingFilters: DetailedFilter[],
-    searchColumns: TermSearchColumn[],
+    options: Pick<DetailedFilterBase, "searchColumns" | "matchCase">,
   ) => void;
 
   tables: DBSchemaTableWJoins[];
@@ -231,21 +233,18 @@ export class SmartSearch extends RTComp<P, S> {
         placeholder={placeholder}
         onPressEnter={
           !onPressEnter ? undefined : (
-            (term, searchAll) =>
-              onPressEnter(
-                term,
-                this.getSearchFilters(searchAll),
-                this.searchColumns.map(
-                  ({ name, path, filter, expression }) => ({
-                    name,
-                    expression,
-                    path,
-                    filter,
-                  }),
-                ),
-              )
+            (term, searchAll, matchCase) =>
+              onPressEnter(term, this.getSearchFilters(searchAll), {
+                matchCase: matchCase || undefined,
+                searchColumns:
+                  columnConfigs &&
+                  this.searchColumns.map((column) =>
+                    getTermSearchColumn(column, term, matchCase),
+                  ),
+              })
           )
         }
+        defaultMatchCase={this.props.defaultMatchCase}
         matchCase={
           this.props.searchOptions?.hideMatchCase ? { hide: true } : undefined
         }

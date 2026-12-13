@@ -2,6 +2,7 @@ import { sliceText } from "@common/utils";
 import { PERFORMANCE_ATTRIBUTES } from "@common/performanceMonitor";
 import React from "react";
 import type { ColumnSortSQL } from "@common/ColumnConfig/ColumnConfig";
+import type { AnyObject } from "prostgles-types";
 import Btn from "../Btn";
 import { classOverride } from "../Flex";
 import type { TableProps, TableState } from "./Table";
@@ -57,19 +58,7 @@ export const TableRow = <Sort extends ColumnSortSQL>({
         ...rowStyle,
         maxHeight: `${maxRowHeight || 100}px`,
       }}
-      onClick={
-        !onRowClick ? undefined : (
-          (e) => {
-            /** Do not interrupt user from selecting text */
-            if (
-              e.currentTarget.contains(e.target as Node) &&
-              !window.getSelection()?.toString().trim()
-            ) {
-              onRowClick(row, e);
-            }
-          }
-        )
-      }
+      onClick={getRowClickHandler(row, onRowClick)}
     >
       {visibleCols.map((col, i) => {
         if (col.onRenderNode) {
@@ -125,6 +114,25 @@ export const TableRow = <Sort extends ColumnSortSQL>({
       })}
     </div>
   );
+};
+
+export const getRowClickHandler = (
+  row: AnyObject,
+  onRowClick: TableProps<ColumnSortSQL>["onRowClick"],
+): React.MouseEventHandler<HTMLDivElement> | undefined => {
+  if (!onRowClick) {
+    return;
+  }
+  return (event) => {
+    /* React bubbles portal clicks to the row even when the DOM event skipped it. */
+    if (
+      !event.nativeEvent.composedPath().includes(event.currentTarget) ||
+      window.getSelection()?.toString().trim()
+    ) {
+      return;
+    }
+    onRowClick(row, event);
+  };
 };
 
 const parseCell = <FT extends boolean = false>(

@@ -22,7 +22,6 @@ import { SmartFilterBarFilters } from "./SmartFilterBarFilters";
 import { SmartFilterBarRightActions } from "./SmartFilterBarRightActions";
 import { SmartFilterBarSearch } from "./SmartFilterBarSearch";
 import { useSmartFilterBarState } from "./useSmartFilterBarState";
-import { getColumnsWithInfo } from "../W_Table/tableUtils/getColumnsWithInfo";
 
 export type SmartFilterBarProps = PrglCore & {
   className?: string;
@@ -124,7 +123,7 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
       focusSearchOnOpen={props.focusSearchOnOpen}
       db={db}
       tableName={table.name}
-      columns={getColumnsWithInfo(table.name, tables, selectedColumns)}
+      columns={selectedColumns ?? []}
       tables={tables}
       onFilterChange={onFilterChange}
       filter={filter}

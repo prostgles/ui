@@ -74,7 +74,7 @@ export const getColumnActionStates = (
   });
 };
 
-const getStoredAction = (
+export const getStoredAction = (
   columnName: string,
   row: AnyObject | undefined,
   table: DBSchemaTable,
@@ -94,7 +94,7 @@ const getStoredAction = (
       defaultValue: value,
     } satisfies ActionColumnParams,
     stateKey: methodName,
-    stored: { details: value.details },
+    stored: { columnName, details: value.details },
     variantKey: hasActionOverrides(value) ? `column:${columnName}` : undefined,
   };
 };

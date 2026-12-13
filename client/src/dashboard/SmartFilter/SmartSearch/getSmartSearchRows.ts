@@ -3,11 +3,14 @@ import { isObject } from "@common/publishUtils";
 import {
   _PG_numbers,
   type AnyObject,
-  type SelectFunction,
   type ValidatedColumnInfo,
 } from "prostgles-types";
 import { getValueAsText } from "@components/SearchList/SearchListContent";
 import { getSearchHighlight } from "./getSearchHighlight";
+import {
+  getMappedMatches,
+  type SmartSearchColumn,
+} from "./getSmartSearchColumns";
 import type { Prgl } from "src/App";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
@@ -17,13 +20,10 @@ import {
 } from "../../W_Table/tableUtils/getTableSelect";
 
 type Args = {
-  currentlySearchedColumn: string;
-  expression?: SelectFunction;
+  searchColumn: SmartSearchColumn;
   term: string;
   matchCase: boolean;
   db: Prgl["db"];
-  tableName: string;
-  columns: Pick<ValidatedColumnInfo, "name" | "is_pkey" | "udt_name">[];
   detailedFilter: DetailedFilter[];
   extraFilters: AnyObject[] | undefined;
   column?: string | ColumnConfig | undefined;
@@ -33,15 +33,15 @@ type Args = {
 export type SmartSearchResultRows = (AnyObject & {
   prgl_term_highlight: Record<string, (string | string[])[]> | null;
 })[];
-export const getRows = async (args: Args, limit = 3, matchStart = false) => {
+
+export const getSmartSearchRows = async (
+  args: Args,
+): Promise<SmartSearchResultRows> => {
   const {
     db,
-    currentlySearchedColumn,
-    expression,
+    searchColumn: { name, expression, mapping, tableName, info: columnInfo },
     matchCase,
     term,
-    tableName,
-    columns,
     detailedFilter,
     extraFilters,
     column,
@@ -52,21 +52,22 @@ export const getRows = async (args: Args, limit = 3, matchStart = false) => {
   const computedExpression =
     expression ?? (computedConfig && getComputedColumnSelect(computedConfig));
   const isAggregate = !!computedConfig?.funcDef.isAggregate;
-  const getLikeFilter = (notLike = false, prefix = true) => {
-    const operator = `$${notLike ? "n" : ""}${matchCase ? "" : "i"}like`;
-    const value = `${prefix ? "" : "%"}${term}%`;
-    return computedExpression ?
-        { $filter: [computedExpression, operator, value] }
-      : { [currentlySearchedColumn]: { [operator]: value } };
-  };
+  const highlightLocally = Boolean(computedExpression || mapping);
+  const skipRawSearch =
+    (columnInfo.tsDataType === "number" && /[a-z]/i.test(term)) ||
+    isFruitlessSearch(term, columnInfo);
+  const { prefix, substring } = getMappedMatches(mapping, term, matchCase);
+  if (skipRawSearch && !prefix.length && !substring.length) {
+    return [];
+  }
 
   let select: AnyObject =
-    computedExpression ?
-      { [currentlySearchedColumn]: computedExpression }
+    highlightLocally ?
+      { [name]: computedExpression ?? 1 }
     : {
         prgl_term_highlight: {
           $term_highlight: [
-            [currentlySearchedColumn],
+            [name],
             term,
             { matchCase, edgeTruncate: 30, returnType: "object" },
           ],
@@ -84,60 +85,91 @@ export const getRows = async (args: Args, limit = 3, matchStart = false) => {
     select = { ...fullSelect, ...select };
   }
 
-  const searchFilters =
-    !term.length ? []
-    : isAggregate ? [{ [currentlySearchedColumn]: term }]
-    : matchStart ? [getLikeFilter()]
-    : [
-        getLikeFilter(true),
-        computedExpression ?
-          getLikeFilter(false, false)
-        : {
-            $term_highlight: [
-              [currentlySearchedColumn],
-              term,
-              { matchCase, edgeTruncate: 30, returnType: "boolean" },
-            ],
-          },
-      ];
-
-  const finalFilter = {
-    $and: [
-      ...(extraFilters ?? []),
-      ...(isAggregate ? [] : searchFilters),
-      ...(detailedFilter.length ? [getSmartGroupFilter(detailedFilter)] : []),
-    ],
+  const like = (pattern: string, exclude = false) => {
+    const operator = `$${exclude ? "n" : ""}${matchCase ? "" : "i"}like`;
+    return computedExpression ?
+        { $filter: [computedExpression, operator, pattern] }
+      : { [name]: { [operator]: pattern } };
   };
-  const having = isAggregate ? { $and: searchFilters } : undefined;
+  const getSearchFilters = (matchStart: boolean, keys: string[]) => {
+    if (!term) {
+      return [];
+    }
+    if (isAggregate) {
+      return [{ [name]: term }];
+    }
+    const mappedFilter = { [name]: { $in: keys } };
+    if (skipRawSearch) {
+      return [mappedFilter];
+    }
+    const rawFilter =
+      matchStart ? like(`${term}%`)
+      : highlightLocally ? like(`%${term}%`)
+      : {
+          $term_highlight: [
+            [name],
+            term,
+            { matchCase, edgeTruncate: 30, returnType: "boolean" },
+          ],
+        };
+    const match = keys.length ? { $or: [rawFilter, mappedFilter] } : rawFilter;
+    if (matchStart) {
+      return [match];
+    }
+    /* A title and its stored value can match in different passes. */
+    return [
+      match,
+      like(`${term}%`, true),
+      ...(prefix.length ? [{ [name]: { $nin: prefix } }] : []),
+    ];
+  };
 
-  const columnInfo = columns.find((c) => c.name === currentlySearchedColumn);
-  /** Group increases query time considerably. Must try not to use it when not crucial */
-  const groupBy = !columnInfo?.is_pkey && columnInfo?.udt_name !== "uuid";
-  const skipSearch = isFruitlessSearch(term, columnInfo);
-  const items: AnyObject[] =
-    skipSearch ?
-      []
-    : ((await db[tableName]?.find?.(finalFilter, {
+  const filters = [
+    ...(extraFilters ?? []),
+    ...(detailedFilter.length ? [getSmartGroupFilter(detailedFilter)] : []),
+  ];
+  const getRows = async (
+    matchStart: boolean,
+    limit: number,
+  ): Promise<AnyObject[]> => {
+    const keys = matchStart ? prefix : substring;
+    if (skipRawSearch && !keys.length) {
+      return [];
+    }
+    const searchFilters = getSearchFilters(matchStart, keys);
+    const filter = {
+      $and: isAggregate ? filters : [...filters, ...searchFilters],
+    };
+    return (
+      (await db[tableName]?.find?.(filter, {
         select,
         limit,
-        having,
-        groupBy,
-      })) ?? []);
-  const computedColName = computedExpression && currentlySearchedColumn;
-  const result: SmartSearchResultRows = items.map((row) => ({
-    ...row,
-    prgl_term_highlight:
-      computedColName ?
-        {
-          [computedColName]: getSearchHighlight(
-            getValueAsText(row[computedColName]) ?? "",
-            term,
-            matchCase,
-          ),
-        }
-      : row.prgl_term_highlight,
-  }));
-  return { result, isAggregate };
+        having: isAggregate ? { $and: searchFilters } : undefined,
+        groupBy: !columnInfo.is_pkey && columnInfo.udt_name !== "uuid",
+      })) ?? []
+    );
+  };
+
+  const limit = 3;
+  const items = await getRows(true, limit);
+  if (term && items.length < limit && !isAggregate) {
+    items.push(...(await getRows(false, limit - items.length)));
+  }
+  return items.map((row) => {
+    if (!highlightLocally) {
+      return { ...row, prgl_term_highlight: row.prgl_term_highlight };
+    }
+    const value = getValueAsText(row[name]) ?? "";
+    const title =
+      mapping && Object.hasOwn(mapping, value) && mapping[value]?.title;
+    const text = title && title !== value ? `${title} (${value})` : value;
+    return {
+      ...row,
+      prgl_term_highlight: {
+        [name]: getSearchHighlight(text, term, matchCase),
+      },
+    };
+  });
 };
 
 /**
@@ -256,22 +288,3 @@ testCases.forEach(({ term, columnInfo, expected }) => {
     throw new Error("isFruitlessSearch failed");
   }
 });
-
-export const getSmartSearchRows = async (
-  args: Args,
-): Promise<SmartSearchResultRows> => {
-  /* First we try to match the start. If not enough matches then match any part of text */
-  try {
-    const { result, isAggregate } = await getRows(args, undefined, true);
-    const remaining = 3 - result.length;
-    if (args.term && remaining > 0 && !isAggregate) {
-      const moreRows = await getRows(args, remaining);
-      return [...result, ...moreRows.result];
-    }
-    return result;
-  } catch (e) {
-    console.error(e);
-  }
-
-  return [];
-};

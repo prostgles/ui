@@ -75,6 +75,15 @@ export const createWorkflowExecutionHandlers = async <
   const { enqueueAgentExecution } = createQueue();
   const databaseAccess =
     definition_override?.databaseAccessDefinitions ?? databaseAccessDefinitions;
+  const dbDataPermissions: DBSSchema["llm_chats"]["db_data_permissions"] =
+    databaseAccess ?
+      {
+        ...(databaseAccess.mode === "custom" ?
+          omitKeys(databaseAccess, ["ddlStatements"])
+        : databaseAccess),
+        auto_approve: autoApproveAllTools,
+      }
+    : null;
 
   const agentConfigsWithDefaults: Record<
     string,
@@ -109,10 +118,7 @@ export const createWorkflowExecutionHandlers = async <
             configWithDefaults,
             autoApproveAllTools,
             requestTimestamp,
-            databaseAccess:
-              databaseAccess?.mode === "custom" ?
-                omitKeys(databaseAccess, ["ddlStatements"])
-              : databaseAccess,
+            databaseAccess: dbDataPermissions,
           },
           {
             dbs,
@@ -158,9 +164,7 @@ export const createWorkflowExecutionHandlers = async <
           chatId,
           userId,
           connectionId,
-          databaseAccessDefinitions:
-            definition_override?.databaseAccessDefinitions ??
-            databaseAccessDefinitions,
+          dbDataPermissions,
           autoApproveAllTools,
           messageId: message_id,
           workflowRunId,

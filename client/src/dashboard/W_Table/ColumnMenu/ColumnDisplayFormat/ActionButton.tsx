@@ -1,8 +1,6 @@
 import { getFunctionOptions } from "@common/functionOptions";
 import { getActionFunctionArgs } from "@common/resolveActionFunction";
 import Btn from "@components/Btn";
-import { MarkdownWithPlugins } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
-import Popup from "@components/Popup/Popup";
 import { SvgIcon } from "@components/SvgIcon";
 import { mdiInformationOutline } from "@mdi/js";
 import type { ClientServerFunction, DBSchemaTable } from "prostgles-types";
@@ -10,7 +8,6 @@ import React, { useState } from "react";
 import { ActionPopup } from "../../../ActionPopup/ActionPopup";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { RowActionPopup } from "../../../ActionPopup/RowActionPopup";
-import { SavedAgenticWorkflowsAndContainers } from "../../../DashboardMenu/SavedAgenticWorkflowsAndContainers";
 import type { getActionButtonState } from "./getActionButtonState";
 
 export const ActionButton = (
@@ -23,7 +20,6 @@ export const ActionButton = (
       },
 ) => {
   const [triggerButton, setTriggerButton] = useState<HTMLButtonElement>();
-  const [showDetails, setShowDetails] = useState(false);
   const openRowPopup = useOpenRowPopup();
   const tableAction = "state" in props ? props : undefined;
   const state = tableAction?.state;
@@ -82,6 +78,7 @@ export const ActionButton = (
               const { x, bottom } = event.currentTarget.getBoundingClientRect();
               openRowPopup((onClose) => (
                 <RowActionPopup
+                  type="run"
                   state={state}
                   table={tableAction.table}
                   anchorXY={{ x, y: bottom }}
@@ -109,24 +106,23 @@ export const ActionButton = (
           onClose={() => setTriggerButton(undefined)}
         />
       )}
-      {stored && !method?.jobControl && (stored.details || row) && (
+      {tableAction && stored && row && !method?.jobControl && (
         <Btn
           size="small"
           iconPath={mdiInformationOutline}
           title="Action details"
-          onClick={() => setShowDetails(true)}
+          onClick={() =>
+            openRowPopup((onClose) => (
+              <RowActionPopup
+                type="details"
+                columnName={stored.columnName}
+                row={row}
+                table={tableAction.table}
+                onClose={onClose}
+              />
+            ))
+          }
         />
-      )}
-      {showDetails && stored && (
-        <Popup title="Action details" onClose={() => setShowDetails(false)}>
-          {stored.details && <MarkdownWithPlugins content={stored.details} />}
-          {row && tableAction && (
-            <SavedAgenticWorkflowsAndContainers
-              filter={{ table: tableAction.table, row }}
-              onOpenChat={() => setShowDetails(false)}
-            />
-          )}
-        </Popup>
       )}
     </div>
   );

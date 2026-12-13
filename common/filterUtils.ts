@@ -248,27 +248,38 @@ export const getFinalFilter = (
         ],
       };
     } else if (f.type === "$term_highlight") {
+      const { matchCase = false } = f;
       if (f.searchColumns) {
         return {
-          $or: f.searchColumns.map(({ name, path, filter, expression }) => {
+          $or: f.searchColumns.map((column) => {
+            const { name, path, filter, expression, mappedKeys } = column;
             const columnFilter: DetailedFilterBase = {
               ...f,
               fieldName: name,
               searchColumns: undefined,
               ...(expression && {
-                type: "$ilike",
+                type: matchCase ? "$like" : "$ilike",
                 value: `%${parsedContextValue}%`,
                 complexFilter: { type: "$filter", leftExpression: expression },
               }),
             };
+            const match: DetailedFilterBase | GroupedDetailedFilter =
+              mappedKeys?.length ?
+                {
+                  $or: [
+                    columnFilter,
+                    { fieldName: name, type: "$in", value: mappedKeys },
+                  ],
+                }
+              : columnFilter;
             return getFinalFilter(
               path ?
                 {
                   type: "$existsJoined",
                   path,
-                  filter: { $and: [...(filter ?? []), columnFilter] },
+                  filter: { $and: [...(filter ?? []), match] },
                 }
-              : columnFilter,
+              : match,
               opts,
             );
           }),
@@ -280,7 +291,7 @@ export const getFinalFilter = (
         $term_highlight: [
           [fieldName],
           getContextualValue(f, opts),
-          { matchCase: false, edgeTruncate: 30, returnType: "boolean" },
+          { matchCase, edgeTruncate: 30, returnType: "boolean" },
         ],
       };
     } else if (f.type == "$ST_DWithin") {

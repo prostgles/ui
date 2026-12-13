@@ -1,9 +1,9 @@
 import { jobSummarySchema, type JobActionRow } from "@common/jobAction";
+import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import { ProgressBar } from "@components/ProgressBar";
 import {
-  mdiAlertCircleOutline,
   mdiCancel,
   mdiCheckCircleOutline,
   mdiCircleOutline,
@@ -32,6 +32,13 @@ export type SummaryRow = JobActionRow &
 
 export const JobRunSummary = ({ job }: { job: SummaryRow }) => {
   const { status, progress_numeric: progress } = job;
+  if (status === "failed") {
+    return (
+      <div role="status" aria-label={status}>
+        <ErrorComponent error={job.error || "Job failed"} findMsg withIcon />
+      </div>
+    );
+  }
   const { title, description, icon, color } = getSummary(job);
   const active = status === "running" || status === "pending";
   const showProgress = active && progress && progress.total > 0;
@@ -82,7 +89,6 @@ const getSummary = (job: SummaryRow) => {
   const {
     status,
     output,
-    error,
     progress_numeric: progress,
     progress_message: message,
   } = job;
@@ -106,15 +112,6 @@ const getSummary = (job: SummaryRow) => {
       color: "text-green",
       title: summary?.title || (complete && message) || "Complete",
       description: summary?.description,
-    };
-  }
-  if (status === "failed") {
-    const reason =
-      isObject(error) && "message" in error ? error.message : error;
-    return {
-      icon: mdiAlertCircleOutline,
-      color: "text-danger",
-      title: typeof reason === "string" && reason ? reason : "Job failed",
     };
   }
   if (status === "cancelled") {

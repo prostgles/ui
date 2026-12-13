@@ -1809,6 +1809,10 @@ test("cards align header controls and wrap content-sized actions only when space
       );
       await expect(nameInput).toHaveValue("Unsaved card edit");
     }
+    /* Closing the linked list unmounts the card while its draft is open. */
+    await page.getByTestId("Popup.close").first().dispatchEvent("click");
+    await expect(summary).toHaveCount(0);
+    await expect(nameInput).toHaveValue("Unsaved card edit");
     await page.getByTestId("Popup.close").last().click();
     await page.getByTestId("SmartForm.close.confirm").click();
   } finally {
@@ -5462,7 +5466,7 @@ test("HTML columns contain allowed inline styles and block active content and sa
   }
 });
 
-test("mapped columns show a title and icon for matching values and keep unmatched values", async ({
+test("mapped columns display and search titles, stored values and unmatched values", async ({
   page,
 }) => {
   const state = await deployment.connectStateAs("admin");
@@ -5528,7 +5532,55 @@ test("mapped columns show a title and icon for matching values and keep unmatche
         return [column?.width, column?.computedConfig];
       })
       .toEqual([expect.any(Number), undefined]);
+
+    if (!(await users.getByTestId("SmartFilterBar").isVisible())) {
+      await users.getByTestId("dashboard.window.toggleFilterBar").click();
+    }
+    const search = users.getByTestId("SearchList.Input");
+    const suggestions = users.getByTestId("SearchList.List");
+    await search.fill("bob");
+    await expect(suggestions.locator("strong")).toHaveText("Bob");
+    for (const match of ["Ali", "minis"]) {
+      await search.fill(match.toUpperCase());
+      await expect(suggestions).toContainText("user_title:");
+      await expect(suggestions.locator("strong")).toHaveText(match);
+      await search.press("Enter");
+      await expect(unmatchedCell).toHaveCount(0);
+      await expect(mappedCell).toBeVisible();
+      await state.db.windows!.update(usersWindowFilter, { filter: [] });
+      await expect(unmatchedCell).toBeVisible();
+    }
+
+    /* Editing a case-sensitive search replaces the saved keys with the new matches. */
+    await users.getByTestId("SearchList.MatchCase").click();
+    await search.fill("Admin");
+    await search.press("Enter");
+    await expect(unmatchedCell).toHaveCount(0);
+    await users.getByTestId("FilterWrapper_FieldName").click();
+    const editSearch = users
+      .getByTestId("FilterWrapper")
+      .getByTestId("SearchList.Input");
+    await editSearch.fill("admin");
+    await editSearch.press("Enter");
+    await expect(mappedCell).toHaveCount(0);
+    await editSearch.fill("minis");
+    await editSearch.press("Enter");
+    await expect(mappedCell).toBeVisible();
+    await expect
+      .poll(
+        async () =>
+          (await state.db.windows!.findOne(usersWindowFilter))?.filter,
+      )
+      .toEqual([
+        expect.objectContaining({
+          value: "minis",
+          matchCase: true,
+          searchColumns: [{ name: "name", mappedKeys: ["Alice"] }],
+        }),
+      ]);
+
     await state.db.windows!.update(usersWindowFilter, {
+      filter: [],
       columns: [
         {
           name: "email",
@@ -5553,10 +5605,50 @@ test("mapped columns show a title and icon for matching values and keep unmatche
       users.getByRole("cell", { name: "Contact Alice" }),
     ).toBeVisible();
     await expect(users.getByRole("cell", { name: "First user" })).toBeVisible();
-  } finally {
+    await users.getByTestId("SearchList.MatchCase").click();
+    await search.fill("contact");
+    await expect(suggestions).toContainText("Contact Alice");
+    await search.fill("first");
+    await suggestions
+      .getByRole("option")
+      .filter({ hasText: "First user" })
+      .click();
+    await expect(
+      users.getByRole("cell", { name: "Contact Alice" }),
+    ).toHaveCount(0);
+    await expect(users.getByRole("cell", { name: "First user" })).toBeVisible();
+
+    /* A selected date suggestion must filter by its date, even when only the title matched. */
     await state.db.windows!.update(usersWindowFilter, {
-      columns: originalWindow!.columns,
+      table_name: "tasks",
+      filter: [],
+      columns: [
+        {
+          name: "due",
+          format: {
+            type: "Mapped",
+            params: { values: { "2026-01-02": { title: "Deadline" } } },
+          },
+        },
+      ],
     });
+    const tasks = page.locator(`[data-box-id="${originalWindow!.id}"]`);
+    await expect(tasks.getByRole("cell", { name: "Deadline" })).toBeVisible();
+    await tasks.getByTestId("SearchList.Input").fill("deadline");
+    await tasks.getByRole("option").filter({ hasText: "Deadline" }).click();
+    await expect(tasks.getByTestId("TableBody").getByRole("row")).toHaveText([
+      "Deadline",
+    ]);
+  } finally {
+    await state.db.windows!.update(
+      { id: originalWindow!.id },
+      {
+        table_name: originalWindow!.table_name,
+        columns: originalWindow!.columns,
+        filter: originalWindow!.filter,
+        options: originalWindow!.options,
+      },
+    );
     state.disconnect();
   }
 });
@@ -7735,7 +7827,9 @@ test("job action buttons retain their names across states and keep controls in t
     await expect(button("Cancel")).toHaveCount(0);
     await expect(button("Rerun")).toHaveCount(0);
     await button("Start target").first().click();
-    await expect(jobStatus).toHaveText("Target failed");
+    await expect(jobStatus.getByTestId("ErrorComponent")).toHaveText(
+      "Target failed",
+    );
     await runDetails.click();
     await expect(jobCard.getByTitle("View Error JSON")).toBeVisible();
     await expect(
@@ -8634,6 +8728,8 @@ test("stored action columns run, stop, retry and show live Markdown details and 
   const state = await deployment.connectStateAs("admin");
   const project = await deployment.connectProjectAs("admin");
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
+  const record = await project.db.users!.findOne!({ name: "Alice" });
+  assert.ok(record);
   const chatIds: number[] = [];
   const [credential] = await state.sql!(
     `INSERT INTO llm_credentials (provider_id, api_key, user_id)
@@ -8642,7 +8738,7 @@ test("stored action columns run, stop, retry and show live Markdown details and 
     { returnType: "rows" },
   );
   try {
-    expect(await project.db.users!.findOne!({ name: "Alice" })).toMatchObject({
+    expect(record).toMatchObject({
       action: { methodName: "startUserAction", text: "Start", icon: "Play" },
     });
     await project.db.users!.update!(
@@ -8807,7 +8903,6 @@ test("stored action columns run, stop, retry and show live Markdown details and 
       name: "Related agent chats",
     });
     await expect(relatedChats).toContainText("No related agent chats");
-    const record = await project.db.users!.findOne!({ name: "Alice" });
     const model = await state.db.llm_models!.findOne({
       provider_id: "Ollama",
     });
@@ -8824,18 +8919,18 @@ test("stored action columns run, stop, retry and show live Markdown details and 
       [
         "Alice action",
         "users",
-        [{ id: record!.id, name: "Old name" }],
+        [{ id: record.id, name: "Old name" }],
         connection.id,
       ],
       [
         "Alice lookup",
         "users",
-        [{ email: "bob@example.com" }, { email: record!.email }],
+        [{ email: "bob@example.com" }, { email: record.email }],
         connection.id,
       ],
       ["Other row", "users", [{ id: -1 }], connection.id],
-      ["Other table", "tasks", [{ id: record!.id }], connection.id],
-      ["Other connection", "users", [{ id: record!.id }], stateConnection.id],
+      ["Other table", "tasks", [{ id: record.id }], connection.id],
+      ["Other connection", "users", [{ id: record.id }], stateConnection.id],
     ] as const) {
       const relatedRecord = {
         tableName,
@@ -8866,13 +8961,17 @@ test("stored action columns run, stop, retry and show live Markdown details and 
         message: [{ type: "text", text: `${name} activity` }],
       });
     }
-    await expect(relatedChats.getByRole("button")).toHaveText([
-      "Alice lookup",
-      "Alice action",
-    ]);
+    const originalChats = ["Alice lookup", "Alice action"];
+    await expect(relatedChats.getByRole("button")).toHaveText(originalChats);
+    /* Keep the original chat matches while progress updates offscreen. */
+    await state.db.windows!.update(usersWindowFilter, {
+      filter: [{ fieldName: "name", type: "$eq", value: "Bob" }],
+    });
+    await expect(alice).toHaveCount(0);
     await project.db.users!.update!(
       { name: "Alice" },
       {
+        email: "changed@example.com",
         action: {
           text: "Stop",
           methodName: "stopUserAction",
@@ -8884,7 +8983,11 @@ test("stored action columns run, stop, retry and show live Markdown details and 
     await expect(
       page.getByTestId("Popup.content").locator("strong"),
     ).toHaveText("Almost done");
+    await expect(relatedChats.getByRole("button")).toHaveText(originalChats);
     await page.getByTestId("Popup.close").last().click();
+    await state.db.windows!.update(usersWindowFilter, {
+      filter: originalWindow!.filter,
+    });
     await stop.click();
     await alice.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(stop).toBeVisible();
@@ -8940,9 +9043,11 @@ test("stored action columns run, stop, retry and show live Markdown details and 
       { id: originalWindow!.id },
       {
         columns: originalWindow!.columns,
+        filter: originalWindow!.filter,
         options: originalWindow!.options,
       },
     );
+    await project.db.users!.update!({ id: record.id }, { email: record.email });
     await project.db.users!.update!({}, { action: null, review_action: null });
     await state.db.llm_chats!.delete({ id: { $in: chatIds } });
     await state.db.llm_credentials!.delete({ id: credential!.id });

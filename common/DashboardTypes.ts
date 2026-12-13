@@ -238,6 +238,7 @@ export type DetailedFilterField<SearchExpression> = BaseFilter & {
   fieldName: string;
   /** Restrict a term search to configured columns, including joined columns. */
   searchColumns?: FilterSearchColumn<SearchExpression>[];
+  matchCase?: boolean;
   type?: FilterType;
   value?: any;
   contextValue?: ContextValue;
@@ -251,6 +252,7 @@ export type FilterType = (typeof DETAILED_FILTER_OPERATORS)[number];
 
 export type FilterSearchColumn<SearchExpression> = {
   name: string;
+  mappedKeys?: string[];
   expression?: SearchExpression;
   path?: TableJoin[];
   filter?: DetailedFilter<SearchExpression>[];

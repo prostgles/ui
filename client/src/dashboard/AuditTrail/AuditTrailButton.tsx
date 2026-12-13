@@ -2,10 +2,11 @@ import {
   auditTrailColumns,
   auditTrailFilterColumns,
 } from "@common/managedTableSchema";
-import Btn from "@components/Btn";
+import Btn, { type BtnProps } from "@components/Btn";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { mdiHistory } from "@mdi/js";
 import type { AnyObject, AuditTableInsertRow } from "prostgles-types";
-import React, { useState } from "react";
+import React from "react";
 import type { Prgl } from "../../App";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
 import SmartTable from "../SmartTable";
@@ -29,8 +30,10 @@ export const AuditTrailButton = ({
   methods,
   headerText,
 }: AuditTrailButtonProps) => {
-  const [showHistory, setShowHistory] = useState(false);
-  if (!table.audit || !row) return null;
+  const openRowPopup = useOpenRowPopup();
+  if (!table.audit || !row) {
+    return null;
+  }
   const audit = "error" in table.audit ? undefined : table.audit;
   const rowFilter =
     !audit ? undefined : (
@@ -54,20 +57,11 @@ export const AuditTrailButton = ({
       "Insufficient privileges"
     : undefined;
 
-  return (
-    <>
-      <Btn
-        data-command="AuditTrail.open"
-        iconPath={mdiHistory}
-        title="View audit history"
-        disabledInfo={error}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setShowHistory(true);
-        }}
-      />
-      {showHistory && !error && audit && rowFilter && (
+  const openHistory: BtnProps["onClick"] = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (!error && audit && rowFilter) {
+      openRowPopup((onClose) => (
         <SmartTable
           db={db}
           sql={sql}
@@ -97,9 +91,19 @@ export const AuditTrailButton = ({
           allowEdit={false}
           filterMode="header"
           realtime={{ throttle: 200 }}
-          onClosePopup={() => setShowHistory(false)}
+          onClosePopup={onClose}
         />
-      )}
-    </>
+      ));
+    }
+  };
+
+  return (
+    <Btn
+      data-command="AuditTrail.open"
+      iconPath={mdiHistory}
+      title="View audit history"
+      disabledInfo={error}
+      onClick={openHistory}
+    />
   );
 };

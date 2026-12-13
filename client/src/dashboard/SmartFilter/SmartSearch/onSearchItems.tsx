@@ -14,7 +14,8 @@ import { getSearchRanking } from "@components/SearchList/searchMatchUtils/getSea
 import React from "react";
 import { SearchMatchRow } from "src/dashboard/SearchAll/SearchMatchRow";
 import { isDefined } from "../../../utils/utils";
-import type { SmartSearch } from "./SmartSearch";
+import { colIs } from "../../SmartForm/SmartFormField/fieldUtils";
+import type { SmartSearch, SmartSearchOnChangeArgs } from "./SmartSearch";
 import {
   getSmartSearchRows,
   type SmartSearchResultRows,
@@ -53,15 +54,12 @@ export async function onSearchItems(
   }[] = [];
   const fetchColumnResults = async (searchColumn: SmartSearchColumn) => {
     const { path } = searchColumn;
-    /* First we try to match the start. If not enough matches then match any part of text */
     try {
       const result = await getSmartSearchRows({
         db,
-        tableName: searchColumn.tableName,
-        columns: [searchColumn.info],
+        searchColumn,
         tables: this.props.tables,
         column: this.props.column ?? searchColumn.name,
-        expression: searchColumn.expression,
         detailedFilter: path ? (searchColumn.filter ?? []) : detailedFilter,
         extraFilters:
           path ?
@@ -79,7 +77,6 @@ export async function onSearchItems(
         term,
         selectedColumns: this.props.selectedColumns,
         matchCase,
-        currentlySearchedColumn: searchColumn.name,
       });
       return result.map((row) => ({ row, searchColumn }));
     } catch (e) {
@@ -136,41 +133,44 @@ export async function onSearchItems(
           title: stringColumnValue,
           data: columnValue,
           onPress: () => {
+            const { expression, info, mapping, path } = searchColumn;
+            const isDate = colIs(info, "_PG_date");
+            const useScalar = !path && (isDate || colIs(info, "_PG_numbers"));
             const columnFilter: DetailedFilterBase = {
               fieldName: colName,
-              type: searchColumn.expression ? "=" : "$in",
-              value:
-                searchColumn.expression ?
-                  (getValueAsText(columnValue) ?? null)
-                : [columnValue],
-              complexFilter: searchColumn.expression && {
-                type: "$filter",
-                leftExpression: searchColumn.expression,
-              },
+              ...(expression ?
+                {
+                  type: "=",
+                  value: getValueAsText(columnValue) ?? null,
+                  complexFilter: {
+                    type: "$filter",
+                    leftExpression: expression,
+                  },
+                }
+              : useScalar && isDate && !mapping ?
+                { type: "$term_highlight", value: term, matchCase }
+              : useScalar ? { type: "=", value: columnValue }
+              : { type: "$in", value: [columnValue] }),
               minimised: true,
             };
             const newFilter: DetailedFilter =
-              searchColumn.path ?
+              path ?
                 {
                   type: "$existsJoined",
-                  path: searchColumn.path,
+                  path,
                   filter: {
                     $and: [...(searchColumn.filter ?? []), columnFilter],
                   },
                   minimised: true,
                 }
               : columnFilter;
-            const result: DetailedFilter[] = [
-              ...this.getSearchFilters(searchAll),
-              newFilter,
-            ];
             const val = {
-              filter: result,
+              filter: [...this.getSearchFilters(searchAll), newFilter],
               columnValue,
               columnTermValue,
               term,
               colName,
-            };
+            } satisfies SmartSearchOnChangeArgs;
             this.props.onChange?.(val);
           },
         } satisfies SearchListItem;
@@ -184,13 +184,12 @@ export async function onSearchItems(
       );
     return searchItems;
   };
-  const hasChars = Boolean(term && /[a-z]/i.test(term));
   for (const column of columns) {
-    if (!hasChars || column.info.tsDataType !== "number") {
-      const columnRows = await fetchColumnResults(column);
-      if (opts?.signal.aborted) return;
-      rows.push(...columnRows);
+    const columnRows = await fetchColumnResults(column);
+    if (opts?.signal.aborted) {
+      return;
     }
+    rows.push(...columnRows);
     onPartialResult?.(asSearchItems(rows));
   }
 }

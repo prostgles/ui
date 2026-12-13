@@ -17,6 +17,7 @@ export type SearchListOnKeyUpDownProps = Pick<
   refList: RefObject<HTMLUListElement>;
   searchTerm: string | undefined;
   searchAll: boolean;
+  matchCase: boolean;
   endSearch: (force?: boolean) => void;
 };
 export const useSearchListOnKeyUpDown = ({
@@ -26,6 +27,7 @@ export const useSearchListOnKeyUpDown = ({
   endSearch,
   searchTerm,
   searchAll,
+  matchCase,
 }: SearchListOnKeyUpDownProps) => {
   const getFocusInfo = useCallback(() => {
     const list = refList.current;
@@ -50,9 +52,25 @@ export const useSearchListOnKeyUpDown = ({
     (e) => {
       const list = refList.current;
       const input = refInput.current;
-      if (!list) return;
       const { activeElement } = document;
       if (!activeElement || !e.currentTarget.contains(document.activeElement)) {
+        return;
+      }
+      const { listIsFocused, inputIsFocused } = getFocusInfo();
+      /* Enter can commit the typed term before suggestions have loaded. */
+      if (
+        e.key === "Enter" &&
+        inputIsFocused &&
+        onPressEnter &&
+        focusedRowIndexRef.current === undefined &&
+        searchTerm
+      ) {
+        e.preventDefault();
+        onPressEnter(searchTerm, searchAll, matchCase);
+        endSearch(true);
+        return;
+      }
+      if (!list) {
         return;
       }
       const listItems = [...list.children].filter(
@@ -61,7 +79,6 @@ export const useSearchListOnKeyUpDown = ({
       const firstListItem = listItems.at(0);
       const lastListItem = listItems.at(-1);
 
-      const { listIsFocused, inputIsFocused } = getFocusInfo();
       if (listIsFocused && e.key === "ArrowLeft") {
         input?.focus();
       }
@@ -77,16 +94,7 @@ export const useSearchListOnKeyUpDown = ({
 
       if (e.key === "Enter" && inputIsFocused) {
         e.preventDefault();
-        if (
-          onPressEnter &&
-          focusedRowIndexRef.current === undefined &&
-          searchTerm
-        ) {
-          onPressEnter(searchTerm, searchAll);
-          endSearch(true);
-        } else if (firstListItem) {
-          firstListItem.click();
-        }
+        firstListItem?.click();
       }
 
       if (
@@ -130,6 +138,7 @@ export const useSearchListOnKeyUpDown = ({
       refList,
       searchTerm,
       searchAll,
+      matchCase,
       getFocusInfo,
     ],
   );

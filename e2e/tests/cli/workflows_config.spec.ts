@@ -28,6 +28,7 @@ import {
   writeTestWorkflow,
 } from "../utils/createConfigTestProject";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
+import { recordHrefKey } from "../../../common/recordLinks";
 
 test("MCP proxy starts lazily without retaining the initiating execution", async () => {
   const configPath = createConfigTestProject({
@@ -670,6 +671,12 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     ]);
     expect(requestCount).toBe(4);
     for (const request of requests) {
+      /* Workflow agents return structured results without chat citation instructions. */
+      const [systemMessage] = request.input;
+      expect(systemMessage).toMatchObject({
+        role: "system",
+        content: expect.not.stringContaining(recordHrefKey),
+      });
       expect(request).toMatchObject({
         model: workflowModelName,
         max_output_tokens: 6000,
@@ -764,6 +771,20 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       });
       expect(chats).toHaveLength(2);
       const agent = chats.find((chat) => chat.agent_info?.type === "agent")!;
+      /* Both agents attempt db.insert. Only the agent that declared it can write. */
+      const canInsert = run === first;
+      expect(
+        await db.llm_chats_allowed_mcp_tools!.find(
+          { chat_id: agent.id, server_name: "db" },
+          { select: ["tool_name", "auto_approve"] },
+        ),
+      ).toEqual(canInsert ? [{ tool_name: "insert", auto_approve: true }] : []);
+      expect(
+        await db.mcp_server_tool_calls!.count({
+          chat_id: agent.id,
+          mcp_server_name: "db",
+        }),
+      ).toBe(canInsert ? 1 : 0);
       expect(
         await db.llm_messages!.count({ chat_id: agent.id, total_tokens: 8 }),
       ).toBe(2);
@@ -1246,7 +1267,10 @@ export const workflow = defineAgenticWorkflow({
   name: "Update notice",
   containerConfiguration: { timeout: 60_000 },
   databaseAccessDefinitions: { mode: "custom", tablePermissions: { tags: { select: true }, notices: { select: true, update: true }, agent_results: { select: true, insert: true } } },
-  agentDefinitions: { reviewer: { modelName: "${workflowModelName}", prompt: "Record the task and confirm it is done", tools: { db: { insert: 1 } }, outputSchema: { done: { type: "boolean" } } } },
+  agentDefinitions: {
+    reviewer: { modelName: "${workflowModelName}", prompt: "Record the task and confirm it is done", tools: { db: { insert: 1 } }, outputSchema: { done: { type: "boolean" } } },
+    reviewerWithoutTools: { modelName: "${workflowModelName}", prompt: "Review the task", outputSchema: { done: { type: "boolean" } } },
+  },
   userInput: {
     id: { type: "number", title: "Notice ID" },
     title: { type: "string", title: "Title" },
@@ -1255,7 +1279,8 @@ export const workflow = defineAgenticWorkflow({
 }, async ({ tableHandlers, agentHandlers, userInputValues, setProgress }) => {
   await setProgress(10, "Started");
   await new Promise((resolve) => setTimeout(resolve, userInputValues.delay));
-  await agentHandlers.reviewer("Confirm");
+  const review = userInputValues.id === 2 ? agentHandlers.reviewerWithoutTools : agentHandlers.reviewer;
+  await review("Confirm");
   /* findOne returns a selected row, respects ordering/offset and returns undefined for no match. */
   const notice = await tableHandlers.notices.findOne({ id: userInputValues.id }, { select: { id: 1 } });
   if (notice?.id !== userInputValues.id || Object.keys(notice).length !== 1) {

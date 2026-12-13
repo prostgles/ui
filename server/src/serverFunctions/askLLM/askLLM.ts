@@ -362,6 +362,7 @@ export const askLLM = async (args: AskLLMArgs) => {
       prompt,
       schema,
       connectionId,
+      includeRecordCitations: !chat.parent_agentic_workflow_run_id,
     });
 
     const {

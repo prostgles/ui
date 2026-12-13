@@ -15,6 +15,7 @@ export const useSearchListSearch = (
     | "onSearch"
     | "onType"
     | "matchCase"
+    | "defaultMatchCase"
     | "defaultValue"
     | "defaultSearch"
     | "variant"
@@ -68,7 +69,7 @@ export const useSearchListSearch = (
   );
 
   const [matchCaseValue, setMatchCaseValue] = useState(
-    props.matchCase?.value ?? false,
+    props.matchCase?.value ?? props.defaultMatchCase ?? false,
   );
   const matchCase = props.matchCase?.value ?? matchCaseValue;
 

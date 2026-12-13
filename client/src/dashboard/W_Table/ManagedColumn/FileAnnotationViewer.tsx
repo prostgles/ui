@@ -3,6 +3,7 @@ import Btn from "@components/Btn";
 import { useMediaFile } from "@components/MediaViewer/useMediaFile";
 import { PdfViewerWithFileTableContext } from "@components/PdfViewer/PdfViewerWithFileTableContext";
 import Popup from "@components/Popup/Popup";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useState } from "react";
 import { RenderValue } from "../../SmartForm/SmartFormField/RenderValue";
@@ -21,9 +22,7 @@ export const FileAnnotationViewer = ({
   maxCellChars: number;
 }) => {
   const prgl = usePrgl();
-  const [showPreview, setShowPreview] = useState(false);
-  const [headerControlsTarget, setHeaderControlsTarget] =
-    useState<HTMLDivElement | null>(null);
+  const openRowPopup = useOpenRowPopup();
   const joinedValue = Array.isArray(value) ? value[0] : value;
   const annotation =
     isFileAnnotationPreview(joinedValue) ? joinedValue : undefined;
@@ -37,42 +36,58 @@ export const FileAnnotationViewer = ({
   }
 
   return (
-    <>
-      <Btn
-        variant="faded"
-        className="max-w-full"
-        size="small"
-        title={annotation.text}
-        iconPath={mdiLink}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setShowPreview(true);
-        }}
-      >
-        {sliceText(annotation.text, maxCellChars)}
-      </Btn>
-      {showPreview && (
-        <Popup
-          title={sliceText(annotation.text, 100)}
-          headerRightContent={<div ref={setHeaderControlsTarget} />}
-          positioning="fullscreen"
-          contentClassName="p-0"
-          onClose={() => setShowPreview(false)}
-        >
-          <PdfViewerWithFileTableContext
+    <Btn
+      variant="faded"
+      className="max-w-full"
+      size="small"
+      title={annotation.text}
+      iconPath={mdiLink}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openRowPopup((onClose) => (
+          <FileAnnotationPopup
+            title={sliceText(annotation.text, 100)}
+            onClose={onClose}
             url={url}
             fileId={annotation.file_id}
             withCredentials={withCredentials}
-            headerControlsTarget={headerControlsTarget}
             context={{
               table: annotationTable,
               columnName: "file_id",
               row: annotation,
             }}
           />
-        </Popup>
-      )}
-    </>
+        ));
+      }}
+    >
+      {sliceText(annotation.text, maxCellChars)}
+    </Btn>
+  );
+};
+
+const FileAnnotationPopup = ({
+  title,
+  onClose,
+  ...viewerProps
+}: React.ComponentProps<typeof PdfViewerWithFileTableContext> & {
+  title: string;
+  onClose: VoidFunction;
+}) => {
+  const [headerControlsTarget, setHeaderControlsTarget] =
+    useState<HTMLDivElement | null>(null);
+  return (
+    <Popup
+      title={title}
+      headerRightContent={<div ref={setHeaderControlsTarget} />}
+      positioning="fullscreen"
+      contentClassName="p-0"
+      onClose={onClose}
+    >
+      <PdfViewerWithFileTableContext
+        {...viewerProps}
+        headerControlsTarget={headerControlsTarget}
+      />
+    </Popup>
   );
 };

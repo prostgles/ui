@@ -80,6 +80,7 @@ export const userServerFunctions = {
             schema,
             prompt,
             connectionId,
+            includeRecordCitations: true,
           });
         },
       }),

@@ -386,7 +386,7 @@ test("rows without auditing have no history button", async ({ page }) => {
   await expect(page.getByTestId("AuditTrail.open")).toHaveCount(0);
 });
 
-test("card view opens history without opening the row editor", async ({
+test("card history stays on the original record after realtime deletion", async ({
   page,
 }) => {
   await openTable(page, "records", true);
@@ -418,9 +418,8 @@ test("card view opens history without opening the row editor", async ({
   expect(historyBox!.x + historyBox!.width).toBeLessThanOrEqual(editBox!.x);
   await historyButton.click({ position: { x: 8, y: 8 } });
   const history = page.getByRole("dialog").filter({ hasText: "History ·" });
-  await expect(history.getByTestId("TableBody").getByRole("row")).toHaveCount(
-    1,
-  );
+  const historyRows = history.getByTestId("TableBody").getByRole("row");
+  await expect(historyRows).toHaveCount(1);
   const summary = history.getByTitle("View JSON diff");
   await expect(summary).toContainText("other tenant");
   await expect(summary.locator("del")).toHaveCount(0);
@@ -434,9 +433,25 @@ test("card view opens history without opening the row editor", async ({
   await diff.getByTestId("Popup.close").click();
   await expect(page.getByTestId("SmartForm")).toHaveCount(0);
 
+  await history.getByTestId("SearchList.Input").fill("INSERT");
+  await history
+    .getByRole("option")
+    .getByText("INSERT", { exact: true })
+    .click();
   const client = await deployment.connectProjectAs("admin");
   try {
     await client.db.records!.delete!({ tenant_id: "b", id: 1 });
+    await expect(card).toHaveCount(0);
+    await expect(
+      history.getByTestId("SmartForm.header.tableIconAndName"),
+    ).toHaveText("other tenant");
+    await expect(historyRows).toHaveCount(1);
+    await history.getByTitle("Click to expand/collapse").click();
+    await history.getByTestId("FilterWrapper.deleteFilter").click();
+    await expect(historyRows).toContainText(["DELETE", "INSERT"]);
+    await history.getByTestId("Popup.close").click();
+    await expect(history).toHaveCount(0);
+
     await openTable(page, "audit_events", true);
     await expect(
       page
