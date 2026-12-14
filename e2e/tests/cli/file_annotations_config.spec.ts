@@ -214,6 +214,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       (table) => table.name === "file_versions",
     );
     expect(fileVersionsTableSchema).toMatchObject({
+      managedTableType: "file-versions",
       label: "File versions",
       icon: "File",
       rowIconColumn: "url",
@@ -225,7 +226,6 @@ test("CLI annotations support PDF uploads without document extraction", async ({
         docling_metadata: { show: false },
       },
     });
-    expect(fileVersionsTableSchema?.managedTableType).toBeUndefined();
     expect(
       fileVersionsTableSchema?.columns.find(
         (column) => column.name === "content_length",

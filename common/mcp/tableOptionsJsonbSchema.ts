@@ -1,3 +1,4 @@
+import { parsedJoinPathSchema } from "prostgles-types";
 import { tableColumnConfigFields } from "../ColumnConfig/columnConfigSchema";
 import { columnDisplayFormatSchema } from "../columnDisplayFormat.schema";
 import { cardLayoutSectionsSchema } from "../ColumnConfig/cardLayout";
@@ -14,6 +15,12 @@ export const tableOptionsJsonbSchema = {
           optional: true,
         },
         label: { type: "string", optional: true },
+        auditPaths: {
+          optional: true,
+          description:
+            "Offer linked history for the currently related rows at the end of each path. Use table names for unambiguous joins or specify table and on. The starting and ending tables must be audited.",
+          arrayOf: { arrayOf: { oneOf: ["string", parsedJoinPathSchema] } },
+        },
         referenceDisplay: {
           optional: true,
           description:

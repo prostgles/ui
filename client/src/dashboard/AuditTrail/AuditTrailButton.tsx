@@ -1,21 +1,15 @@
-import {
-  auditTrailColumns,
-  auditTrailFilterColumns,
-} from "@common/managedTableSchema";
+import { auditTrailFilterColumns } from "@common/managedTableSchema";
 import Btn, { type BtnProps } from "@components/Btn";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { mdiHistory } from "@mdi/js";
-import type { AnyObject, AuditTableInsertRow } from "prostgles-types";
+import type { AnyObject } from "prostgles-types";
 import React from "react";
-import type { Prgl } from "../../App";
+import type { PrglCore } from "../../App";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
-import SmartTable from "../SmartTable";
-import {
-  getSmartFormHeaderText,
-  SmartFormHeader,
-} from "../SmartForm/SmartFormPopup/SmartFormHeader";
+import { getSmartFormHeaderText } from "../SmartForm/SmartFormPopup/SmartFormHeader";
+import { AuditTrail } from "./AuditTrail";
 
-type AuditTrailButtonProps = Pick<Prgl, "db" | "sql" | "tables" | "methods"> & {
+type AuditTrailButtonProps = PrglCore & {
   table: DBSchemaTableWJoins;
   row: AnyObject | undefined;
   headerText?: string;
@@ -60,38 +54,18 @@ export const AuditTrailButton = ({
   const openHistory: BtnProps["onClick"] = (event) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!error && audit && rowFilter) {
+    if (!error && auditTable && rowFilter) {
       openRowPopup((onClose) => (
-        <SmartTable
+        <AuditTrail
           db={db}
           sql={sql}
           tables={tables}
           methods={methods}
-          tableName={audit.tableName}
-          title={
-            <SmartFormHeader
-              table={table}
-              headerText={headerText ?? getSmartFormHeaderText(table, row)}
-            />
-          }
-          subTitle={`History · ${table.label}`}
-          selectedColumns={auditTrailColumns.filter(
-            (name) =>
-              name !== ("table_name" satisfies keyof AuditTableInsertRow),
-          )}
-          fixedFilter={{
-            $and: [
-              {
-                table_name: table.qualifiedNameParts.name,
-                schema_name: table.qualifiedNameParts.schema,
-              },
-              { $or: [{ old_id: rowFilter }, { new_id: rowFilter }] },
-            ],
-          }}
-          allowEdit={false}
-          filterMode="header"
-          realtime={{ throttle: 200 }}
-          onClosePopup={onClose}
+          auditTable={auditTable}
+          table={table}
+          rowFilter={rowFilter}
+          headerText={headerText ?? getSmartFormHeaderText(table, row)}
+          onClose={onClose}
         />
       ));
     }

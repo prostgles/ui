@@ -19,7 +19,7 @@ export const getFileTableOptions = (
   ...(fileTable.versioning && {
     [getFileVersionTableName(fileTable)]: {
       ...fileTableOptions,
-      managedTableType: undefined,
+      managedTableType: "file-versions",
       label: "File versions",
     },
   }),

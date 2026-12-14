@@ -25,6 +25,7 @@ import { getTableConfigMigrations } from "../../../server/dist/server/src/tableC
 import ts from "../../../server/node_modules/typescript";
 import { expect, test } from "../utils/fixtures";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
+import { trackTableRequests } from "../utils/trackTableRequests";
 import {
   getDashboardUtils,
   getMonacoValue,
@@ -6878,17 +6879,7 @@ test("jobs batch mapped target references and open the linked record from the li
       { id: original.id },
       { table_name: "action_jobs", columns: null },
     );
-    const lookups: unknown[][] = [];
-    page.on("websocket", (socket) => {
-      socket.on("framesent", ({ payload }) => {
-        if (typeof payload === "string" && payload.startsWith("42")) {
-          const [, request] = JSON.parse(payload.slice(payload.indexOf("[")));
-          if (request?.tableName === "job_targets" && request.param1?.$or) {
-            lookups.push(request.param1.$or);
-          }
-        }
-      });
-    });
+    const targetRequests = trackTableRequests(page, "job_targets");
     await page
       .context()
       .addCookies([
@@ -6903,7 +6894,9 @@ test("jobs batch mapped target references and open the linked record from the li
     await expect(references.filter({ hasText: "Second target" })).toBeVisible();
     const first = references.filter({ hasText: "Mapped target" });
     await expect(first).toBeVisible();
-    expect(lookups).toContainEqual(expect.arrayContaining(targets));
+    expect(targetRequests.map(({ param1 }) => param1?.$or)).toContainEqual(
+      expect.arrayContaining(targets),
+    );
     const progress = page
       .getByRole("row")
       .filter({ hasText: "Mapped target" })

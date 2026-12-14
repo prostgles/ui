@@ -21,9 +21,12 @@ test.use({
 });
 
 test("Unified search switches commands, views and data", async ({ page }) => {
+  const sharedTerm = "Hello, PDF!";
   const config = {
     id: "unified-search-test",
+    audit: { tableName: "search_history", tables: { jobs: 1 } },
     databaseConfig: {
+      sync_users: true,
       file_table_config: {
         fileTable: "files",
         annotationsTable: "file_annotations",
@@ -94,6 +97,9 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       await projectDatabase.query(
         "INSERT INTO other_records (name) VALUES ('Acme fallback result')",
       );
+      await projectDatabase.query("INSERT INTO jobs (name) VALUES ($1)", [
+        sharedTerm,
+      ]);
       await stateDatabase.query(
         `INSERT INTO llm_credentials (provider_id, user_id, api_key)
         SELECT 'OpenRouter', id, 'workflow-search-test' FROM users WHERE username = 'admin'`,
@@ -131,11 +137,15 @@ test("Unified search switches commands, views and data", async ({ page }) => {
     );
     await project.sql!(
       "INSERT INTO file_pages (file_id, page_number, page_text) VALUES ($1, 1, $2)",
-      [file.id, "Hello, PDF! This is a sample PDF"],
+      [file.id, `${sharedTerm} This is a sample PDF`],
     );
     await project.db.files!.update!(
       { id: file.id },
-      { original_name: "replacement.txt", data: Buffer.from("replacement") },
+      {
+        original_name: "replacement.txt",
+        data: Buffer.from("replacement"),
+        docling_metadata: { name: sharedTerm, pages: {} },
+      },
     );
     project.disconnect();
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
@@ -284,12 +294,14 @@ test("Unified search switches commands, views and data", async ({ page }) => {
       await expect(searchResults.first()).toContainText("Projects");
     }
     await popup.getByTestId("SearchAll").fill("pro");
-    await expect(searchResults).toHaveCount(2);
-    await expect(searchResults.nth(1)).toContainText("Jobs");
+    await expect(searchResults).toContainText(["Projects", "Jobs", "Users"]);
     await popup.getByTestId("SearchList.MatchCase").click();
     await popup.getByTestId("SearchAll").fill("Pro");
-    await expect(searchResults).toHaveCount(2);
-    await expect(searchResults.nth(1)).toContainText("Progress");
+    await expect(searchResults).toContainText([
+      "Projects",
+      "Progress",
+      "Auth Provider",
+    ]);
     await popup.getByTestId("SearchAll").fill("Proj");
     await expect(searchResults).toHaveCount(1);
     await expect(searchResults.first()).toContainText("Projects");
@@ -487,8 +499,16 @@ test("Unified search switches commands, views and data", async ({ page }) => {
     await expect(openedTable).toContainText("Acme search result");
     await expect(openedTable).not.toContainText("Acme untitled result");
 
-    /* File content matches open the existing PDF viewer with the query and highlights. */
+    /* Data results precede file metadata and pages, with audit history last. */
     await page.keyboard.press("Control+Shift+KeyF");
+    await popup.getByTestId("SearchAll").fill(sharedTerm);
+    await expect(tableGroups).toHaveCount(5);
+    await expect(tableGroups.first()).toHaveText("Jobs");
+    await expect(tableGroups.last()).toHaveText("Audit trail");
+    await expect(searchResults.getByText("docling_metadata")).toHaveCount(2);
+    await expect(searchResults.getByText("page_text")).toHaveCount(1);
+
+    /* File content matches open the existing PDF viewer with the query and highlights. */
     await popup.getByTestId("SearchAll").fill("search-document.pdf");
     await expect(searchResults).toHaveCount(1);
     await expect(

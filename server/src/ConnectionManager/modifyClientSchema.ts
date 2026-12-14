@@ -129,7 +129,11 @@ export const modifyClientSchema = ({
     ...table,
     managedTableType: tableOptions.managedTableType,
     defaultColumns: tableOptions.defaultColumns,
-    audit: getTableAuditConfig(table, auditConfig),
+    audit: getTableAuditConfig(
+      table,
+      auditConfig,
+      connection.table_options?.[table.name]?.auditPaths,
+    ),
     card: tableOptions.card,
     referenceDisplay: tableOptions.referenceDisplay,
     columnConfigs: Object.fromEntries(
@@ -274,7 +278,10 @@ const getAuditTableOptions = (
   icon: "History",
   label: "Audit trail",
   defaultColumns: auditTrailColumns,
-  sort: [{ key: "created_at", asc: false, nulls: "last" }],
+  sort: [
+    { key: AUDIT_TABLE_COLUMN_NAMES.created_at, asc: false, nulls: "last" },
+    { key: AUDIT_TABLE_COLUMN_NAMES.id, asc: false, nulls: "last" },
+  ],
   rowIconColumn: undefined,
   card: {
     headerColumn: "operation",

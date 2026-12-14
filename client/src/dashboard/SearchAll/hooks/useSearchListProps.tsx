@@ -7,7 +7,7 @@ import type {
   SearchListProps,
   SvgIconName,
 } from "@components/SearchList/SearchList";
-import React, { useMemo } from "react";
+import React from "react";
 import type { SearchAllProps } from "../SearchAll";
 import type { SearchAllResult } from "../SearchAllResultPopup";
 import type { SearchAllState } from "./useSearchAllState";
@@ -23,7 +23,7 @@ export const useSearchAllListProps = ({
   tablesAndViews,
   queries,
   agenticWorkflows,
-  tables,
+  tableByName,
   db,
   onOpen,
   onClose,
@@ -42,11 +42,6 @@ export const useSearchAllListProps = ({
 
   let items: SearchListProps["items"],
     onSearch: SearchListProps["onSearch"] = undefined;
-
-  const tableHash = useMemo(
-    () => new Map(tables.map((t) => [t.name, t])),
-    [tables],
-  );
 
   if (mode === "views and queries") {
     /** Prioritise public schema */
@@ -152,7 +147,7 @@ export const useSearchAllListProps = ({
     onSearch = searchRows;
     items = matchedRows?.map((m, i): SearchListItem => {
       const { file } = m;
-      const table = tableHash.get(m.table);
+      const table = tableByName.get(m.table);
       const defaultIcon: SvgIconName =
         db[m.table]?.insert ? "TableEdit" : "Table";
       const matchedText = m.match.flat().join("");

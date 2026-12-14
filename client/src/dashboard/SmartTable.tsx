@@ -10,10 +10,13 @@ import Popup, { type PopupProps } from "@components/Popup/Popup";
 import type { PaginationProps } from "@components/Table/Pagination";
 import { Table } from "@components/Table/Table";
 import type { TableHandlerClient } from "prostgles-client";
-import { type AnyObject, type SubscriptionHandler } from "prostgles-types";
+import {
+  isEqual,
+  type AnyObject,
+  type SubscriptionHandler,
+} from "prostgles-types";
 import React from "react";
-import type { Prgl } from "../App";
-import { quickClone } from "../utils/utils";
+import type { PrglCore } from "../App";
 import RTComp from "./RTComp";
 import { SmartFilterBar } from "./SmartFilterBar/SmartFilterBar";
 import { SmartFilterBarSearch } from "./SmartFilterBar/SmartFilterBarSearch";
@@ -30,21 +33,21 @@ import {
 import type { ProstglesColumn } from "./W_Table/W_Table";
 import { TableHeaderActions } from "./ActionPopup/TableHeaderActions";
 
-type SmartTableProps = Pick<Prgl, "db" | "sql" | "tables" | "methods"> &
+type RowCounts = { totalRows: number; filteredRows: number };
+
+type SmartTableProps = PrglCore &
   Pick<PopupProps, "clickCatchStyle" | "positioning" | "subTitle"> & {
     filter?: DetailedFilter[];
     fixedFilter?: AnyObject;
     tableName: string;
     tableCols?: ProstglesColumn[];
     selectedColumns?: string[];
+    columnOverrides?: Record<
+      string,
+      Partial<Pick<ProstglesColumn, "label" | "width" | "onRender">>
+    >;
     onClosePopup?: () => void;
     onClickRow?: (row?: AnyObject) => void;
-    title?:
-      | React.ReactNode
-      | ((dataCounts: {
-          totalRows: number;
-          filteredRows: number;
-        }) => React.ReactNode);
     titlePrefix?: string;
     showInsert?: boolean;
     allowEdit?: boolean;
@@ -53,44 +56,41 @@ type SmartTableProps = Pick<Prgl, "db" | "sql" | "tables" | "methods"> &
     onFilterChange?: (filter: DetailedFilter[]) => void;
     filterOperand?: "and" | "or";
     realtime?: { throttle?: number };
-    initialSort?: ColumnSort[];
     filterMode?: "hidden" | "bar" | "header";
-  };
+  } & (
+    | { skipCount?: boolean; title?: React.ReactNode }
+    | { skipCount?: false; title: (counts: RowCounts) => React.ReactNode }
+  );
 
 type S = {
   error?: unknown;
   rows: AnyObject[];
   sort: ColumnSort[];
-  filter?: DetailedFilter[];
+  filter: DetailedFilter[];
   editRowFilter?: DetailedFilterBase[];
   loadedData: boolean;
-  filteredRows: number;
+  counts: RowCounts | undefined;
+  hasNextPage: boolean | undefined;
   columns?: ProstglesColumn[];
-} & Pick<Required<PaginationProps>, "page" | "pageSize" | "totalRows">;
+} & Pick<Required<PaginationProps>, "page" | "pageSize">;
 
 export default class SmartTable extends RTComp<SmartTableProps, S> {
   state: S = {
     rows: [],
+    filter: this.props.filter ?? [],
     page: 0,
     pageSize: 25,
-    totalRows: 0,
-    filteredRows: 0,
+    counts: undefined,
+    hasNextPage: undefined,
     sort:
-      this.props.initialSort ??
       this.props.tables.find((table) => table.name === this.props.tableName)
-        ?.sort ??
-      [],
+        ?.sort ?? [],
     loadedData: false,
   };
 
-  realtimeOpt?: {
-    filter: AnyObject;
-    realtime: SmartTableProps["realtime"];
-  };
-  realtime?: {
-    filter?: AnyObject;
-    sub: SubscriptionHandler;
-  };
+  private subscription?: SubscriptionHandler;
+  private subscriptionVersion = 0;
+  private requestVersion = 0;
 
   get columnConfigs() {
     const { tableName, tables, selectedColumns, tableCols } = this.props;
@@ -154,6 +154,7 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
                 return this.state.rows.map((r) => r[c.name]);
               },
             }),
+            ...this.props.columnOverrides?.[c.name],
           };
         });
 
@@ -186,58 +187,101 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
   }
 
   onMount() {
-    void this.getData();
+    void this.loadTable();
   }
 
   async onUnmount() {
-    await this.realtime?.sub.unsubscribe();
+    this.subscriptionVersion++;
+    await this.subscription?.unsubscribe();
   }
 
-  loading = true;
-  onDelta(deltaP: Partial<SmartTableProps> | undefined): void {
+  onUpdated(prevProps: SmartTableProps, prevState: S) {
+    if (!this.mounted) {
+      return;
+    }
+    const { db, tableName, realtime, filter, fixedFilter, filterOperand } =
+      this.props;
+    if (
+      !isEqual(filter, prevProps.filter) &&
+      !isEqual(filter ?? [], this.state.filter)
+    ) {
+      this.setState({ filter: filter ?? [], page: 0 });
+      return;
+    }
+    const { page, pageSize, sort } = this.state;
+    if (
+      db !== prevProps.db ||
+      tableName !== prevProps.tableName ||
+      !isEqual(realtime, prevProps.realtime) ||
+      !isEqual(fixedFilter, prevProps.fixedFilter) ||
+      filterOperand !== prevProps.filterOperand ||
+      (prevState.filter !== this.state.filter &&
+        !isEqual(this.getQueryFilter(prevState.filter), this.getQueryFilter()))
+    ) {
+      void this.loadTable();
+    } else if (
+      page !== prevState.page ||
+      pageSize !== prevState.pageSize ||
+      sort !== prevState.sort
+    ) {
+      void this.getData();
+    }
+  }
+
+  async loadTable() {
     const { tableName, db, realtime } = this.props;
-    const filter = this.getQueryFilter();
-
-    void (async () => {
-      const tableHandler = db[tableName] as TableHandlerClient | undefined;
-      if (
-        tableHandler?.subscribe &&
-        (JSON.stringify(realtime) !==
-          JSON.stringify(this.realtimeOpt?.realtime) ||
-          JSON.stringify(filter) !== JSON.stringify(this.realtimeOpt?.filter))
-      ) {
-        this.realtimeOpt = quickClone({ filter, realtime });
-        await this.realtime?.sub.unsubscribe();
-        this.realtime = realtime && {
-          sub: await tableHandler.subscribe(
-            filter,
-            {
-              select: await this.getDataSelect(),
-              limit: 0,
-              throttle: this.props.realtime?.throttle ?? 100,
-            },
-            () => {
-              void this.getData();
-            },
-          ),
-          filter,
-        };
-      } else if (deltaP && ("filter" in deltaP || "fixedFilter" in deltaP)) {
-        void this.getData();
+    const subscribe = realtime && db[tableName]?.subscribe;
+    const version = ++this.subscriptionVersion;
+    this.requestVersion++;
+    try {
+      const previous = this.subscription;
+      this.subscription = undefined;
+      await previous?.unsubscribe();
+      const select = subscribe && (await this.getDataSelect());
+      if (version !== this.subscriptionVersion) {
+        return;
       }
-    })();
-  }
-
-  get filter() {
-    return this.props.filter ?? this.state.filter ?? [];
+      if (!subscribe || !select) {
+        void this.getData();
+        return;
+      }
+      const subscription = await subscribe(
+        this.getQueryFilter(),
+        { select, limit: 0, throttle: realtime.throttle ?? 100 },
+        (_, error) => {
+          if (version !== this.subscriptionVersion) {
+            return;
+          }
+          if (error) {
+            this.setState({ error, loadedData: true });
+            return;
+          }
+          void this.getData();
+        },
+      );
+      /* A filter change or unmount can overtake subscription registration. */
+      if (version !== this.subscriptionVersion) {
+        await subscription.unsubscribe();
+        return;
+      }
+      this.subscription = subscription;
+    } catch (error) {
+      if (version === this.subscriptionVersion) {
+        this.setState({ error, loadedData: true });
+      }
+    }
   }
 
   onFilterChange = (filter: DetailedFilter[]) => {
     this.props.onFilterChange?.(filter);
-    void this.getData(filter, undefined, 0);
+    /* Expanding a filter only changes its presentation. */
+    const keepPage =
+      this.state.page &&
+      isEqual(this.getQueryFilter(filter), this.getQueryFilter());
+    this.setState({ filter, page: keepPage ? this.state.page : 0 });
   };
 
-  getQueryFilter = (filter = this.filter): AnyObject => {
+  getQueryFilter = (filter = this.state.filter): AnyObject => {
     const queryFilter = getSmartGroupFilter(
       filter,
       undefined,
@@ -248,39 +292,42 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
       : queryFilter;
   };
 
-  getData = async (
-    filter: DetailedFilter[] = this.filter,
-    sort: ColumnSort[] = this.state.sort,
-    page: number = this.state.page,
-    pageSize: PaginationProps["pageSize"] = this.state.pageSize,
-  ) => {
+  getData = async () => {
+    const version = ++this.requestVersion;
     try {
       const { tableName, db } = this.props;
+      const { sort, page, pageSize } = this.state;
       const tableHandler = db[tableName] as TableHandlerClient | undefined;
       if (!tableHandler) return;
 
-      const _filter = this.getQueryFilter(filter);
-      const totalRows = await tableHandler.count(this.props.fixedFilter);
-      const filteredRows = await tableHandler.count(_filter);
+      const _filter = this.getQueryFilter();
+      const counts: RowCounts | undefined =
+        this.props.skipCount ?
+          undefined
+        : {
+            totalRows: await tableHandler.count(this.props.fixedFilter),
+            filteredRows: await tableHandler.count(_filter),
+          };
       const rows = await tableHandler.find(_filter, {
         select: await this.getDataSelect(),
-        limit: pageSize,
+        limit: counts ? pageSize : pageSize + 1,
         orderBy: sort,
         offset: page * pageSize,
       });
+      if (version !== this.requestVersion) {
+        return;
+      }
       this.setState({
-        rows,
-        filter,
-        sort,
-        page,
-        pageSize,
-        totalRows,
-        filteredRows,
+        rows: counts ? rows : rows.slice(0, pageSize),
+        counts,
+        hasNextPage: counts ? undefined : rows.length > pageSize,
         loadedData: true,
         error: undefined,
       });
     } catch (error) {
-      this.setState({ error, loadedData: true });
+      if (version === this.requestVersion) {
+        this.setState({ error, loadedData: true });
+      }
     }
   };
 
@@ -324,25 +371,33 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
     } = this.props;
     const {
       rows,
+      filter,
       sort,
       page,
       pageSize,
-      filteredRows,
-      totalRows,
+      counts,
+      hasNextPage,
       editRowFilter,
       loadedData,
       error,
     } = this.state;
-    const filter = this.filter;
     const extraFilters = fixedFilter ? [fixedFilter] : undefined;
     const showHeaderSearch = filterMode === "header";
     const titleContent =
       typeof title === "function" ?
-        title({ filteredRows, totalRows })
+        counts && title(counts)
       : (title ?? (
           <span className="text-1 pxd-1 py-p5">
             {titlePrefix ?? tableName}
-            <span>{` (${(filteredRows == totalRows ? [filteredRows] : [filteredRows, totalRows]).map((v) => v.toLocaleString()).join("/")})`}</span>
+            {counts && (
+              <span>
+                {" ("}
+                {counts.filteredRows.toLocaleString()}
+                {counts.filteredRows !== counts.totalRows &&
+                  `/${counts.totalRows.toLocaleString()}`}
+                )
+              </span>
+            )}
           </span>
         ));
     const titleNode =
@@ -421,7 +476,7 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
         {filterMode !== "hidden" && (
           <SmartFilterBar
             className="p-1 bg-color-2 min-h-fit"
-            rowCount={totalRows}
+            rowCount={counts?.totalRows}
             db={db}
             sql={sql}
             methods={this.props.methods}
@@ -444,13 +499,12 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
         )}
         <Table
           rows={rows}
+          maxRowsPerPage={pageSize}
           cols={tableCols}
           className={"pb -1 "}
           onRowClick={onClickRow}
           sort={sort}
-          onSort={(sort) => {
-            void this.getData(undefined, sort);
-          }}
+          onSort={(sort) => this.setState({ sort })}
           onColumnReorder={(newCols) => {
             const nonComputedColumnNames = newCols
               .filter((c) => !(c.computed && c.key === "edit_row"))
@@ -468,13 +522,11 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
           pagination={{
             page,
             pageSize,
-            totalRows: filteredRows,
-            onPageChange: (page) => {
-              void this.getData(undefined, undefined, page);
-            },
-            onPageSizeChange: (pageSize) => {
-              void this.getData(undefined, undefined, 0, pageSize);
-            },
+            totalRows: counts?.filteredRows,
+            hasNextPage,
+            onPageChange: (page) => this.setState({ page }),
+            onPageSizeChange: (pageSize) =>
+              this.setState({ page: 0, pageSize }),
           }}
         />
       </FlexCol>

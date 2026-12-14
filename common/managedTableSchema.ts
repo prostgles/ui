@@ -38,11 +38,14 @@ export const auditTrailFilterColumns = [
   "new_id",
 ] as const satisfies readonly (keyof AuditTableRow)[];
 
+export type AuditPaths = NonNullable<ConnectionTableOptions["auditPaths"]>;
+
 export type ClientTableAuditConfig =
   | { error: string }
   | {
       tableName: string;
       idColumns: readonly string[];
+      linked?: { paths: AuditPaths; rowJoinName: string };
     };
 
 type ConnectionTableOptions = NonNullable<
@@ -50,7 +53,7 @@ type ConnectionTableOptions = NonNullable<
 >;
 
 export type TableOptions = RequiredKeepUndefined<
-  Omit<ConnectionTableOptions, "columns"> & {
+  Omit<ConnectionTableOptions, "columns" | "auditPaths"> & {
     columns?: Partial<
       Record<
         string,
@@ -62,6 +65,7 @@ export type TableOptions = RequiredKeepUndefined<
     label: string;
     managedTableType?:
       | "files"
+      | "file-versions"
       | "file-pages"
       | "file-annotations"
       | "alerts"

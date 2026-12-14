@@ -2,12 +2,17 @@ import { sidKeyName } from "../../../common/authTypesAndConstants";
 import { expect, test } from "../utils/fixtures";
 import { rmSync } from "node:fs";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
-import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
+import { trackTableRequests } from "../utils/trackTableRequests";
+import type {
+  SchemaConfig,
+  SchemaConfigAccessControl,
+} from "../../../server/dist/server/src/schemaConfig";
 import {
   createTestDeployment,
   type TestDeployment,
 } from "../../../server/dist/server/src/testing";
-import { openTable } from "../utils/utils";
+import { getDataKey } from "../utils/Testing";
+import { openTable, type PageWIds } from "../utils/utils";
 
 const sourceColumns = {
   tenant_id: "text NOT NULL",
@@ -20,7 +25,7 @@ const config = {
   id: "audit-e2e",
   audit: {
     tableName: "audit_events",
-    tables: { records: 1, other_records: 1 },
+    tables: { records: 1, other_records: 1, record_links: 1, reviews: 1 },
   },
   databaseConfig: { sync_users: true },
   connection: {
@@ -37,6 +42,16 @@ const config = {
       records: {
         icon: "TextBoxOutline",
         card: { headerColumn: "name" },
+        auditPaths: [
+          ["record_links"],
+          [
+            {
+              table: "record_links",
+              on: [{ tenant_id: "tenant_id", id: "record_id" }],
+            },
+            "reviews",
+          ],
+        ],
       },
       text_versions: {
         sort: [{ key: "id", asc: false }],
@@ -72,6 +87,19 @@ const config = {
       columns: sourceColumns,
       constraints: { records_pk: "PRIMARY KEY (tenant_id, id)" },
     },
+    reviews: { columns: { id: "integer PRIMARY KEY", note: "text" } },
+    record_links: {
+      columns: {
+        id: "integer PRIMARY KEY",
+        tenant_id: "text NOT NULL",
+        record_id: "integer NOT NULL",
+        review_id: "integer REFERENCES reviews(id)",
+      },
+      constraints: {
+        parent:
+          "FOREIGN KEY (tenant_id, record_id) REFERENCES records(tenant_id, id)",
+      },
+    },
     other_records: {
       columns: {
         ...sourceColumns,
@@ -93,6 +121,7 @@ let configPath: string;
 let sessionId: string;
 let restrictedSessionId: string;
 let accessRuleId: number;
+let auditRequests: ReturnType<typeof trackTableRequests>;
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -118,14 +147,30 @@ test.beforeAll(async () => {
         "SELECT id FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'restricted')",
       );
       restrictedSessionId = restrictedSession.rows[0].id;
+      const linkedHistoryPermissions = {
+        type: "Custom",
+        customTables: [
+          { tableName: "records", select: true },
+          {
+            tableName: "record_links",
+            select: {
+              fields: "*",
+              forcedFilterDetailed: {
+                $and: [{ fieldName: "id", type: "=", value: 1 }],
+              },
+            },
+          },
+          { tableName: "reviews", select: { fields: { id: 1 } } },
+        ],
+      } satisfies SchemaConfigAccessControl["dbPermissions"];
       const rule = await stateDatabase.query(
         `
         INSERT INTO access_control (database_id, "dbPermissions", "dbsPermissions")
-        SELECT d.id, '{"type":"Custom","customTables":[]}', '{"createWorkspaces":true}'
+        SELECT d.id, $2, '{"createWorkspaces":true}'
         FROM database_configs d JOIN connections c USING (db_name, db_host, db_port)
         WHERE c.name = $1 RETURNING id
       `,
-        [config.id],
+        [config.id, linkedHistoryPermissions],
       );
       accessRuleId = rule.rows[0].id;
       await stateDatabase.query(
@@ -150,6 +195,9 @@ test.beforeAll(async () => {
       );
       await projectDatabase.query(`
         INSERT INTO records VALUES ('a', 1, 'original'), ('b', 1, 'other tenant'), ('a', 2, 'other row');
+        INSERT INTO records VALUES ('linked', 2, 'linked parent');
+        INSERT INTO reviews VALUES (10, 'shared review'), (11, 'private review'), (12, 'unrelated review');
+        INSERT INTO record_links VALUES (1, 'linked', 2, 10), (2, 'linked', 2, 10), (3, 'linked', 2, 11), (4, 'a', 2, 12);
         INSERT INTO other_records VALUES ('a', 1, 'other entity');
         UPDATE records SET name = 'updated' WHERE tenant_id = 'a' AND id = 1;
         INSERT INTO unaudited VALUES (1);
@@ -165,6 +213,7 @@ test.afterAll(async () => {
 });
 
 test.beforeEach(async ({ page }) => {
+  auditRequests = trackTableRequests(page, config.audit.tableName);
   await page
     .context()
     .addCookies([
@@ -175,6 +224,112 @@ test.beforeEach(async ({ page }) => {
     .locator(`[data-key=${JSON.stringify(config.id)}]`)
     .getByTestId("Connection.openConnection")
     .click({ timeout: 30_000 });
+});
+
+const openParentHistory = async (page: PageWIds) => {
+  await page
+    .getByTestId("dashboard.menu.tablesSearchList")
+    .locator(getDataKey("records"))
+    .click();
+  await page
+    .locator('[data-table-name="records"]')
+    .getByRole("row")
+    .filter({ hasText: "linked parent" })
+    .getByTestId("dashboard.window.viewEditRow")
+    .click();
+  await page.getByTestId("AuditTrail.open").click();
+  const history = page.getByRole("dialog").filter({ hasText: "History ·" });
+  const rows = history.getByTestId("TableBody").getByRole("row");
+  const toggle = history.getByText("Include linked records");
+  await expect(rows).toHaveCount(1);
+  return { history, rows, toggle };
+};
+
+test("linked history respects intermediate row permissions and masks snapshots", async ({
+  page,
+}) => {
+  await page.context().clearCookies();
+  await page.context().addCookies(deployment.storageStateAs("default").cookies);
+  await page.goto(deployment.endpoint);
+  await expect(page).toHaveURL(deployment.dashboardUrl);
+  const { rows, history, toggle } = await openParentHistory(page);
+  auditRequests.length = 0;
+  await toggle.click();
+  await expect(rows).toHaveCount(3);
+  expect(auditRequests).toMatchObject([{ command: "find" }]);
+  await expect(rows).toContainText([
+    "record_links",
+    "reviews",
+    "linked parent",
+  ]);
+  await expect(history).not.toContainText("shared review");
+  await expect(history).not.toContainText("private review");
+});
+
+test("linked history follows current composite links and shows each event once", async ({
+  page,
+}) => {
+  const { rows, history, toggle } = await openParentHistory(page);
+  await toggle.click();
+  await expect(rows).toHaveCount(6);
+  await expect(rows.filter({ hasText: "shared review" })).toHaveCount(1);
+  await expect(history).not.toContainText("unrelated review");
+  const record = rows.first().getByRole("cell").nth(2);
+  await expect(record).toContainText("record_links");
+  await expect(record).toContainText("id=3");
+  await expect(history.getByTestId("Pagination.lastPage")).toHaveCount(0);
+  const setPageSize = async (size: number) => {
+    await history.getByTestId("Pagination.pageSize").click();
+    await page
+      .getByTestId("Pagination.pageSize")
+      .locator(getDataKey(String(size)))
+      .click();
+  };
+  await setPageSize(5);
+  await expect(rows).toHaveCount(5);
+  await history.getByTestId("SearchList.Input").fill("INSERT");
+  await history
+    .getByRole("option")
+    .getByText("INSERT", { exact: true })
+    .click();
+  const expandFilter = history.getByTitle("Click to expand/collapse");
+  await expect(expandFilter).toBeVisible();
+  await history.getByTestId("Pagination.nextPage").click();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText("linked parent");
+  await expandFilter.click();
+  await expect(history.getByTestId("Pagination.page")).toHaveValue("2");
+  await history.getByTestId("FilterWrapper.deleteFilter").click();
+  await expect(rows).toHaveCount(5);
+
+  /* Reset the page and resize in a single query, including one lookahead row. */
+  await history.getByTestId("Pagination.nextPage").click();
+  await expect(rows).toHaveCount(1);
+  auditRequests.length = 0;
+  await setPageSize(10);
+  await expect(rows).toHaveCount(6);
+  await expect(history.getByTestId("Pagination.page")).toHaveValue("1");
+  const pageRequests = auditRequests.filter(
+    ({ param2 }) => param2?.offset != null,
+  );
+  expect(pageRequests).toMatchObject([
+    { command: "find", param2: { offset: 0, limit: 11 } },
+  ]);
+
+  const client = await deployment.connectProjectAs(unnamedActorUsername);
+  try {
+    await client.db.reviews!.update!({ id: 10 }, { note: "reviewed again" });
+    await expect(rows.first()).toContainText("reviewed again");
+    await expect(rows.filter({ hasText: "reviewed again" })).toHaveCount(1);
+    await client.db.record_links!.update!({ id: 3 }, { tenant_id: "a" });
+    await expect(rows.last()).toContainText("linked parent");
+    await expect(history).not.toContainText("private review");
+    await toggle.click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText("linked parent");
+  } finally {
+    client.disconnect();
+  }
 });
 
 test("history is scoped to the row, newest first, live, and read-only", async ({
@@ -837,6 +992,7 @@ test("audit diffs render and search changed values while preserving full snapsho
     await page.getByTestId("AuditTrail.open").click();
     const history = page.getByRole("dialog").filter({ hasText: "History ·" });
     const summary = history.getByTitle("View JSON diff").first();
+    await expect(history.getByText("Include linked records")).toHaveCount(0);
     await expect(summary.locator("strong")).toHaveText([
       "amount",
       "details",

@@ -26,6 +26,10 @@ type SelectedFileSource = Partial<
 
 export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
   const { db, mode, tables, tablesToSearch, matchCase } = props;
+  const tableByName = React.useMemo(
+    () => new Map(tables.map((table) => [table.name, table])),
+    [tables],
+  );
 
   const [matchedRows, setMatchedRows] = useState<
     (SearchMatch & {
@@ -60,14 +64,17 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
         if (mode === "rows") {
           try {
             const pageSource = getFilePageSearchSource(tables);
-            for (const [index, k] of tablesToSearch.entries()) {
+            const searchOrder = tablesToSearch.toSorted(
+              (a, b) =>
+                getSearchPriority(tableByName.get(a)) -
+                getSearchPriority(tableByName.get(b)),
+            );
+            for (const [index, k] of searchOrder.entries()) {
               /** Exclude numeric and timestamp columns when term contains characters  */
               let colsToSearch: "*" | string[] = "*";
-              const table = tables.find((t) => t.name === k);
+              const table = tableByName.get(k);
               const cols = table?.columns;
               const isFilePages = table?.managedTableType === "file-pages";
-              const isFileSource =
-                table?.isFileTable || k === pageSource?.versionsTable;
               const identityColumns =
                 table ? getTableRowIdentityColumns(table) : [];
               const titleColumn =
@@ -85,11 +92,9 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
                     (c) =>
                       c.select &&
                       c.filter &&
+                      /* Only page text matches can be highlighted in the PDF. */
                       (!isFilePages ||
                         c.name === ("page_text" satisfies keyof FilePageRow)) &&
-                      (!isFileSource ||
-                        c.name !==
-                          ("docling_metadata" satisfies keyof DBManagedTableSchema["files"]["columns"])) &&
                       c.udt_name !== "geography" &&
                       c.udt_name !== "geometry" &&
                       (!/[a-z]/i.test(term) || c.tsDataType !== "number"),
@@ -218,10 +223,26 @@ export const useSearchTables = (props: SearchAllProps & SearchAllState) => {
         abortController.abort();
       };
     },
-    [mode, db, tablesToSearch, tables, matchCase],
+    [mode, db, tablesToSearch, tables, tableByName, matchCase],
   );
 
-  return { searchRows, matchedRows, searchTerm, searchProgress };
+  return { searchRows, matchedRows, searchTerm, searchProgress, tableByName };
+};
+
+const getSearchPriority = (
+  table: SearchAllProps["tables"][number] | undefined,
+) => {
+  switch (table?.managedTableType) {
+    case "audit":
+      return 2;
+    case "files":
+    case "file-versions":
+    case "file-pages":
+    case "file-annotations":
+      return 1;
+    default:
+      return 0;
+  }
 };
 
 const getFilePageSearchSource = (tables: SearchAllProps["tables"]) => {
