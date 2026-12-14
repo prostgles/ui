@@ -29,6 +29,9 @@ export const useFunctionExecution = (
     ),
   );
   const hasErrors = !isCompleteJSONB(params, getFunctionInputSchema(input));
+  const setResult = (result: unknown) => {
+    setExecution({ status: "success", result });
+  };
 
   const run = async () => {
     if (isRunning) return;
@@ -40,7 +43,7 @@ export const useFunctionExecution = (
     setExecution({ status: "running" });
     try {
       const result = await method.run(method.input ? params : undefined);
-      setExecution({ status: "success", result });
+      setResult(result);
       onExecuted?.(result);
     } catch (error) {
       setExecution({ status: "error", error });
@@ -62,6 +65,7 @@ export const useFunctionExecution = (
     hasErrors,
     isRunning,
     execution,
+    setResult,
     run,
   };
 };

@@ -29,13 +29,14 @@ import type {
   JobControlOperation,
 } from "prostgles-types";
 import React from "react";
-import SmartTable from "../SmartTable";
 import { getTableRowIdentityColumns } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import { JobTargetReference } from "../W_Table/ManagedColumn/JobTarget";
 import { useFunctionExecution } from "./useFunctionExecution";
 import { useManualJobRun } from "./useManualJobRun";
 import { JobActionDetails } from "./JobActionDetails";
 import { getJobActionFunctions } from "./getJobActionFunctions";
+import { getFunctionOutput } from "./getFunctionOutput";
+import { useReturnedJobControl } from "./useReturnedJobControl";
 
 export const ActionPopup = ({
   anchorEl,
@@ -45,7 +46,9 @@ export const ActionPopup = ({
   details,
   error,
   method: publishedMethod,
+  manualControls,
   record,
+  returnedJob,
   onClose,
 }: {
   anchorEl?: HTMLButtonElement;
@@ -55,6 +58,12 @@ export const ActionPopup = ({
   details?: string;
   error?: unknown;
   method: ClientServerFunction;
+  manualControls?: ClientServerFunction[];
+  returnedJob?: {
+    jobId: string;
+    result: unknown;
+    onExecuted: (result: unknown) => void;
+  };
   record?: {
     row: AnyObject;
     queryRow: AnyObject;
@@ -64,9 +73,11 @@ export const ActionPopup = ({
   };
   onClose: VoidFunction;
 }) => {
-  const { db, tables, methods, sql } = usePrgl();
-  const controls = getJobControlMethods(publishedMethod);
-  const manual = useManualJobRun(publishedMethod);
+  const { db, tables, methods } = usePrgl();
+  const controls =
+    manualControls?.flatMap(getJobControlMethods) ??
+    getJobControlMethods(publishedMethod);
+  const manual = useManualJobRun(publishedMethod, returnedJob?.jobId);
   const manualStatus = manual?.run?.status;
   const method =
     controls.find(({ jobControl }) =>
@@ -95,9 +106,9 @@ export const ActionPopup = ({
   const actionButtonText = jobActionValue.text ?? buttonStyle?.text ?? "Run";
   const fixedArgs =
     manual ? manual.getFixedArgs(method)
-    : record ?
-      getActionFunctionArgs(method, record.argName, record.row, record.table)
-    : {};
+    : !record ? {}
+    : returnedJob ? { [record.argName]: record.row }
+    : getActionFunctionArgs(method, record.argName, record.row, record.table);
   const {
     args,
     setArgs,
@@ -107,26 +118,54 @@ export const ActionPopup = ({
     hasErrors,
     isRunning,
     execution,
+    setResult,
     run,
-  } = useFunctionExecution(method, fixedArgs, manual?.onExecuted);
-  const result =
+  } = useFunctionExecution(
+    method,
+    fixedArgs,
+    manual?.onExecuted ?? returnedJob?.onExecuted,
+  );
+  const completed =
     execution.status === "success" && !method.jobControl ?
-      execution.result
+      execution
     : undefined;
-  const showMarkdownResult =
-    functionOptions?.renderOutputAsMarkdown && typeof result === "string";
-  const showResult =
-    execution.status === "success" && !showMarkdownResult && !method.jobControl;
+  const { markdownContent, job, outputError } = getFunctionOutput(
+    functionOptions?.output,
+    completed,
+    tables,
+  );
+  const { control, error: controlError } = useReturnedJobControl(job);
+  if (job && control) {
+    return (
+      <ActionPopup
+        key={job.jobId}
+        {...control}
+        anchorEl={anchorEl}
+        anchorXY={anchorXY}
+        returnedJob={{
+          jobId: job.jobId,
+          result: completed?.result,
+          onExecuted: setResult,
+        }}
+        onClose={onClose}
+      />
+    );
+  }
+  const showMarkdownResult = markdownContent !== undefined;
+  const showResult = completed && !showMarkdownResult;
+  const hideForm =
+    showMarkdownResult || (functionOptions?.opensJob && !!outputError);
   const runDisabledInfo =
     disabledInfo ||
+    buttonStyle?.disabledInfo ||
     manual?.disabledInfo ||
     (manual && jobActionValue.disabledInfo);
-  const showActionButton = !showMarkdownResult && !jobActionValue.disabledInfo;
+  const showActionButton = !hideForm && !jobActionValue.disabledInfo;
   const { row = {}, queryRow = {}, table } = record ?? {};
   const jobId =
     method.jobControl?.triggerRowArgName ?
-      row[method.jobControl.rowJobIdColumn]
-    : manual?.run?.id;
+      (row[method.jobControl.rowJobIdColumn] as string | null)
+    : (job?.jobId ?? manual?.jobId);
   const description = details ?? method.description;
   const tableInfo = tables.find(({ name }) => name === table?.name);
   const jobActions =
@@ -166,10 +205,10 @@ export const ActionPopup = ({
   const inputs = (
     <>
       <ErrorComponent error={error ?? manual?.error} findMsg={true} />
-      {!showMarkdownResult && description && (
+      {!hideForm && description && (
         <MarkdownWithPlugins content={description} />
       )}
-      {!showMarkdownResult && !!editableArgNames.length && (
+      {!hideForm && !!editableArgNames.length && (
         <fieldset
           className="b-unset m-0 p-0 min-w-0"
           disabled={isRunning}
@@ -198,10 +237,32 @@ export const ActionPopup = ({
     </>
   );
 
-  if (method.jobControl) {
+  const result =
+    !returnedJob ? completed?.result
+    : jobId === returnedJob.jobId ? returnedJob.result
+    : jobId && { jobId };
+  const renderResult = () =>
+    result != null && (
+      <details open>
+        <summary className="pointer">Result</summary>
+        <pre
+          aria-label="Action result"
+          className="m-0 mt-p5 p-1 bg-color-2 rounded o-auto"
+          style={{
+            maxHeight: "300px",
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {JSON.stringify(result, null, 2)}
+        </pre>
+      </details>
+    );
+  const jobsTableName = method.jobControl?.jobsTableName ?? job?.tableName;
+  if (jobsTableName) {
     const bounds = anchorEl?.getBoundingClientRect();
     const secondaryControls = jobActions.map(
-      ({ methodName, argName, method: controlMethod }) => {
+      ({ methodName, method: controlMethod }) => {
         const controlOperation = getSingleJobOperation(
           controlMethod.jobControl,
         );
@@ -228,14 +289,9 @@ export const ActionPopup = ({
             {...getControlStyle(controlOperation, values, control)}
             loading={control.isLoading}
             onClickPromise={async () => {
-              await controlMethod.run(
-                getActionFunctionArgs(
-                  controlMethod,
-                  argName,
-                  row,
-                  record.table,
-                ),
-              );
+              /* All controls for this row share the same trigger lookup. */
+              const result = await controlMethod.run(fixedArgs);
+              returnedJob?.onExecuted(result);
             }}
           >
             {control.text ?? values.text ?? methodName}
@@ -256,7 +312,7 @@ export const ActionPopup = ({
         }
         icon={buttonStyle?.icon}
         onClose={onClose}
-        tableName={method.jobControl.jobsTableName}
+        tableName={jobsTableName}
         jobId={typeof jobId === "string" ? jobId : undefined}
         workflowKey={functionOptions?.workflowKey}
         emptyMessage={
@@ -264,9 +320,12 @@ export const ActionPopup = ({
           (description ? undefined : "Job has not started")
         }
         selectRun={manual?.selectRun}
-        controls={[...secondaryControls, actionButton]}
+        controls={!job && [...secondaryControls, actionButton]}
+        renderFallback={job || returnedJob ? renderResult : undefined}
       >
-        {inputs}
+        {job ?
+          <ErrorComponent error={controlError} findMsg />
+        : inputs}
       </JobActionDetails>
     );
   }
@@ -281,8 +340,6 @@ export const ActionPopup = ({
         .filter((value) => value != null)
         .join(" · ")
     : undefined;
-  const outputTableName = functionOptions?.outputTable;
-  const outputTable = tables.find(({ name }) => name === outputTableName);
   return (
     <Popup
       data-command="ActionPopup"
@@ -317,7 +374,7 @@ export const ActionPopup = ({
           <MarkdownWithPlugins
             role="status"
             aria-label="Action result"
-            content={result}
+            content={markdownContent}
           />
         )}
         {showResult && (
@@ -326,40 +383,8 @@ export const ActionPopup = ({
               <Icon path={mdiCheck} />
               Action completed
             </FlexRow>
-            {outputTableName && !outputTable && (
-              <ErrorComponent
-                error={`Results table (${outputTableName}) missing or not allowed`}
-              />
-            )}
-            {outputTable ?
-              <div style={{ height: "350px" }}>
-                <SmartTable
-                  title=""
-                  db={db}
-                  sql={sql}
-                  methods={methods}
-                  tableName={outputTable.name}
-                  tables={tables}
-                  realtime={{}}
-                />
-              </div>
-            : result != null && (
-                <details open>
-                  <summary className="pointer">Result</summary>
-                  <pre
-                    aria-label="Action result"
-                    className="m-0 mt-p5 p-1 bg-color-2 rounded o-auto"
-                    style={{
-                      maxHeight: "300px",
-                      whiteSpace: "pre-wrap",
-                      overflowWrap: "anywhere",
-                    }}
-                  >
-                    {JSON.stringify(result, null, 2)}
-                  </pre>
-                </details>
-              )
-            }
+            <ErrorComponent error={outputError} />
+            {renderResult()}
           </>
         )}
       </FlexCol>

@@ -13,7 +13,10 @@ import {
 import React, { useEffect, useState } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 
-export const useManualJobRun = (method: ClientServerFunction) => {
+export const useManualJobRun = (
+  method: ClientServerFunction,
+  initialJobId?: string,
+) => {
   const { db, tables } = usePrgl();
   const binding =
     method.jobControl?.manualJobIdArgName ? method.jobControl : undefined;
@@ -25,7 +28,7 @@ export const useManualJobRun = (method: ClientServerFunction) => {
         (getFunctionOptions(method)?.defaultArgs?.[
           binding.manualJobIdArgName
         ] as unknown);
-      return typeof id === "string" ? id : undefined;
+      return initialJobId ?? (typeof id === "string" ? id : undefined);
     },
   );
   const table =
@@ -106,6 +109,7 @@ export const useManualJobRun = (method: ClientServerFunction) => {
       };
     },
     run,
+    jobId,
     error: error ?? (fetchSelected ? selected.error : undefined),
     emptyMessage,
     disabledInfo:

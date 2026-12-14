@@ -2351,11 +2351,6 @@ test("CLI extraction jobs run once, preserve annotation text, limit concurrency 
         },
       },
       connection: {
-        function_options: {
-          runFileCheck: {
-            action: { defaultValue: { text: "Run check", icon: "Check" } },
-          },
-        },
         table_options: {
           files: { card: { summaryFields: ["description", "url"] } },
           app_jobs: {
@@ -2427,8 +2422,9 @@ module.exports.jobs = {
 module.exports.functions = { checks: {
   userFilter: { type: "admin" },
   functions: {
-    runFileCheck: require("prostgles-server").createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
+    runFileCheck: require(${JSON.stringify(require.resolve("../../../server/dist/server/src/schemaConfig"))}).createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
       jobName: "check", operation: ["startOrRetry", "cancel"],
+      display: { action: { defaultValue: { text: "Run check", icon: "Check" } } },
     }),
   },
 } };

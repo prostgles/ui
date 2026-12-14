@@ -1,6 +1,6 @@
-import type { FunctionOptions } from "@common/functionOptions";
+import { defineFunction } from "@src/cli/overrides/defineFunction";
 import type { PluginDefinition } from "@src/Plugins/Plugins";
-import { defineFunction, type GetClientDBHandlers } from "prostgles-server";
+import type { GetClientDBHandlers } from "prostgles-server";
 import type { JSONB } from "prostgles-types";
 import type { DBS } from "..";
 import type { AlertsOptions } from "./AlertTypes";
@@ -39,6 +39,11 @@ export const getAlertFunctions = (
       functions: {
         previewAlert: defineFunction({
           unrestrictedDbAccess: true,
+          display: {
+            title: "Preview alert",
+            action: { defaultValue: { text: "Preview", icon: "EyeOutline" } },
+            output: "markdownContent",
+          },
           description:
             "Preview the saved alert without sending or suppressing deliveries.",
           input: {
@@ -69,12 +74,28 @@ export const getAlertFunctions = (
               signal: AbortSignal.timeout(30_000),
               filterRows: (rows) => Promise.resolve(rows),
             });
-            if (!message) return "No matching items to notify";
-            return `## ${message.title}\n\n${message.body}`;
+            return {
+              markdownContent:
+                message ?
+                  `## ${message.title}\n\n${message.body}`
+                : "No matching items to notify",
+            };
           },
         }),
         sendTestAlert: defineFunction({
           unrestrictedDbAccess: true,
+          display: {
+            title: "Send test alert",
+            action: {
+              defaultValue: {
+                text: "Send test",
+                icon: "SendCheckOutline",
+                cardPlacement: "header",
+                variant: "faded",
+              },
+            },
+            output: "markdownContent",
+          },
           description:
             "Send the saved alert only to yourself, including when disabled. Test sends ignore schedules and deduplication.",
           input: {
@@ -128,40 +149,18 @@ export const getAlertFunctions = (
               },
               { returning: "*" },
             );
-            return [
-              "## Test alert queued",
-              "The alert will be sent only to you. Check delivery history for its status.",
-              `**Delivery:** \`${delivery.id}\``,
-              `**Job:** \`${delivery.job_id}\``,
-            ].join("\n\n");
+            return {
+              markdownContent: [
+                "## Test alert queued",
+                "The alert will be sent only to you. Check delivery history for its status.",
+                `**Delivery:** \`${delivery.id}\``,
+                `**Job:** \`${delivery.job_id}\``,
+              ].join("\n\n"),
+            };
           },
         }),
       },
     },
   } satisfies NonNullable<PluginDefinition["functions"]>;
-  return {
-    functions,
-    functionOptions: {
-      previewAlert: {
-        title: "Preview alert",
-        action: { defaultValue: { text: "Preview", icon: "EyeOutline" } },
-        renderOutputAsMarkdown: true,
-      },
-      sendTestAlert: {
-        title: "Send test alert",
-        action: {
-          defaultValue: {
-            text: "Send test",
-            icon: "SendCheckOutline",
-            cardPlacement: "header",
-            variant: "faded",
-          },
-        },
-        renderOutputAsMarkdown: true,
-      },
-    } satisfies Record<
-      keyof typeof functions.__prostgles_alerts.functions,
-      FunctionOptions
-    >,
-  };
+  return { functions };
 };

@@ -22,6 +22,8 @@ import {
 import React, { useState } from "react";
 import { type Prgl } from "../../App";
 import { MethodDefinition } from "../AccessControl/Methods/MethodDefinition";
+import { getFunctionOutput } from "../ActionPopup/getFunctionOutput";
+import { JobActionDetails } from "../ActionPopup/JobActionDetails";
 import { CodeEditor } from "../CodeEditor/CodeEditor";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
 import SmartTable from "../SmartTable";
@@ -57,7 +59,8 @@ export const W_MethodControls = ({
 }: P) => {
   const prgl = usePrgl();
 
-  const [result, setResult] = useState<unknown>();
+  const [execution, setExecution] = useState<{ result: unknown }>();
+  const result = execution?.result;
   const [showResults, setShowResults] = useState(true);
   const methodFromSchema = getProperty(methods, method_name) as
     ClientServerFunction | undefined;
@@ -129,10 +132,24 @@ export const W_MethodControls = ({
 
   const hasErrors = !isCompleteJSONB(args, argSchema);
 
-  const outputTableInfo =
-    functionOptions?.outputTable ?
-      tables.find((t) => t.name === functionOptions.outputTable)
-    : undefined;
+  const outputTableName = functionOptions?.outputTable;
+  const outputTable = outputTableName ? db[outputTableName] : undefined;
+  const countOutputRows = outputTable?.count;
+  const canReadOutputTable = !!outputTable?.find && !!countOutputRows;
+  const { markdownContent, job, outputError } = getFunctionOutput(
+    functionOptions?.output,
+    execution,
+    tables,
+  );
+  const renderResult = () =>
+    result != null && (
+      <CodeEditor
+        className="b-unset"
+        style={{ flex: 1 }}
+        language="json"
+        value={JSON.stringify(result, null, 2)}
+      />
+    );
 
   if (showCode && isLoading) {
     return <Loading />;
@@ -208,22 +225,22 @@ export const W_MethodControls = ({
 
                   setLoading(true);
                   setError(undefined);
-                  const res = await methodFromSchema.run(
+                  setExecution(undefined);
+                  const result = await methodFromSchema.run(
                     methodFromSchema.input ? params : undefined,
                   );
-                  if (outputTableInfo) {
-                    void w?.$update({
-                      name: `${method_name} - ${await db[outputTableInfo.name]?.count?.()}`,
+                  setshowJSONBErrors(false);
+                  setExecution({ result });
+                  if (w && canReadOutputTable) {
+                    await w.$update({
+                      name: `${method_name} - ${await countOutputRows()}`,
                     });
                   }
-
-                  setshowJSONBErrors(false);
-                  setResult(res);
-                } catch (err: any) {
+                } catch (err) {
                   setError(err);
-                  setResult(undefined);
+                } finally {
+                  setLoading(false);
                 }
-                setLoading(false);
               }}
               color="action"
               variant="filled"
@@ -277,43 +294,55 @@ export const W_MethodControls = ({
               onChange={setShowResults}
               variant="row"
               disabledInfo={
-                result || outputTableInfo ? undefined : "No results to show"
+                result != null || canReadOutputTable ?
+                  undefined
+                : "No results to show"
               }
             />
           </FlexRow>
         </div>
       )}
-      {functionOptions?.outputTable && !outputTableInfo && (
+      <ErrorComponent error={outputError} className="m-1" />
+      {outputTableName && !canReadOutputTable && (
         <ErrorComponent
-          error={`Results table ( ${functionOptions.outputTable} ) missing or not allowed`}
+          error={`Results table (${outputTableName}) missing or not allowed`}
           className="m-1"
         />
       )}
-      {showResults && !error && result !== undefined && (
-        <div className="flex-row f-1">
-          {outputTableInfo ?
+      {showResults && execution && (
+        <div
+          className="f-1 gap-1"
+          style={{
+            display: "grid",
+            gridTemplateColumns:
+              "repeat(auto-fit, minmax(min(100%, 320px), 1fr))",
+            gridAutoRows: "minmax(240px, 1fr)",
+          }}
+        >
+          {job ?
+            <JobActionDetails
+              key={job.jobId}
+              {...job}
+              title={functionOptions?.title ?? method_name}
+              icon={functionOptions?.action.defaultValue?.icon}
+              anchorRect={undefined}
+              renderFallback={renderResult}
+              onClose={() => setShowResults(false)}
+            />
+          : markdownContent !== undefined ?
+            <MarkdownWithPlugins className="p-1" content={markdownContent} />
+          : renderResult()}
+          {outputTableName && canReadOutputTable && (
             <SmartTable
               title=""
               db={db}
               sql={sql}
               methods={methods}
-              tableName={outputTableInfo.name}
+              tableName={outputTableName}
               tables={tables}
               realtime={{}}
             />
-          : (
-            functionOptions?.renderOutputAsMarkdown &&
-            typeof result === "string"
-          ) ?
-            <MarkdownWithPlugins className="p-1" content={result} />
-          : result ?
-            <CodeEditor
-              className="b-unset"
-              style={{ flex: 1 }}
-              language="json"
-              value={JSON.stringify(result, null, 2)}
-            />
-          : null}
+          )}
         </div>
       )}
       {showLogs && <ProcessLogs type="methods" />}

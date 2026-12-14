@@ -10,8 +10,7 @@ import type { SchemaConfig } from "../schemaConfig";
 
 export const modifyClientFunctionSchema =
   (
-    configuredOptions: FunctionOptionsMap | null | undefined,
-    publishedOptions: FunctionOptionsMap,
+    configuredOptions?: FunctionOptionsMap | null,
     jobDisplays?: Record<string, JobDisplay>,
     jobs?: SchemaConfig["jobs"],
   ) =>
@@ -22,9 +21,8 @@ export const modifyClientFunctionSchema =
     FunctionDisplayOptions & { function_options?: FunctionOptions }
   >): ClientServerFunctionSchema => {
     const inherited = functionDisplay ?? method.function_options;
-    const published = publishedOptions[method.name];
     const configured = configuredOptions?.[method.name];
-    const options = { ...inherited, ...published, ...configured };
+    const options = { ...inherited, ...configured };
     const jobName = method.jobControl?.jobName;
     const display = jobName && jobDisplays?.[jobName];
     if (!display) return { ...method, function_options: options };
@@ -37,14 +35,12 @@ export const modifyClientFunctionSchema =
         workflowKey: jobs?.definitions[jobName]?.workflowKey,
         action: {
           ...inherited?.action,
-          ...published?.action,
           ...configured?.action,
           defaultValue: {
             text: display.title,
             icon: display.icon,
             color: display.color,
             ...inherited?.action?.defaultValue,
-            ...published?.action?.defaultValue,
             ...configured?.action?.defaultValue,
           },
         },

@@ -29,6 +29,7 @@ export const ActionFormatControls = ({
     table,
     params,
   );
+  const functionOptions = getFunctionOptions(method);
   const update = (patch: Partial<ActionFormat["params"]>) =>
     onChange({ type: "Action", params: { ...params, ...patch } });
   return (
@@ -56,12 +57,13 @@ export const ActionFormatControls = ({
       <SwitchToggle
         label="Run without a popup"
         checked={
-          params.runImmediately ??
-          getFunctionOptions(method)?.action.runImmediately ??
-          false
+          !functionOptions?.opensJob &&
+          (params.runImmediately ??
+            functionOptions?.action.runImmediately ??
+            false)
         }
         disabledInfo={
-          method?.jobControl ? "Job buttons open their details"
+          functionOptions?.opensJob ? "Job buttons open their details"
           : hasAdditionalInputs ?
             "This function has additional inputs"
           : !action ?

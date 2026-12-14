@@ -105,10 +105,10 @@ export const getActionButtonState = ({
     matchesLookup,
     stored,
     runImmediately:
-      !job &&
+      !functionOptions?.opensJob &&
       !hasAdditionalInputs &&
       (params.runImmediately ??
-        getFunctionOptions(method)?.action.runImmediately ??
+        functionOptions?.action.runImmediately ??
         false),
   };
 };

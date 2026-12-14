@@ -43,7 +43,7 @@ export const ActionButton = (
   const runImmediately =
     state?.runImmediately ??
     (functionOptions?.action.runImmediately &&
-      !method?.jobControl &&
+      !functionOptions.opensJob &&
       !Object.keys(method?.input ?? {}).length);
   return (
     <div

@@ -4,7 +4,6 @@ import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { ProstglesInitState } from "@common/electronInitTypes";
 import type { ConnectionDetails } from "@src/connectionUtils/getConnectionDetails";
 import { stateServerFunctions } from "@src/serverFunctions/stateServerFunctions";
-import { userInviteFunctionOptions } from "@src/serverFunctions/userInviteFunctions";
 import { modifyClientFunctionSchema } from "@src/ConnectionManager/modifyClientFunctionSchema";
 import type { Express } from "express";
 import { existsSync } from "fs";
@@ -203,10 +202,7 @@ export const startProstgles = async ({
             return Boolean(user && user.type === USER_TYPES.ADMIN);
           },
           functions: stateServerFunctions,
-          modifyClientFunctionSchema: modifyClientFunctionSchema(
-            undefined,
-            userInviteFunctionOptions,
-          ),
+          modifyClientFunctionSchema: modifyClientFunctionSchema(),
           publish,
           joins: "inferred",
           onReady: async (params, update) => {

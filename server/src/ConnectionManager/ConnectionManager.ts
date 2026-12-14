@@ -313,7 +313,7 @@ export class ConnectionManager {
       ...connection.con,
       ...schemaConfig?.connection,
     };
-    const [{ functions, functionOptions }, publish, plugins] =
+    const [connectionFunctions, publish, { functions, jobDisplays, jobs }] =
       await Promise.all([
         getConnectionServerFunctions({
           schemaConfig,
@@ -338,16 +338,15 @@ export class ConnectionManager {
     await connection.prgl.update(
       {
         functions: mergeDefinitions(
+          connectionFunctions,
           functions,
-          plugins.functions,
           "Function group",
         ),
         publish,
         modifyClientFunctionSchema: modifyClientFunctionSchema(
           configuredConnection.function_options,
-          { ...plugins.functionOptions, ...functionOptions },
-          plugins.jobDisplays,
-          plugins.jobs,
+          jobDisplays,
+          jobs,
         ),
       },
       true,

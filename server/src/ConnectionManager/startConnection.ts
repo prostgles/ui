@@ -236,6 +236,7 @@ export const startConnection = async function (
                 await validateSchemaConfigActions({
                   config: schemaConfig,
                   functions: hotReloadConfig.functions,
+                  jobs: hotReloadConfig.jobs,
                   tables,
                   dbo,
                 });

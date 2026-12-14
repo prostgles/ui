@@ -93,7 +93,6 @@ export const getHotReloadConfigs = async ({
     jobs,
     tableOptions,
     functions,
-    functionOptions: pluginFunctionOptions,
     jobDisplays,
   } = await parsePlugins({
     schemaConfig,
@@ -136,13 +135,12 @@ export const getHotReloadConfigs = async ({
     db_watch_schema,
   } = configuredConnection;
 
-  const { functions: connectionFunctions, functionOptions } =
-    await getConnectionServerFunctions({
-      schemaConfig,
-      syncUsers: configuredDatabaseConfig.sync_users,
-      dbs,
-      connection,
-    });
+  const connectionFunctions = await getConnectionServerFunctions({
+    schemaConfig,
+    syncUsers: configuredDatabaseConfig.sync_users,
+    dbs,
+    connection,
+  });
   for (const groupName of Object.keys(functions ?? {})) {
     if (connectionFunctions[groupName])
       throw new Error(
@@ -175,7 +173,6 @@ export const getHotReloadConfigs = async ({
       functions: { ...connectionFunctions, ...functions },
       modifyClientFunctionSchema: modifyClientFunctionSchema(
         configuredConnection.function_options,
-        { ...pluginFunctionOptions, ...functionOptions },
         jobDisplays,
         jobs,
       ),

@@ -347,10 +347,6 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
           referenceDisplay: { columns: [{ name: "id" }] },
         },
       },
-      function_options: {
-        runWorkflow: { title: "Run notice workflow" },
-        manageNotice: { action: { defaultValue: { text: "Process notice" } } },
-      },
     },
     llmCredentials: [
       {
@@ -414,6 +410,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
           return getAgenticWorkflowToolSchema({ dbs: statePrgl.db, availableMCPTools: [] });
         } },
         runWorkflow: {
+          display: { title: "Run notice workflow" },
           input: {
             id: { type: "ValueLookup", table: "notices", column: "id" },
             title: "string", delay: "number",
@@ -441,6 +438,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     const defineControl = createJobControlFunctionDefiner()(module.exports.jobs.definitions);
     module.exports.functions.admin.functions.manageNotice = defineControl({
       jobName: "processNotice", operation: ["startOrRetry", "rerun"],
+      display: { action: { defaultValue: { text: "Process notice" } } },
     });
     module.exports.functions.admin.functions.previewNotice = defineControl({
       jobName: "previewNotice", operation: ["startOrRetry", "cancel"],

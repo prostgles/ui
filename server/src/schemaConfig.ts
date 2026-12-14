@@ -135,10 +135,7 @@ export type TableDisplayConfig = Record<string, TableOptions>;
 export type SchemaConfigConnection = Partial<
   Pick<
     DBSSchema["connections"],
-    | "db_schema_filter"
-    | "display_options"
-    | "table_options"
-    | "function_options"
+    "db_schema_filter" | "display_options" | "table_options"
   >
 >;
 
@@ -249,8 +246,14 @@ export type SchemaConfig<
   workspaces?: WorkspaceInsertModel[];
 };
 
-type ConfigWithKnownKeys<T> = T &
-  Record<Exclude<keyof T, keyof SchemaConfig>, never>;
+type KnownKeys<T, Shape> = Record<Exclude<keyof T, keyof Shape>, never>;
+type ConfigWithKnownKeys<T extends Pick<SchemaConfig, "connection">> = T &
+  KnownKeys<T, SchemaConfig> & {
+    connection?: KnownKeys<
+      NonNullable<T["connection"]>,
+      SchemaConfigConnection
+    >;
+  };
 
 /** Gives a config object contextual types while preserving its exact shape. */
 export const defineConfig = <

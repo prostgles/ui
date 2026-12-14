@@ -1,21 +1,48 @@
-import type { FunctionOptions } from "@common/functionOptions";
-import {
-  defineFunction as defineServerFunction,
-  type RestrictedFunctionContext,
-  type ServerFunctionContextMarker,
-  type ServerFunctionDefinition,
-  type ServerFunctionGroup,
-  type SessionUser,
-  type UnrestrictedFunctionContext,
+import type {
+  FunctionOptions,
+  FunctionOutput,
+  FunctionResult,
+} from "@common/functionOptions";
+import type {
+  RestrictedFunctionContext,
+  ServerFunctionContextMarker,
+  ServerFunctionDefinition,
+  ServerFunctionGroup,
+  SessionUser,
+  UnrestrictedFunctionContext,
 } from "prostgles-server";
 import type { JSONBObjectTypeIfDefined, MaybePromise } from "prostgles-types";
 
-export const defineFunction: DefineFunction<true> & DefineFunction<false> =
-  defineServerFunction;
+const definedFunction = Symbol("defineFunction");
+export type FunctionMarker = { readonly [definedFunction]: true };
+export const markFunction = <T>(definition: T): T & FunctionMarker => ({
+  ...definition,
+  [definedFunction]: true,
+});
 
-export type FunctionDisplayOptions = { display?: FunctionOptions };
+export const defineFunction: DefineFunction<true> & DefineFunction<false> =
+  markFunction;
+
+export type FunctionDisplayOptions<
+  Output extends FunctionOutput = FunctionOutput,
+> = {
+  display?: FunctionOptions<Output | undefined>;
+};
 export type FunctionDefinitionWithDisplay = ServerFunctionDefinition &
   FunctionDisplayOptions;
+
+/* A spread can keep the marker while replacing run or display. Check the final pair. */
+type WithOutput<Output extends FunctionOutput> =
+  FunctionDisplayOptions<Output> & {
+    run: (...args: never[]) => MaybePromise<FunctionResult<Output>>;
+  };
+type OutputKey = NonNullable<FunctionOutput>;
+export type DefinedFunction = FunctionMarker &
+  (
+    | WithOutput<undefined>
+    | { [Key in OutputKey]: WithOutput<Key> }[OutputKey]
+    | WithOutput<OutputKey>
+  );
 
 export type ServerFunctionDefinitions<
   S = void,
@@ -27,7 +54,7 @@ export type ServerFunctionDefinitions<
     functions: Record<
       string,
       ServerFunctionGroup<S, SUser, Context>["functions"][string] &
-        FunctionDisplayOptions
+        DefinedFunction
     >;
   }
 >;
@@ -36,10 +63,11 @@ type DefineFunction<Unrestricted extends boolean> = <
   const Input extends ServerFunctionDefinition["input"] = undefined,
   S = void,
   SUser extends SessionUser = SessionUser,
-  Return = unknown,
   Context = undefined,
+  Output extends FunctionOutput = undefined,
+  Return extends FunctionResult<Output> = FunctionResult<Output>,
 >(
-  definition: FunctionDisplayOptions & {
+  definition: FunctionDisplayOptions<Output> & {
     input?: Input;
     description?: string;
     run: (
@@ -50,4 +78,6 @@ type DefineFunction<Unrestricted extends boolean> = <
     ) => MaybePromise<Return>;
   } & (Unrestricted extends true ? { unrestrictedDbAccess: true }
     : { unrestrictedDbAccess?: undefined }),
-) => typeof definition & ServerFunctionContextMarker<S, SUser, Context>;
+) => NoInfer<typeof definition> &
+  FunctionMarker &
+  ServerFunctionContextMarker<S, SUser, Context>;

@@ -1,7 +1,6 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
-import type { FunctionOptions } from "@common/functionOptions";
 import type { DBSSchema } from "@common/publishUtils";
-import { defineFunction } from "prostgles-server";
+import { defineFunction } from "@src/cli/overrides/defineFunction";
 import type { DBS } from "..";
 import { sendInviteEmail } from "../authConfig/invites/sendInviteEmail";
 import { getUserTypeWithoutSQLFilter } from "../publish/getAllowedConnectionsFilter";
@@ -16,6 +15,18 @@ export const getUserInviteFunctions = (
     },
     functions: {
       inviteUser: defineFunction({
+        display: {
+          title: "Invite user",
+          showInTableHeader: ["users"],
+          action: {
+            defaultValue: {
+              text: "Send invitation",
+              icon: "AccountPlusOutline",
+              color: "green",
+            },
+          },
+          output: "markdownContent",
+        },
         description:
           "The user inherits the selected type's access. Sending again replaces a pending invitation. Disable the user to revoke it.",
         input: {
@@ -94,7 +105,9 @@ export const getUserInviteFunctions = (
               invitedUser,
               databaseConfig?.auth_providers ?? null,
             );
-            return `Invitation sent to ${email}. They can sign in after confirming their email.`;
+            return {
+              markdownContent: `Invitation sent to ${email}. They can sign in after confirming their email.`,
+            };
           });
         },
       }),
@@ -103,24 +116,6 @@ export const getUserInviteFunctions = (
 });
 
 export const userInviteFunctions = getUserInviteFunctions(undefined);
-
-export const userInviteFunctionOptions = {
-  inviteUser: {
-    title: "Invite user",
-    showInTableHeader: ["users"],
-    action: {
-      defaultValue: {
-        text: "Send invitation",
-        icon: "AccountPlusOutline",
-        color: "green",
-      },
-    },
-    renderOutputAsMarkdown: true,
-  },
-} satisfies Record<
-  keyof typeof userInviteFunctions.userInvites.functions,
-  FunctionOptions
->;
 
 export const getConnectionInviteUserTypeFilter = (connectionId: string) => ({
   $existsJoined: {

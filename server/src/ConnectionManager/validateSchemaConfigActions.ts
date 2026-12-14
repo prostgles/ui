@@ -5,15 +5,12 @@ import {
 } from "@common/actionColumn";
 import { actionColumnValueSchema } from "@common/createActionColumn";
 import type { TableColumn } from "@common/DashboardTypes";
-import {
-  functionOptionsSchema,
-  type FunctionOptions,
-} from "@common/functionOptions";
+import { functionOptionsSchema, hasJobOutput } from "@common/functionOptions";
 import { resolveActionFunction } from "@common/resolveActionFunction";
 import type { UserColumnFormat } from "@common/columnDisplayFormat.schema";
 import type { TableOptions } from "@common/managedTableSchema";
 import { isDeepStrictEqual } from "node:util";
-import type { ServerFunctionDefinition } from "prostgles-server";
+import type { FunctionDefinitionWithDisplay } from "../cli/overrides/defineFunction";
 import type { CreateContextParams } from "prostgles-server/dist/initProstgles";
 import {
   getCommonFunctionInputFields,
@@ -26,12 +23,13 @@ import type { HotReloadConfigOptions } from "./getHotReloadConfigs";
 export const validateSchemaConfigActions = async ({
   config,
   functions,
+  jobs,
   tables,
   dbo,
-}: Pick<CreateContextParams<void>, "tables" | "dbo"> & {
-  config: SchemaConfig;
-  functions: HotReloadConfigOptions["functions"];
-}) => {
+}: Pick<CreateContextParams<void>, "tables" | "dbo"> &
+  Pick<HotReloadConfigOptions, "functions" | "jobs"> & {
+    config: SchemaConfig;
+  }) => {
   const methods = Object.fromEntries(
     Object.values(functions ?? {}).flatMap((group) =>
       Object.entries(group.functions),
@@ -114,55 +112,51 @@ export const validateSchemaConfigActions = async ({
   };
   const validateFunctionOptions = async (
     methodName: string,
-    method: ServerFunctionDefinition | undefined,
-    options: FunctionOptions | undefined,
+    { display, input, jobControl }: FunctionDefinitionWithDisplay,
     location: string,
   ) => {
+    if (!display) {
+      return;
+    }
     const { error } = getJSONBObjectSchemaValidationError(
       functionOptionsSchema,
-      options,
+      display,
       location,
     );
-    if (error) throw new Error(`${location}: ${error}`);
-    if (!method) throw new Error(`${location}: function is not available`);
-    if (options?.action?.job && !method.jobControl)
+    if (error) {
+      throw new Error(`${location}: ${error}`);
+    }
+    if (!jobs && hasJobOutput(display)) {
+      throw new Error(`${location}: jobId output requires configured jobs`);
+    }
+    if (display.action?.job && !jobControl) {
       throw new Error(`${location}: job labels require a job control function`);
-    for (const [argName, input] of Object.entries(
-      getCommonFunctionInputFields(method.input ?? {}),
+    }
+    for (const [argName, field] of Object.entries(
+      getCommonFunctionInputFields(input ?? {}),
     )) {
       if (
-        typeof input === "string" ||
-        (input.type !== "RowLookup" && input.type !== "ValueLookup")
-      )
+        typeof field === "string" ||
+        (field.type !== "RowLookup" && field.type !== "ValueLookup")
+      ) {
         continue;
-      const { job, ...action } = options?.action ?? {};
+      }
+      const { job, ...action } = display.action ?? {};
       await validateFormat(
         { type: "Action", params: { methodName, argName, ...action } },
-        input.table,
+        field.table,
         location,
       );
     }
   };
   for (const [groupName, group] of Object.entries(config.functions ?? {})) {
     for (const [methodName, method] of Object.entries(group.functions)) {
-      if (method.display === undefined) continue;
       await validateFunctionOptions(
         methodName,
         method,
-        method.display,
         `functions.${groupName}.functions.${methodName}.display`,
       );
     }
-  }
-  for (const [methodName, options] of Object.entries(
-    config.connection?.function_options ?? {},
-  )) {
-    await validateFunctionOptions(
-      methodName,
-      methods[methodName],
-      options,
-      `function_options.${methodName}`,
-    );
   }
   const validateColumns = async (
     columns: TableColumn[],

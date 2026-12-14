@@ -440,7 +440,7 @@ test("user invitations confirm email, enforce roles independently of connection 
           color: "green",
         },
       },
-      renderOutputAsMarkdown: true,
+      output: "markdownContent",
     });
     expect(
       owner.tableSchema?.find((table) => table.name === "users")?.columnConfigs,
@@ -1142,9 +1142,9 @@ test("user invitations confirm email, enforce roles independently of connection 
     await test.step("resend replaces the link and confirmation opens the user's available connection", async () => {
       const oldUrl = getEmailUrl(email);
       const existingUser = await getUser(email);
-      expect(await invite(`  ${email.toUpperCase()}  `)).toBe(
-        `Invitation sent to ${email}. They can sign in after confirming their email.`,
-      );
+      expect(await invite(`  ${email.toUpperCase()}  `)).toEqual({
+        markdownContent: `Invitation sent to ${email}. They can sign in after confirming their email.`,
+      });
       expect((await getUser(email))?.id).toBe(existingUser!.id);
       await rejectLink(oldUrl);
       const context = await browser.newContext();

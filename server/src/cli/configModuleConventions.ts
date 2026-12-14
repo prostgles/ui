@@ -1,8 +1,8 @@
+import type { OnMigrate, SessionUser } from "prostgles-server";
 import type {
-  OnMigrate,
-  ServerFunctionDefinition,
-  SessionUser,
-} from "prostgles-server";
+  DefinedFunction,
+  FunctionDefinitionWithDisplay,
+} from "./overrides/defineFunction";
 import type { ServiceRegistry } from "../services";
 import type {
   SchemaConfig,
@@ -101,7 +101,7 @@ export type ConfigModuleTypes<Schema, Services extends ServiceRegistry> = {
     SchemaConfig<Schema, SessionUser, Services>["functions"]
   >[string];
   functions: ConfigModuleTypes<Schema, Services>["functionGroup"]["functions"];
-  function: ServerFunctionDefinition;
+  function: FunctionDefinitionWithDisplay & DefinedFunction;
   service: ServiceRegistry;
   workspace: NonNullable<SchemaConfig<Schema>["workspaces"]>[number];
 };

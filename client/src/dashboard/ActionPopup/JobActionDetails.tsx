@@ -23,18 +23,19 @@ import {
 import "./JobActionDetails.css";
 
 type JobActionDetailsProps = {
-  anchorRect: React.ComponentProps<typeof CardPopup>["anchorRect"];
+  anchorRect: React.ComponentProps<typeof CardPopup>["anchorRect"] | undefined;
   title: string;
-  subtitle: React.ReactNode;
+  subtitle?: React.ReactNode;
   icon: string | undefined;
-  selectRun: React.ReactNode;
-  controls: React.ReactNode;
+  selectRun?: React.ReactNode;
+  controls?: React.ReactNode;
+  renderFallback?: () => React.ReactNode;
   tableName: string;
   jobId: string | undefined;
-  emptyMessage: string | undefined;
-  workflowKey: string | undefined;
+  emptyMessage?: string;
+  workflowKey?: string;
   onClose: VoidFunction;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 };
 
 export const JobActionDetails = ({
@@ -43,6 +44,7 @@ export const JobActionDetails = ({
   icon,
   selectRun,
   controls,
+  renderFallback,
   tableName,
   jobId,
   emptyMessage,
@@ -108,10 +110,48 @@ export const JobActionDetails = ({
     { skip: !jobId || !handler?.find },
   );
   const [job]: SummaryRow[] = data ?? [];
+  const loadingJob = handler?.find && isLoading;
   const message =
     !jobId ? emptyMessage
-    : handler?.find && isLoading ? "Loading job details"
+    : loadingJob ? "Loading job details"
     : "Job details unavailable";
+  const details = (
+    <section
+      aria-label="Job details"
+      className="JobActionDetails flex-col min-h-0"
+    >
+      <SmartCard
+        {...prgl}
+        tableName={tableName}
+        columns={table?.columns ?? []}
+        defaultData={job ?? {}}
+        fullData={{ rows: data ?? [], index: 0 }}
+        fieldConfigs={job ? fields : []}
+        cardMode={cardMode}
+        showViewEditBtn={false}
+        onClose={onClose}
+        style={{ width: anchorRect ? "100vw" : "100%", maxWidth: "100%" }}
+        heading={{ title, subtitle, icon: icon || DEFAULT_JOB_ICON }}
+        getActions={() => selectRun}
+        footer={footer}
+        footerActions={controls}
+        contentClassname="ta-left gap-1"
+      >
+        {children}
+        {job && <JobRunSummary job={job} />}
+        {expandedFields && (
+          <SavedAgenticWorkflowsAndContainers filter={{ jobId, workflowKey }} />
+        )}
+        {error ?
+          <ErrorComponent error={error} findMsg={true} />
+        : !job && message && <div className="text-1">{message}</div>}
+        {!job && !loadingJob && renderFallback?.()}
+      </SmartCard>
+    </section>
+  );
+  if (!anchorRect) {
+    return details;
+  }
   return (
     <CardPopup
       data-command="ActionPopup"
@@ -124,39 +164,7 @@ export const JobActionDetails = ({
         : 380
       }
     >
-      <section
-        aria-label="Job details"
-        className="JobActionDetails flex-col min-h-0"
-      >
-        <SmartCard
-          {...prgl}
-          tableName={tableName}
-          columns={table?.columns ?? []}
-          defaultData={job ?? {}}
-          fullData={{ rows: data ?? [], index: 0 }}
-          fieldConfigs={job ? fields : []}
-          cardMode={cardMode}
-          showViewEditBtn={false}
-          onClose={onClose}
-          style={{ width: "100vw", maxWidth: "100%" }}
-          heading={{ title, subtitle, icon: icon || DEFAULT_JOB_ICON }}
-          getActions={() => selectRun}
-          footer={footer}
-          footerActions={controls}
-          contentClassname="ta-left gap-1"
-        >
-          {children}
-          {job && <JobRunSummary job={job} />}
-          {expandedFields && (
-            <SavedAgenticWorkflowsAndContainers
-              filter={{ jobId, workflowKey }}
-            />
-          )}
-          {error ?
-            <ErrorComponent error={error} findMsg={true} />
-          : !job && message && <div className="text-1">{message}</div>}
-        </SmartCard>
-      </section>
+      {details}
     </CardPopup>
   );
 };

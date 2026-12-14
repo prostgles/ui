@@ -1,5 +1,6 @@
 import {
   getActionFunctions,
+  getKeys,
   type AnyObject,
   type ClientServerFunction,
   type DBSchemaTable,
@@ -12,7 +13,12 @@ import {
 } from "./actionColumn";
 import { getJobActionSelect, jobActionSchema } from "./jobAction";
 
-export const functionOptionsSchema = {
+export const functionOutputFields = {
+  markdownContent: "string",
+  jobId: { type: "string", nullable: true },
+} as const satisfies JSONB.ObjectType["type"];
+
+export const connectionFunctionOptionsSchema = {
   title: { type: "string", optional: true },
   showInTableHeader: {
     type: "string[]",
@@ -30,24 +36,49 @@ export const functionOptionsSchema = {
     },
   },
   defaultArgs: { record: { values: "any" }, optional: true },
-  outputTable: { type: "string", optional: true },
-  renderOutputAsMarkdown: {
-    type: "boolean",
+  outputTable: {
+    type: "string",
     optional: true,
-    description: "Render string results as Markdown",
+    description:
+      "Show a related table alongside the result in the function window",
+  },
+} as const;
+
+export const functionOptionsSchema = {
+  ...connectionFunctionOptionsSchema,
+  output: {
+    enum: getKeys(functionOutputFields),
+    optional: true,
+    description:
+      "Show Markdown or live job details from the matching result field",
   },
 } as const;
 
 export const functionOptionsJsonbSchema = {
-  record: { partial: true, values: { type: functionOptionsSchema } },
+  record: { partial: true, values: { type: connectionFunctionOptionsSchema } },
 } as const;
 
-export type FunctionOptions = JSONB.GetObjectType<typeof functionOptionsSchema>;
+type OutputFields = JSONB.GetObjectType<typeof functionOutputFields>;
+export type FunctionOutput = keyof OutputFields | undefined;
+/* Keep output as a discriminant even when a display is declared separately. */
+export type FunctionOptions<Output extends FunctionOutput = FunctionOutput> =
+  JSONB.GetObjectType<typeof connectionFunctionOptionsSchema> &
+    (Output extends keyof OutputFields ? { output: Output }
+    : { output?: never });
+export type FunctionResult<Output extends FunctionOutput> =
+  [Output] extends [undefined] ? unknown
+  : Pick<OutputFields, NonNullable<Output>>;
+
 /** Includes workflow metadata resolved for the published job control. */
 export type PublishedFunctionOptions = FunctionOptions & {
   workflowKey?: string;
 };
-export type FunctionOptionsMap = Partial<Record<string, FunctionOptions>>;
+export type FunctionOptionsMap = Partial<
+  Record<string, FunctionOptions<undefined>>
+>;
+
+export const hasJobOutput = (options: FunctionOptions | undefined) =>
+  options?.output === "jobId";
 
 export const getFunctionOptions = (
   method: ClientServerFunction | undefined,
@@ -59,6 +90,7 @@ export const getFunctionOptions = (
   const { job, ...action } = options?.action ?? {};
   return {
     ...options,
+    opensJob: !!binding || hasJobOutput(options),
     action: { ...action, job: binding && { ...job, ...binding } },
   };
 };

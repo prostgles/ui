@@ -1,14 +1,13 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBSSchema } from "@common/publishUtils";
-import type { FunctionOptions } from "@common/functionOptions";
-import type { SUser } from "@src/authConfig/sessionUtils";
-import type { ProstglesContext, SchemaConfig } from "@src/schemaConfig";
+import type { FunctionDefinitionWithDisplay } from "@src/cli/overrides/defineFunction";
+import type { SchemaConfig } from "@src/schemaConfig";
 import {
   getConnectionInviteUserTypeFilter,
   getUserInviteFunctions,
-  userInviteFunctionOptions,
+  userInviteFunctions,
 } from "@src/serverFunctions/userInviteFunctions";
-import { defineJoin, type ServerFunctionDefinitions } from "prostgles-server";
+import { defineJoin, type ServerFunctionGroup } from "prostgles-server";
 import { getKeys } from "prostgles-types";
 import type { DBS } from "..";
 import { getEvaledExports } from "./connectionManagerUtils";
@@ -21,12 +20,20 @@ type Args = {
   connection: ConnectionHotReloadProperties;
 };
 
+type ConnectionFunctions = Record<
+  string,
+  {
+    userFilter: ServerFunctionGroup["userFilter"];
+    functions: Record<string, FunctionDefinitionWithDisplay>;
+  }
+>;
+
 export const getConnectionServerFunctions = async ({
   schemaConfig,
   syncUsers,
   dbs,
   connection,
-}: Args) => {
+}: Args): Promise<ConnectionFunctions> => {
   const inviteUserTypes =
     syncUsers && !connection.is_state_db ?
       await dbs.user_types.find(
@@ -60,11 +67,7 @@ export const getConnectionServerFunctions = async ({
       },
     },
   );
-  const publishMethods: ServerFunctionDefinitions<
-    void,
-    SUser,
-    ProstglesContext
-  > = {};
+  const publishMethods: ConnectionFunctions = {};
 
   /** Combine all userFilter with admin into unique groups */
   connectionFunctions.forEach((m) => {
@@ -88,6 +91,14 @@ export const getConnectionServerFunctions = async ({
     publishMethods[groupName].functions[m.name] = {
       input: m.arguments.reduce((a, v) => ({ ...a, [v.name]: v }), {}),
       description: m.description,
+      display: {
+        defaultArgs: Object.fromEntries(
+          m.arguments
+            .filter((argument) => argument.defaultValue !== undefined)
+            .map((argument) => [argument.name, argument.defaultValue]),
+        ),
+        ...(m.outputTable && { outputTable: m.outputTable }),
+      },
       run: method,
     };
   });
@@ -98,7 +109,8 @@ export const getConnectionServerFunctions = async ({
         'Function group "userInvites" conflicts with built-in invitations',
       );
     }
-    for (const functionName of getKeys(userInviteFunctionOptions)) {
+    const { functions } = userInviteFunctions.userInvites;
+    for (const functionName of getKeys(functions)) {
       if (
         Object.values(schemaConfig?.functions ?? {}).some(
           (group) => group.functions[functionName],
@@ -113,32 +125,14 @@ export const getConnectionServerFunctions = async ({
   }
 
   return {
-    functions: {
-      ...schemaConfig?.functions,
-      /** Connection-managed functions retain precedence on name collisions. */
-      ...publishMethods,
-      ...(inviteUserTypes.length &&
-        getUserInviteFunctions({
-          dbs,
-          id: connection.id,
-          userTypes: inviteUserTypes,
-        })),
-    } as ServerFunctionDefinitions<void, SUser, ProstglesContext>,
-    functionOptions: {
-      ...(inviteUserTypes.length && userInviteFunctionOptions),
-      ...Object.fromEntries(
-        connectionFunctions.map((method) => [
-          method.name,
-          {
-            defaultArgs: Object.fromEntries(
-              method.arguments
-                .filter((argument) => argument.defaultValue !== undefined)
-                .map((argument) => [argument.name, argument.defaultValue]),
-            ),
-            ...(method.outputTable && { outputTable: method.outputTable }),
-          } satisfies FunctionOptions,
-        ]),
-      ),
-    },
+    ...schemaConfig?.functions,
+    /** Connection-managed functions retain precedence on name collisions. */
+    ...publishMethods,
+    ...(inviteUserTypes.length &&
+      getUserInviteFunctions({
+        dbs,
+        id: connection.id,
+        userTypes: inviteUserTypes,
+      })),
   };
 };

@@ -54,11 +54,11 @@ export const testAlertFunctions = async ({
       channel: { type: "ValueLookup", table: "alerts_channels", column: "id" },
     });
     expect(admin.methodSchema!.previewAlert!.function_options).toMatchObject({
-      renderOutputAsMarkdown: true,
+      output: "markdownContent",
       action: { defaultValue: { text: "Preview", icon: "EyeOutline" } },
     });
     expect(admin.methodSchema!.sendTestAlert!.function_options).toMatchObject({
-      renderOutputAsMarkdown: true,
+      output: "markdownContent",
       action: {
         defaultValue: {
           text: "Send test",
@@ -70,18 +70,22 @@ export const testAlertFunctions = async ({
     });
     expect(alice.methods?.previewAlert).toBeUndefined();
     expect(alice.methods?.sendTestAlert).toBeUndefined();
-    expect(await preview({ alertId: alert.id })).toBe(
-      `## ${definition.template.title}\n\nAdmin evidence`,
-    );
+    expect(await preview({ alertId: alert.id })).toEqual({
+      markdownContent: `## ${definition.template.title}\n\nAdmin evidence`,
+    });
     const alicePreview = await preview({
       alertId: alert.id,
       recipientId: alice.auth.user!.id,
     });
-    expect(JSON.stringify(alicePreview)).toContain("Alice");
-    expect(JSON.stringify(alicePreview)).not.toContain("Admin evidence");
+    expect(alicePreview).toEqual({
+      markdownContent: expect.stringContaining("Alice"),
+    });
+    expect(alicePreview).toEqual({
+      markdownContent: expect.not.stringContaining("Admin evidence"),
+    });
     expect(
       await preview({ alertId: alert.id, recipientId: outsider.auth.user!.id }),
-    ).toBe("No matching items to notify");
+    ).toEqual({ markdownContent: "No matching items to notify" });
     await expect(preview({ alertId: randomUUID() })).rejects.toBeTruthy();
     await expect(
       preview({ alertId: alert.id, recipientId: randomUUID() }),
@@ -94,8 +98,12 @@ export const testAlertFunctions = async ({
     ).rejects.toBeTruthy();
     const callback = await db.alerts!.findOne!({ config_key: "custom" });
     const callbackPreview = await preview({ alertId: callback!.id });
-    expect(callbackPreview).toContain("## Custom callback\n\n");
-    expect(callbackPreview).toContain("Alice <evidence>");
+    expect(callbackPreview).toEqual({
+      markdownContent: expect.stringContaining("## Custom callback\n\n"),
+    });
+    expect(callbackPreview).toEqual({
+      markdownContent: expect.stringContaining("Alice <evidence>"),
+    });
     await db.alerts!.update!(
       { id: alert.id },
       {
@@ -315,7 +323,9 @@ export const testAlertFunctions = async ({
           { timeout: 15_000 },
         )
         .toBe(2);
-      expect(await preview({ alertId: alert.id })).toContain("Admin evidence");
+      expect(await preview({ alertId: alert.id })).toEqual({
+        markdownContent: expect.stringContaining("Admin evidence"),
+      });
     } finally {
       await db.alerts!.update!({ id: alert.id }, { enabled: false });
     }

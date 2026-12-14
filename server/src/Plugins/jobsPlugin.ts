@@ -39,10 +39,7 @@ export const getJobsPlugin = ({
   if (!definitions) return;
 
   const startOptions = new Map<string, Partial<JobDisplay>>();
-  for (const source of [
-    ...plugins,
-    { functions, functionOptions: undefined },
-  ]) {
+  for (const source of [...plugins, { functions }]) {
     const controls = Object.values(source.functions ?? {}).flatMap((group) =>
       Object.entries<FunctionDefinitionWithDisplay>(group.functions),
     );
@@ -56,14 +53,11 @@ export const getJobsPlugin = ({
       )
         continue;
       const configured = functionOptions?.[name];
-      const published = source.functionOptions?.[name];
       const button = {
         ...display?.action?.defaultValue,
-        ...published?.action?.defaultValue,
         ...configured?.action?.defaultValue,
       };
-      const title =
-        configured?.title ?? published?.title ?? display?.title ?? button.text;
+      const title = configured?.title ?? display?.title ?? button.text;
       if (title || button.icon || button.color) {
         startOptions.set(jobControl.jobName, {
           title,

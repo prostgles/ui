@@ -10,7 +10,7 @@ import {
 } from "../../../common/ColumnConfig/chipColors";
 import { getTableIdentityColumns } from "../../../client/src/dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import type { DBSchemaTableWJoins } from "../../../client/src/dashboard/Dashboard/dashboardUtils";
-import { sidKeyName } from "../../../common/authTypesAndConstants";
+import { sidKeyName, USER_TYPES } from "../../../common/authTypesAndConstants";
 import type { WorkspaceInsertModel } from "../../../common/DashboardTypes";
 import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 import {
@@ -25,7 +25,11 @@ import { getTableConfigMigrations } from "../../../server/dist/server/src/tableC
 import ts from "../../../server/node_modules/typescript";
 import { expect, test } from "../utils/fixtures";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
-import { getMonacoValue } from "../utils/utils";
+import {
+  getDashboardUtils,
+  getMonacoValue,
+  getSearchListItem,
+} from "../utils/utils";
 
 const refreshSummary = {
   title: "Users refreshed",
@@ -33,64 +37,60 @@ const refreshSummary = {
 } satisfies JobSummary;
 const targetJobDescription = "Checks the target and saves the result.";
 const capacityBytes = 9_007_199_254_740_993_123_456n;
+const styledUserDisplay = {
+  output: "markdownContent",
+  title: "Styled user",
+  action: {
+    defaultValue: {
+      text: "Shared action",
+      color: "warn",
+      variant: "outline",
+      icon: "Play",
+      disabledInfo: "Waiting for work",
+      isLoading: true,
+    },
+    conditions: [
+      {
+        filter: {
+          $and: [{ fieldName: "name", type: "=", value: "Alice" }],
+        },
+        value: {
+          text: "Shared Alice",
+          color: "green",
+          icon: "AccountCheck",
+          cardPlacement: "header",
+        },
+      },
+    ],
+  },
+  defaultArgs: { note: "Shared note", amount: 0, enabled: false },
+  outputTable: "users",
+} satisfies FunctionOptions;
+const startTargetAction = {
+  runImmediately: true,
+  defaultValue: { text: "Start target" },
+  job: { runningText: "Processing target" },
+} satisfies FunctionOptions["action"];
+const workspaceName = "Linked columns";
 const config = {
   id: "linked-columns-e2e",
-  connection: {
-    function_options: {
-      startUserAction: { action: { runImmediately: true } },
-      stopUserAction: { action: { runImmediately: true } },
-      reviewUserWithNote: {
-        action: { runImmediately: true },
-        renderOutputAsMarkdown: true,
+  accessControl: [
+    {
+      userTypes: [USER_TYPES.DEFAULT],
+      dbsPermissions: {
+        viewPublishedWorkspaces: { workspaceNames: [workspaceName] },
       },
-      ambiguousUser: { action: { runImmediately: true } },
-      styledUser: {
-        title: "Styled user",
-        action: {
-          defaultValue: {
-            text: "Shared action",
-            color: "warn",
-            variant: "outline",
-            icon: "Play",
-            disabledInfo: "Waiting for work",
-            isLoading: true,
-          },
-          conditions: [
-            {
-              filter: {
-                $and: [{ fieldName: "name", type: "=", value: "Alice" }],
-              },
-              value: {
-                text: "Shared Alice",
-                color: "green",
-                icon: "AccountCheck",
-                cardPlacement: "header",
-              },
-            },
-          ],
-        },
-        defaultArgs: { note: "Shared note", amount: 0, enabled: false },
-        outputTable: "users",
-      },
-      styledEmail: {
-        action: {
-          defaultValue: {
-            text: "Shared email",
-            icon: "Email",
-            cardPlacement: "header",
-            color: "indigo",
-            variant: "outline",
-          },
-        },
-      },
-      startTargetJob: {
-        action: {
-          runImmediately: true,
-          defaultValue: { text: "Start target" },
-          job: { runningText: "Processing target" },
-        },
+      dbPermissions: {
+        type: "Custom",
+        customTables: [
+          { tableName: "users", select: true },
+          { tableName: "tasks", select: true },
+          { tableName: "job_targets", select: true },
+        ],
       },
     },
+  ],
+  connection: {
     table_options: {
       job_targets: {
         referenceDisplay: {
@@ -230,7 +230,7 @@ const config = {
   },
   workspaces: [
     {
-      name: "Linked columns",
+      name: workspaceName,
       layout: {
         id: "root",
         type: "tab",
@@ -415,17 +415,22 @@ test.beforeAll(async () => {
           run: async ({ email }) => ({ received: email }),
         },
         styledUser: defineFunction({
-          display: { title: "Function title", renderOutputAsMarkdown: true },
+          display: ${JSON.stringify(styledUserDisplay)},
           input: { user: { type: "RowLookup", table: "users" }, note: "string", amount: "number", enabled: "boolean" },
           run: async ({ user, note, amount, enabled }) => {
             if (note !== "Shared note" || amount !== 0 || enabled !== false) throw new Error("Function defaults missing");
-            return { received: user };
+            return { received: user, markdownContent: "**Reviewed** " + user.name };
           },
         }),
-        styledEmail: {
+        styledEmail: defineFunction({
+          display: {
+            action: { defaultValue: {
+              text: "Shared email", icon: "Email", cardPlacement: "header", color: "indigo", variant: "outline",
+            } },
+          },
           input: { email: { type: "ValueLookup", table: "users", column: "email" } },
           run: async ({ email }) => ({ received: email }),
-        },
+        }),
         filteredUser: {
           input: { user: { type: "RowLookup", table: "users", filter: {
             $and: [
@@ -442,32 +447,42 @@ test.beforeAll(async () => {
           run: async ({ email }) => ({ received: email }),
         },
         unrelated: { input: { text: "string" }, run: async ({ text }) => text },
-        ambiguousUser: {
+        showTargetRun: defineFunction({
+          display: { title: "Show target run", showInTableHeader: ["users"], output: "jobId" },
+          run: async (_, { dbo }) => {
+            const target = await dbo.job_targets.findOne({ title: "Returned job" });
+            return { jobId: target.job_id };
+          },
+        }),
+        ambiguousUser: defineFunction({
+          display: { action: { runImmediately: true } },
           input: {
             user: { type: "RowLookup", table: "users" },
             email: { type: "ValueLookup", table: "users", column: "email", optional: true },
           },
           run: async ({ user }) => ({ received: user }),
-        },
-        reviewUserWithNote: {
+        }),
+        reviewUserWithNote: defineFunction({
+          display: { output: "markdownContent", action: { runImmediately: true } },
           input: { user: { type: "RowLookup", table: "users" }, note: "string" },
           run: async ({ user, note }) => {
             if (note === "error") throw new Error("Review failed");
             if (note === "false") return false;
             if (note === "0") return 0;
             if (note === "void") return;
-            if (note === "markdown") return "## Review complete";
-            if (note === "empty") return "";
+            if (note === "markdown") return { markdownContent: "## Review complete" };
+            if (note === "empty") return { markdownContent: "" };
             return { received: user, note };
           },
-        },
+        }),
         markUser: {
           input: { user: { type: "RowLookup", table: "users" } },
           run: async ({ user }, { dbo }) => {
             await dbo.users.update({ id: user.id }, { action: { text: "Marked" } });
           },
         },
-        startUserAction: {
+        startUserAction: defineFunction({
+          display: { action: { runImmediately: true } },
           input: { user: { type: "RowLookup", table: "users" } },
           run: async ({ user }, { dbo }) => {
             await dbo.users.update({ id: user.id }, { action: {
@@ -475,15 +490,33 @@ test.beforeAll(async () => {
               details: "**Processing** " + user.email,
             } });
           },
-        },
-        stopUserAction: {
+        }),
+        stopUserAction: defineFunction({
+          display: { action: { runImmediately: true } },
           input: { id: { type: "ValueLookup", table: "users", column: "id" } },
           run: async ({ id }, { dbo }) => {
             await dbo.users.update({ id }, { action: {
               text: "Retry", details: "Stopped. Ready to **retry**.",
             } });
           },
-        },
+        }),
+      } },
+      refresh: { userFilter: {}, functions: {
+        queueRefresh: defineFunction({
+          display: {
+            title: "Queue refresh",
+            showInTableHeader: ["users"],
+            action: { runImmediately: true },
+            output: "jobId",
+            outputTable: "users",
+          },
+          run: async (_, { dbo, jobs }) => {
+            if (!(await dbo.job_targets.count({ blocked: true }))) {
+              return { jobId: null, skipped: true };
+            }
+            return jobs.start("queuedRefresh");
+          },
+        }),
       } },
     };
     module.exports.jobs = {
@@ -519,7 +552,19 @@ test.beforeAll(async () => {
         },
       },
     };
+    /* The returned job publishes its controls separately from the header's combined control. */
+    module.exports.jobs.definitions.queuedRefresh = module.exports.jobs.definitions.refreshUsers;
     const defineJobControl = createJobControlFunctionDefiner()(module.exports.jobs.definitions);
+    module.exports.functions.admins.functions.startRefresh = defineJobControl({
+      jobName: "queuedRefresh",
+      operation: ["startOrRetry", "rerun"],
+      display: { title: "Refresh users", action: { defaultValue: { icon: "Refresh" } } },
+    });
+    module.exports.functions.admins.functions.stopRefresh = defineJobControl({
+      jobName: "queuedRefresh",
+      operation: "cancel",
+      display: { action: { job: { runningText: "Stop refresh" } } },
+    });
     module.exports.functions.admins.functions.refreshUsers = defineJobControl({
       jobName: "refreshUsers",
       operation: ["startOrRetry", "cancel", "rerun"],
@@ -534,7 +579,8 @@ test.beforeAll(async () => {
         jobName: "processTarget",
         description: ${JSON.stringify(targetJobDescription)},
         operation,
-        display: operation === "rerun" ? { title: "Rerun target" } : undefined,
+        display: operation === "startOrRetry" ? { action: ${JSON.stringify(startTargetAction)} }
+          : operation === "rerun" ? { title: "Rerun target" } : undefined,
       });
     }
   `,
@@ -542,6 +588,7 @@ test.beforeAll(async () => {
   deployment = await createTestDeployment({
     configPath,
     configId: config.id,
+    users: [{ key: "admin", type: USER_TYPES.ADMIN }, { key: "member" }],
     logPath: test.info().outputPath("linked-columns-server.log"),
     seed: async ({ projectDatabase, stateDatabase }) => {
       const session = await stateDatabase.query(
@@ -568,7 +615,7 @@ test.beforeAll(async () => {
   const state = await deployment.connectStateAs("admin");
   try {
     await state.db.workspaces!.update(
-      { name: "Linked columns" },
+      { name: workspaceName },
       { layout_mode: "editable" },
     );
     await state.db.windows!.update(usersWindowFilter, {
@@ -1554,7 +1601,7 @@ test("cards align header controls and wrap content-sized actions only when space
       sourcePath,
       originalSource +
         `\nmodule.exports.connection.table_options = ${JSON.stringify(updatedConnection!.table_options)};
-        module.exports.connection.function_options.inspectEmail = {
+        module.exports.functions.admins.functions.inspectEmail.display = {
           action: { conditions: [{
             filter: { $and: [{ fieldName: "email", type: "=", value: "alice@example.com" }] },
             value: { text: "Inspect recipient", cardPlacement: "header" }
@@ -6901,6 +6948,12 @@ test("table header manual job controls show live details and follow each returne
     { blocked: true },
     { returning: { id: 1 } },
   );
+  const setBlocked = (blocked: boolean) =>
+    project.db.job_targets!.update!({ id: blocker.id }, { blocked });
+  const expireRuns = () =>
+    project.sql!(
+      "DELETE FROM action_jobs WHERE job_name IN ('refreshUsers', 'queuedRefresh')",
+    );
   try {
     await page
       .context()
@@ -6935,10 +6988,7 @@ test("table header manual job controls show live details and follow each returne
       job_name: "refreshUsers",
       status: "cancelled",
     });
-    await project.db.job_targets!.update!(
-      { id: blocker.id },
-      { blocked: false },
-    );
+    await setBlocked(false);
     await footer.getByRole("button", { name: "Retry", exact: true }).click();
     await expect(status).toHaveAccessibleName("succeeded");
     await footer.getByRole("button", { name: "Rerun", exact: true }).click();
@@ -7009,15 +7059,153 @@ test("table header manual job controls show live details and follow each returne
     await pastRuns.first().click();
 
     /* Retention can expire the selected run and leave no history. */
-    await project.sql!(
-      "DELETE FROM action_jobs WHERE job_name = 'refreshUsers'",
-    );
+    await expireRuns();
     await expect(details).toContainText("Job details unavailable");
     await runPicker.click();
     await page.getByRole("option", { name: "New run" }).click();
     await expect(footer.getByRole("button", { name: "Start" })).toBeEnabled();
+    await popup.getByTestId("Popup.close").click();
+
+    await test.step("A regular function shows JSON for a null job ID and follows a started job without resubmitting", async () => {
+      await page.getByRole("button", { name: "Queue refresh" }).click();
+      const run = popup.getByRole("button", { name: "Run", exact: true });
+      await run.click();
+      await expect(popup.getByLabel("Action result")).toContainText(
+        '"skipped": true',
+      );
+      /* Keep a different run first in the picker when the function returns. */
+      await project.methods!.startRefresh!({ operation: "startOrRetry" });
+      await expect
+        .poll(() =>
+          project.db.action_jobs!.count!({
+            job_name: "queuedRefresh",
+            status: "succeeded",
+          }),
+        )
+        .toBe(1);
+      await project.sql!(
+        "UPDATE action_jobs SET created_at = now() + interval '1 day' WHERE job_name = 'queuedRefresh'",
+      );
+      await setBlocked(true);
+      await run.click();
+      await expect(heading).toBeVisible();
+      await expect(runPicker).toBeVisible();
+      await expect(runPicker).not.toHaveText("Latest run");
+      await expect(details).toContainText("Refreshing users");
+      await expect(run).toHaveCount(0);
+      await footer.getByRole("button", { name: "Stop refresh" }).click();
+      await expect(status).toHaveAccessibleName("cancelled");
+      await footer.getByRole("button", { name: "Retry", exact: true }).click();
+      await expect(status).toHaveAccessibleName("running");
+      await setBlocked(false);
+      await expect(status).toHaveAccessibleName("succeeded");
+      await expect(status).toContainText(refreshSummary.title);
+      await runPicker.click();
+      await cancelledRunOption.click();
+      await expect(status).toHaveAccessibleName("cancelled");
+      await runPicker.click();
+      await page.getByRole("option", { name: /Latest run/ }).click();
+      await expect(status).toHaveAccessibleName("succeeded");
+      await setBlocked(true);
+      await footer.getByRole("button", { name: "Rerun", exact: true }).click();
+      await expect(status).toHaveAccessibleName("running");
+      await setBlocked(false);
+      await expect(status).toHaveAccessibleName("succeeded");
+      await expireRuns();
+      await expect(popup.getByLabel("Action result")).toContainText('"jobId"');
+      await expect(run).toHaveCount(0);
+      await popup.getByTestId("Popup.close").click();
+    });
+
+    await test.step("The function window shows the related table alongside the job", async () => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await getDashboardUtils(page).openMenuIfClosed();
+      await getSearchListItem(page, { dataKey: "queueRefresh" }).click();
+      const controls = page.getByTestId("W_MethodControls");
+      await setBlocked(true);
+      await controls.getByRole("button", { name: "Run", exact: true }).click();
+      const inlineJob = controls.getByRole("region", { name: "Job details" });
+      await expect(inlineJob).toContainText("Refreshing users");
+      await expect(controls.getByTestId("TableBody")).toContainText("Alice");
+      await expect(inlineJob).toBeVisible();
+      /* Opening an action from the related table keeps the current result. */
+      await controls.getByRole("button", { name: "Queue refresh" }).click();
+      await popup.getByTestId("Popup.close").click();
+      await expect(inlineJob).toContainText("Refreshing users");
+      await setBlocked(false);
+      await expect(inlineJob).toContainText(refreshSummary.title);
+      await expireRuns();
+      await expect(controls.locator(".monaco-editor")).toContainText("jobId");
+      await page
+        .locator("[data-box-id]")
+        .filter({ has: controls })
+        .getByTestId("dashboard.window.close")
+        .click();
+    });
+
+    await test.step("Without job read access the popup shows the ID and prevents resubmission", async () => {
+      await setBlocked(true);
+      await page
+        .context()
+        .addCookies(deployment.storageStateAs("member").cookies);
+      await page.goto(deployment.dashboardUrl);
+      await page.getByRole("button", { name: "Queue refresh" }).click();
+      const run = popup.getByRole("button", { name: "Run", exact: true });
+      await run.click();
+      await expect(popup.getByTestId("ErrorComponent")).toContainText(
+        "Job details unavailable",
+      );
+      const queued = await project.db.action_jobs!.findOne!({
+        job_name: "queuedRefresh",
+      });
+      assert.ok(queued);
+      await expect(popup.getByLabel("Action result")).toContainText(queued.id);
+      await expect(run).toHaveCount(0);
+      await setBlocked(false);
+    });
   } finally {
     await project.db.job_targets!.delete!({ id: blocker.id });
+    project.disconnect();
+  }
+});
+
+test("a returned row job follows retries and never offers controls for a replaced run", async ({
+  page,
+}) => {
+  const project = await deployment.connectProjectAs("admin");
+  const { id } = await project.db.job_targets!.insert!(
+    { title: "Returned job", blocked: true },
+    { returning: { id: 1 } },
+  );
+  try {
+    await project.methods!.startTargetJob!({ row: { id } });
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    await page.getByRole("button", { name: "Show target run" }).click();
+    const popup = page.getByTestId("ActionPopup");
+    const button = (name: string) =>
+      popup.getByRole("button", { name, exact: true });
+    await button("Run").click();
+    const status = popup.getByRole("status");
+    await expect(
+      popup.getByRole("heading", { name: "Process target" }),
+    ).toBeVisible();
+    await expect(popup).toContainText(targetJobDescription);
+    await expect(status).toHaveAccessibleName("running");
+    await button("Cancel").click();
+    await expect(status).toHaveAccessibleName("cancelled");
+    await button("Retry").click();
+    await expect(status).toHaveAccessibleName("running");
+    await project.db.job_targets!.update!({ id }, { blocked: false });
+    await expect(status).toHaveAccessibleName("succeeded");
+    await expect(button("Rerun")).toBeEnabled();
+    await project.methods!.rerunTargetJob!({ row: { id } });
+    await expect(popup.getByTestId("ErrorComponent")).toContainText(
+      "no longer points to this job",
+    );
+    await expect(button("Rerun")).toHaveCount(0);
+  } finally {
+    await project.db.job_targets!.delete!({ id });
     project.disconnect();
   }
 });
@@ -7030,11 +7218,10 @@ test("unconfigured job columns show status and group job controls before other a
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
   const sourcePath = `${configPath}/index.js`;
   const originalSource = readFileSync(sourcePath, "utf8");
-  const startAction = config.connection.function_options.startTargetJob.action;
   const jobAction = {
-    ...startAction,
+    ...startTargetAction,
     defaultValue: {
-      ...startAction.defaultValue,
+      ...startTargetAction.defaultValue,
       color: "danger",
       variant: "outline",
       disabledInfo: "Approval required",
@@ -7057,7 +7244,6 @@ test("unconfigured job columns show status and group job controls before other a
     module.exports.connection.table_options.action_jobs = {
       card: { headerColumn: "started_at", subHeaderColumns: ["created_at"] }
     };
-    module.exports.connection.function_options.startTargetJob.action = ${JSON.stringify(jobAction)};
     module.exports.tableConfig.job_targets.columns.review_action = ${JSON.stringify(
       createActionColumn("inspectTarget", { text: "Inspect target" }),
     )};
@@ -7070,8 +7256,9 @@ test("unconfigured job columns show status and group job controls before other a
       run: async ({ row }) => row.id,
     };
     module.exports.functions.admins.functions.startTargetJob =
-      require("prostgles-server").createJobControlFunctionDefiner()(module.exports.jobs.definitions)({
+      defineJobControl({
         jobName: "processTarget",
+        display: { action: ${JSON.stringify(jobAction)} },
         operation: ["cancel", "rerun", "startOrRetry"],
       });
     delete module.exports.functions.admins.functions.rerunTargetJob;
@@ -7975,10 +8162,9 @@ test("function metadata shares action styling, conditions and popup defaults acr
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
   const originalAlice = await project.db.users!.findOne!({ name: "Alice" });
   try {
-    expect(project.methodSchema!.styledUser!.function_options).toEqual({
-      renderOutputAsMarkdown: true,
-      ...config.connection.function_options.styledUser,
-    });
+    expect(project.methodSchema!.styledUser!.function_options).toEqual(
+      styledUserDisplay,
+    );
     expect(
       project.methodSchema!.rerunTargetJob!.function_options,
     ).toMatchObject({
@@ -8227,23 +8413,8 @@ test("function metadata shares action styling, conditions and popup defaults acr
     await form
       .getByRole("button", { name: "Shared Alice", exact: true })
       .click();
-    await expect(form.getByTestId("TableBody")).toContainText("Alice");
-    await expect(
-      form.getByRole("button", { name: "Stored override", exact: true }),
-    ).toHaveClass(/btn-color-indigo/);
-    /* Actions opened from result rows must not replace their parent popup. */
-    await form
-      .getByRole("button", { name: "Stored override", exact: true })
-      .click();
-    await expect(page.getByTestId("ActionPopup")).toHaveCount(2);
-    await page
-      .getByTestId("ActionPopup")
-      .last()
-      .getByTestId("Popup.close")
-      .click();
-    await expect(form.getByLabel("note", { exact: true })).toHaveValue(
-      "Shared note",
-    );
+    await expect(form.getByLabel("Action result")).toHaveText("Reviewed Alice");
+    await expect(form.getByTestId("TableBody")).toHaveCount(0);
     await page.getByTestId("Popup.close").last().click();
 
     await expect(
@@ -8281,8 +8452,8 @@ test("function metadata shares action styling, conditions and popup defaults acr
     await form
       .getByRole("button", { name: "Shared Alice", exact: true })
       .click();
-    await expect(form.getByRole("status")).toHaveText("Action completed");
-    await expect(form.getByTestId("TableBody")).toContainText("Alice");
+    await expect(form.getByLabel("Action result")).toHaveText("Reviewed Alice");
+    await expect(form.getByTestId("TableBody")).toHaveCount(0);
     await form.getByTestId("Popup.close").click();
     await rowCard
       .getByRole("button", { name: "Shared email", exact: true })
@@ -8398,8 +8569,11 @@ test("action popups validate inputs, keep the selected record fixed and show exe
     await expect(popup.getByLabel("Action result")).toHaveText("false");
     await runWithNote("void");
     await expect(popup.getByRole("status")).toHaveText("Action completed");
+    await expect(popup.getByTestId("ErrorComponent")).toContainText(
+      "Invalid function result for markdownContent",
+    );
     await expect(popup.getByLabel("Action result")).toHaveCount(0);
-    /* String results replace the form with Markdown; other types retain JSON output. */
+    /* Markdown content replaces the form and hides the submit button. */
     await runWithNote("markdown");
     await expect(
       popup.getByRole("heading", { name: "Review complete", level: 2 }),
@@ -9654,32 +9828,29 @@ module.exports.workspaces[0].windows[0].columns.push(${JSON.stringify({
         "table_options.users.referenceDisplay.columns.name",
       ),
     });
-    for (const functionOptions of [
-      { missingFunction: { action: { defaultValue: { text: "Missing" } } } },
-      { inspectUser: { action: { defaultValue: { color: "invalid" } } } },
-      { inspectUser: { action: { job: { runningText: "Running" } } } },
+    for (const display of [
+      { action: { defaultValue: { color: "invalid" } } },
+      { action: { job: { runningText: "Running" } } },
       {
-        inspectUser: {
-          action: {
-            conditions: [
-              {
-                filter: {
-                  $and: [{ fieldName: "missing", type: "=", value: 1 }],
-                },
-                value: {},
-              },
-            ],
-          },
+        action: {
+          conditions: [
+            {
+              filter: { $and: [{ fieldName: "missing", type: "=", value: 1 }] },
+              value: {},
+            },
+          ],
         },
       },
     ]) {
       writeFileSync(
         sourcePath,
         originalSource +
-          `\nmodule.exports.connection.function_options = ${JSON.stringify(functionOptions)};`,
+          `\nmodule.exports.functions.admins.functions.inspectUser.display = ${JSON.stringify(display)};`,
       );
       await expect(sync()).rejects.toMatchObject({
-        error: expect.stringContaining("function_options"),
+        error: expect.stringContaining(
+          "functions.admins.functions.inspectUser.display",
+        ),
       });
     }
     /* Stored actions with extra inputs remain publishable because they use a form. */

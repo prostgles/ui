@@ -118,6 +118,21 @@ childProcess.spawn = function (...args) {
       id: 1,
       completed: true,
     });
+    /* A related table does not satisfy the jobs requirement for job output. */
+    appendFileSync(
+      join(configPath, "index.js"),
+      `
+      const { defineFunction } = require(${JSON.stringify(require.resolve("../../../server/dist/server/src/schemaConfig"))});
+      module.exports.functions = { group: { userFilter: {}, functions: {
+        queue: defineFunction({ display: { output: "jobId", outputTable: "records" }, run: () => ({ jobId: null }) }),
+      } } };
+      `,
+    );
+    await expect(deployment.syncSchema()).rejects.toMatchObject({
+      error: expect.stringContaining(
+        "queue.display: jobId output requires configured jobs",
+      ),
+    });
   } finally {
     if (originalNodeOptions === undefined) delete process.env.NODE_OPTIONS;
     else process.env.NODE_OPTIONS = originalNodeOptions;
@@ -563,8 +578,36 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
   writeModule(
     "functions/task.function.ts",
     `
-    import { defineFunction } from "@prostgles/app";
+    import { defineConfig, defineFunction, type FunctionOptions } from "@prostgles/app";
     export const taskFunction = defineFunction({ run: () => "ok" });
+    const functions = { group: { userFilter: {}, functions: { taskFunction } } };
+    const display: FunctionOptions = { title: "Task" };
+    const jobDisplay: FunctionOptions = { output: "jobId" };
+    const showJob = Boolean(process.env.SHOW_JOB);
+    const queue = defineFunction({
+      display: { output: showJob ? "jobId" : undefined },
+      run: () => ({ jobId: null, skipped: true }),
+    });
+    defineConfig()({
+      functions: { group: { userFilter: {}, functions: {
+        taskFunction: defineFunction({ display: { outputTable: "tasks" }, run: () => "ok" }),
+        labelled: defineFunction({ display, run: () => 1 }),
+        queue: defineFunction({ display: jobDisplay, run: () => ({ jobId: null, skipped: true }) }),
+        conditionalQueue: queue,
+      } } },
+    });
+    /* @ts-expect-error A conditional job display still requires a valid job ID. */
+    defineFunction({ display: { output: showJob ? "jobId" : undefined }, run: () => ({ jobId: 123 }) });
+    /* @ts-expect-error Spreading a checked function cannot change its result contract. */
+    defineConfig()({ functions: { group: { userFilter: {}, functions: { queue: { ...queue, run: () => 42 } } } } });
+    /* @ts-expect-error A display override must match the original run result. */
+    defineConfig()({ functions: { group: { userFilter: {}, functions: { task: { ...taskFunction, display: jobDisplay } } } } });
+    /* @ts-expect-error Configured functions must use a helper. */
+    defineConfig()({ functions: { group: { userFilter: {}, functions: { plain: { run: () => "ok" } } } } });
+    /* @ts-expect-error A separately declared display also requires the matching result. */
+    defineFunction({ display: jobDisplay, run: () => "ok" });
+    /* @ts-expect-error Function options belong on the function even alongside valid connection settings. */
+    defineConfig()({ functions, connection: { table_options: {}, function_options: { taskFunction: { title: "Task" } } } });
   `,
   );
   writeModule(
@@ -590,6 +633,12 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     });
     /* @ts-expect-error Function titles must be strings. */
     defineFunction({ display: { title: 42 }, run: () => "ok" });
+    defineFunction({ display: { output: "jobId" }, run: () => Promise.resolve({ jobId: null, id: 1 }) });
+    defineFunction({ display: { output: "markdownContent" }, run: () => ({ markdownContent: "Done" }) });
+    /* @ts-expect-error Markdown requires a markdownContent property. */
+    defineFunction({ display: { output: "markdownContent" }, run: () => "Done" });
+    /* @ts-expect-error Job IDs must be strings or null. */
+    defineFunction({ unrestrictedDbAccess: true, display: { output: "jobId" }, run: () => Promise.resolve({ jobId: 1 }) });
     /* @ts-expect-error Job controls use the same display options. */
     defineJobControl({ jobName: "processTask", operation: "cancel", display: { title: 42 } });
   `,
@@ -815,7 +864,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     ],
     [
       "functions/broken.function.ts",
-      "export const brokenFunction = { run: 42 };",
+      "export const brokenFunction = { run: () => 42 };",
     ],
     [
       "functions/broken.functions.ts",
