@@ -1,9 +1,7 @@
 import Btn from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
-import {
-  PdfViewer,
-  type PdfViewerProps,
-} from "@components/PdfViewer/PdfViewer";
+import { lazyComponent } from "@components/lazyComponent";
+import type { PdfViewerProps } from "./PdfViewer";
 import Popup from "@components/Popup/Popup";
 import { Select } from "@components/Select/Select";
 import { mdiComment, mdiInformationOutline, mdiSearchWeb } from "@mdi/js";
@@ -22,6 +20,10 @@ import type { CreatedHighlight } from "./PdfViewerHighlights/PdfViewerHighlights
 import { PdfViewerAnnotations } from "./PdfViewerAnnotations";
 import { DEFAULT_ANNOTATION_COLOR } from "@common/managedTableSchema";
 import type { SmartCardListProps } from "src/dashboard/SmartCardList/SmartCardList";
+
+const PdfViewer = lazyComponent(
+  async () => (await import("./PdfViewer")).PdfViewer,
+);
 
 type P = Omit<
   PdfViewerProps,

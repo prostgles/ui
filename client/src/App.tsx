@@ -6,12 +6,9 @@ import { t } from "./i18n/i18nUtils";
 import { Connections } from "./pages/Connections/Connections";
 import { NewConnection } from "./pages/NewConnection/NewConnectionForm";
 import { NotFound } from "./pages/NotFound";
-import { ConnectionPage } from "./pages/ProjectConnection/ConnectionPage";
 
 import ErrorComponent from "./components/ErrorComponent";
 import { UserManager } from "./dashboard/UserManager";
-import { Account } from "./pages/Account/Account";
-import { ServerSettings } from "./pages/ServerSettings/ServerSettings";
 
 import type { ProstglesState } from "@common/electronInitTypes";
 import type { DBSSchema } from "@common/publishUtils";
@@ -19,6 +16,7 @@ import { CONNECTION_PAGES, fixIndent, getEntries, ROUTES } from "@common/utils";
 import { AppContextProvider } from "@pages/AppContextProvider";
 import { prglStateStore } from "@pages/ProjectConnection/PrglContextProvider";
 import { ElectronSearchBar } from "@components/ElectronSearchBar";
+import { lazyComponent } from "@components/lazyComponent";
 import type { AuthHandler } from "prostgles-client/dist/getAuthHandler";
 import type { ServerFunctionHandler } from "prostgles-client/dist/prostgles";
 import type { DBHandler, SQLHandler } from "prostgles-types";
@@ -42,10 +40,19 @@ import { PrglCoreProvider } from "./useAppState/PrglCoreContextProvider";
 import { useAppState } from "./useAppState/useAppState";
 import type { DBSchemaTableWithRenderInfo } from "./dashboard/Dashboard/getTables";
 
-const ComponentList = React.lazy(() =>
-  import("./pages/ComponentList").then(({ ComponentList }) => ({
-    default: ComponentList,
-  })),
+const ConnectionPage = lazyComponent(
+  async () =>
+    (await import("./pages/ProjectConnection/ConnectionPage")).ConnectionPage,
+);
+const Account = lazyComponent(
+  async () => (await import("./pages/Account/Account")).Account,
+);
+const ServerSettings = lazyComponent(
+  async () =>
+    (await import("./pages/ServerSettings/ServerSettings")).ServerSettings,
+);
+const ComponentList = lazyComponent(
+  async () => (await import("./pages/ComponentList")).ComponentList,
 );
 
 export type ClientUser = {
@@ -318,9 +325,7 @@ export const App = () => {
                   needsUser={false}
                   userThemeOption={userThemeOption}
                 >
-                  <React.Suspense fallback={<Loading />}>
-                    <ComponentList />
-                  </React.Suspense>
+                  <ComponentList />
                 </NavBarWrapper>
               }
             />

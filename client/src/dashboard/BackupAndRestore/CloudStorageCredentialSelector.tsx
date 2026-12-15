@@ -1,16 +1,15 @@
 import Btn from "@components/Btn";
 import { Icon } from "@components/Icon/Icon";
+import { lazyComponent } from "@components/lazyComponent";
 import PopupMenu from "@components/PopupMenu";
 import { Select } from "@components/Select/Select";
 import { mdiInformationOutline, mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import { usePromise } from "prostgles-client";
-import type { DBHandlerClient } from "prostgles-client";
 import React, { useEffect, useMemo } from "react";
 import { CodeEditor } from "../CodeEditor/CodeEditor";
-import { getMonaco } from "../SQLEditor/W_SQLEditor";
 import { SmartForm } from "../SmartForm/SmartForm";
 import { ViewMoreSmartCardList } from "../SmartForm/SmartFormField/ViewMoreSmartCardList";
+import { getMonaco } from "../SQLEditor/W_SQLEditor";
 
 type P = {
   pickFirst?: boolean;
@@ -48,12 +47,6 @@ export function CloudStorageCredentialSelector({
       onChange(firstCredential.id);
     }
   }, [credentials, pickFirst, onChange, selectedId, pickFirstIfNoOthers]);
-
-  const MarkerSeverity = usePromise(
-    async () => (await getMonaco()).MarkerSeverity,
-  );
-
-  if (!MarkerSeverity) return null;
 
   return (
     <div className="flex-row-wrap ai-end gap-1" style={style}>
@@ -133,65 +126,69 @@ export function CloudStorageCredentialSelector({
           maxHeight: "100vh",
           flex: "none",
         }}
-        render={(pClose) => (
-          <div className="flex-col gap-p1 f-1 b b-color rounded o-hidden">
-            <CodeEditor
-              value={SAMPLE_BUCKET_POLICY}
-              language="json"
-              style={{ minHeight: "200px" }}
-              className="p-p5 o-hidden"
-              options={{
-                tabSize: 2,
-                minimap: {
-                  enabled: false,
-                },
-                lineNumbers: "off",
-              }}
-              // onChange={() => {}}
-              markers={[
-                {
-                  startColumn: 12,
-                  endColumn: 66,
-                  startLineNumber: 8,
-                  endLineNumber: 8,
-                  severity: MarkerSeverity["Error"],
-                  message: "Replace with your AWS IAM user",
-                },
-                {
-                  startColumn: 30,
-                  endColumn: 46,
-                  startLineNumber: 17,
-                  endLineNumber: 17,
-                  severity: MarkerSeverity["Error"],
-                  message: "Replace with your AWS Bucket name",
-                },
-
-                {
-                  startColumn: 6,
-                  endColumn: 23,
-                  startLineNumber: 14,
-                  endLineNumber: 14,
-                  severity: MarkerSeverity["Error"],
-                  message:
-                    "May only keep this for testing. Not recommended for production",
-                },
-                {
-                  startColumn: 6,
-                  endColumn: 29,
-                  startLineNumber: 15,
-                  endLineNumber: 15,
-                  severity: MarkerSeverity["Error"],
-                  message:
-                    "May only keep this for testing. Not recommended for production",
-                },
-              ]}
-            />
-          </div>
-        )}
+        render={() => <BucketPolicyEditor />}
       />
     </div>
   );
 }
+
+const BucketPolicyEditor = lazyComponent(async () => {
+  const { MarkerSeverity } = await getMonaco();
+  return () => (
+    <div className="flex-col gap-p1 f-1 b b-color rounded o-hidden">
+      <CodeEditor
+        value={SAMPLE_BUCKET_POLICY}
+        language="json"
+        style={{ minHeight: "200px" }}
+        className="p-p5 o-hidden"
+        options={{
+          tabSize: 2,
+          minimap: {
+            enabled: false,
+          },
+          lineNumbers: "off",
+        }}
+        markers={[
+          {
+            startColumn: 12,
+            endColumn: 66,
+            startLineNumber: 8,
+            endLineNumber: 8,
+            severity: MarkerSeverity.Error,
+            message: "Replace with your AWS IAM user",
+          },
+          {
+            startColumn: 30,
+            endColumn: 46,
+            startLineNumber: 17,
+            endLineNumber: 17,
+            severity: MarkerSeverity.Error,
+            message: "Replace with your AWS Bucket name",
+          },
+
+          {
+            startColumn: 6,
+            endColumn: 23,
+            startLineNumber: 14,
+            endLineNumber: 14,
+            severity: MarkerSeverity.Error,
+            message:
+              "May only keep this for testing. Not recommended for production",
+          },
+          {
+            startColumn: 6,
+            endColumn: 29,
+            startLineNumber: 15,
+            endLineNumber: 15,
+            severity: MarkerSeverity.Error,
+            message:
+              "May only keep this for testing. Not recommended for production",
+          },
+        ]}
+      />
+    </div>
+  );
+});
 
 const SAMPLE_BUCKET_POLICY = `
 {

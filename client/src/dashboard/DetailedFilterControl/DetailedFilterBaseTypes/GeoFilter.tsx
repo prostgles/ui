@@ -207,7 +207,7 @@ export const GeoFilter = ({
                         const { filter } = val;
                         const table = refPoint.table!;
                         const rowFilter = {
-                          $and: filter.map((f) => getFinalFilter(f as any)),
+                          $and: filter.map((f) => getFinalFilter(f)),
                         };
                         const row = await db[table.name]?.findOne!(rowFilter);
                         setRow(!row ? undefined : { ...val, row });
