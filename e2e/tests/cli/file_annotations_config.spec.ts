@@ -410,6 +410,18 @@ test("CLI annotations support PDF uploads without document extraction", async ({
     await expect(
       annotationsPanel.getByPlaceholder("Search 1 annotations..."),
     ).toBeVisible();
+    /* Zooming a single page to fit must not change the available width. */
+    const toolbar = page.getByTestId("PdfViewer.toolbar");
+    const scrollContainer = page.locator(".pdf-viewer__scroll");
+    const getAvailableWidth = () =>
+      scrollContainer.evaluate((el) => el.clientWidth);
+    const initialWidth = await getAvailableWidth();
+    const zoomOut = toolbar.getByRole("button", { name: "Zoom out" });
+    await zoomOut.click();
+    await zoomOut.click();
+    await expect(scrollContainer.locator(".page")).toBeInViewport({ ratio: 1 });
+    expect(await getAvailableWidth()).toBe(initialWidth);
+    await expect(toolbar.getByTestId("Pagination")).toHaveCount(0);
     /* File details open the source file's form and reset the toolbar toggle on close. */
     const popupHeadings = page
       .getByTestId("Popup.header")
@@ -417,9 +429,10 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       .getByRole("heading");
     const fileHeadings = ["Transport statement", "source.pdf"];
     await expect(popupHeadings).toHaveText(fileHeadings);
-    const fileDetailsButton = page
-      .getByTestId("PdfViewer.toolbar")
-      .getByRole("button", { name: "Show file details", exact: true });
+    const fileDetailsButton = toolbar.getByRole("button", {
+      name: "Show file details",
+      exact: true,
+    });
     await fileDetailsButton.click();
     const fileDetailsForm = page.getByTestId("SmartForm");
     await expect(fileDetailsForm).toHaveAttribute("data-key", "files");
@@ -1763,10 +1776,14 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     assert.ok(loadingPanelBounds);
     expect(loadingPanelBounds.height).toBeGreaterThan(700);
     await expect(viewer.locator(".pdfViewer .page")).toHaveCount(0);
+    await expect(toolbar.getByTestId("Pagination")).toHaveCount(0);
     await continuousScroll.click();
     pdfResponseReady.resolve();
     await expect(viewer.locator(".textLayer")).toContainText(
       "Beginning phrase",
+    );
+    await expect(toolbar.getByTestId("Pagination.pageCountInfo")).toHaveText(
+      "Page 1 of 3",
     );
     await expect(
       annotationsPanel.getByPlaceholder("Search 2 annotations..."),
@@ -3366,6 +3383,7 @@ test("CLI text extraction persists Docling profiling without annotations", async
 
     /* Text-based documents must complete extraction through the real Docling service. */
     for (const [filename, content] of [
+      ["source.rtf", String.raw`{\rtf1\ansi RTF decision notice}`],
       ["source.txt", "Plain text decision notice"],
       ["source.md", "# Markdown decision notice"],
       ["source.html", "<html><body><p>HTML decision notice</p></body></html>"],

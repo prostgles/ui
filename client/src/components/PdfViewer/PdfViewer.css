@@ -39,6 +39,8 @@
 .PdfViewer .pdf-viewer__scroll {
   position: absolute;
   inset: 0;
+  /* Keep the fitted page width stable when zooming toggles vertical overflow. */
+  scrollbar-gutter: stable;
 }
 
 .PdfViewer .pdfViewer .page + .page {

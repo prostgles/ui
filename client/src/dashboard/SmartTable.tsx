@@ -36,7 +36,15 @@ import { TableHeaderActions } from "./ActionPopup/TableHeaderActions";
 type RowCounts = { totalRows: number; filteredRows: number };
 
 type SmartTableProps = PrglCore &
-  Pick<PopupProps, "clickCatchStyle" | "positioning" | "subTitle"> & {
+  Pick<
+    PopupProps,
+    | "clickCatchStyle"
+    | "positioning"
+    | "headerIcon"
+    | "headerLeftContent"
+    | "subTitle"
+    | "showFullscreenToggle"
+  > & {
     filter?: DetailedFilter[];
     fixedFilter?: AnyObject;
     tableName: string;
@@ -44,7 +52,10 @@ type SmartTableProps = PrglCore &
     selectedColumns?: string[];
     columnOverrides?: Record<
       string,
-      Partial<Pick<ProstglesColumn, "label" | "width" | "onRender">>
+      Partial<Pick<ProstglesColumn, "label" | "width" | "onRender">> & {
+        filter?: false;
+        sortable?: false;
+      }
     >;
     onClosePopup?: () => void;
     onClickRow?: (row?: AnyObject) => void;
@@ -383,6 +394,12 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
     } = this.state;
     const extraFilters = fixedFilter ? [fixedFilter] : undefined;
     const showHeaderSearch = filterMode === "header";
+    const filterColumns =
+      filterMode === "hidden" ? undefined : (
+        this.columnConfigs.filter(
+          ({ name }) => this.props.columnOverrides?.[name]?.filter !== false,
+        )
+      );
     const titleContent =
       typeof title === "function" ?
         counts && title(counts)
@@ -400,32 +417,18 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
             )}
           </span>
         ));
-    const titleNode =
-      showHeaderSearch ?
-        <FlexRowWrap className="gap-p5">
-          <FlexCol className="f-1 min-w-0 gap-p25">
-            {titleContent}
-            {onClosePopup && subTitle && (
-              <span
-                className="font-14 font-normal text-ellipsis text-1"
-                title={subTitle}
-              >
-                {subTitle}
-              </span>
-            )}
-          </FlexCol>
-          <SmartFilterBarSearch
-            db={db}
-            tables={tables}
-            tableName={tableName}
-            columns={this.columnConfigs}
-            filter={filter}
-            extraFilters={extraFilters}
-            onFilterChange={this.onFilterChange}
-            style={{ width: "240px", maxWidth: "100%", margin: "unset" }}
-          />
-        </FlexRowWrap>
-      : titleContent;
+    const headerSearch = showHeaderSearch && (
+      <SmartFilterBarSearch
+        db={db}
+        tables={tables}
+        tableName={tableName}
+        columns={filterColumns}
+        filter={filter}
+        extraFilters={extraFilters}
+        onFilterChange={this.onFilterChange}
+        style={{ width: "240px", maxWidth: "40vw", margin: "unset" }}
+      />
+    );
 
     if (error) {
       return <ErrorComponent error={error} />;
@@ -448,7 +451,13 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
           (onClosePopup ? "" : className)
         }
       >
-        {!onClosePopup && titleNode}
+        {!onClosePopup &&
+          (headerSearch ?
+            <FlexRowWrap className="gap-p5">
+              <div className="f-1 min-w-0">{titleContent}</div>
+              {headerSearch}
+            </FlexRowWrap>
+          : titleContent)}
         <TableHeaderActions
           className="px-1 py-p5"
           methods={this.props.methods}
@@ -481,7 +490,7 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
             sql={sql}
             methods={this.props.methods}
             table_name={tableName}
-            columns={this.columnConfigs}
+            columns={filterColumns}
             tables={tables}
             filter={filter}
             extraFilters={extraFilters}
@@ -538,9 +547,13 @@ export default class SmartTable extends RTComp<SmartTableProps, S> {
 
     return (
       <Popup
-        title={titleNode}
-        subTitle={showHeaderSearch ? undefined : subTitle}
+        headerIcon={this.props.headerIcon}
+        title={titleContent}
+        subTitle={subTitle}
+        headerLeftContent={this.props.headerLeftContent}
+        headerRightContent={headerSearch}
         positioning={positioning}
+        showFullscreenToggle={this.props.showFullscreenToggle}
         onClose={onClosePopup}
         contentStyle={{
           maxWidth: "calc(100vw - 20px)",

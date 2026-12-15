@@ -1,4 +1,4 @@
-import React, { useCallback } from "react";
+import React from "react";
 import { createPortal } from "react-dom";
 
 import { Pagination } from "@components/Table/Pagination";
@@ -56,19 +56,6 @@ export const PdfViewerHeaderControls = ({
   headerControlsTarget,
   ...searchProps
 }: P) => {
-  const changePage = useCallback(
-    (requestedPage: number) => {
-      if (!numPages) return;
-
-      const nextPage = Math.min(Math.max(requestedPage, 1), numPages);
-
-      if (nextPage === page) return;
-
-      onPageChange(nextPage);
-    },
-    [page, numPages, onPageChange],
-  );
-
   const controls = (
     <nav
       data-command="PdfViewer.toolbar"
@@ -77,19 +64,21 @@ export const PdfViewerHeaderControls = ({
       aria-label="PDF document controls"
     >
       {topLeftControls}
-      <Pagination
-        className="mt-0"
-        disabled={isRendering || !numPages}
-        page={page - 1}
-        pageCountInfo={
-          <span aria-live="polite">
-            Page {page} of {numPages || "-"}
-          </span>
-        }
-        pageSize={1}
-        totalRows={numPages}
-        onPageChange={(nextPage) => changePage(nextPage + 1)}
-      />
+      {numPages > 1 && (
+        <Pagination
+          className="mt-0 py-p25"
+          disabled={isRendering}
+          page={page - 1}
+          pageCountInfo={
+            <span aria-live="polite">
+              Page {page} of {numPages}
+            </span>
+          }
+          pageSize={1}
+          totalRows={numPages}
+          onPageChange={(nextPage) => onPageChange(nextPage + 1)}
+        />
+      )}
       <FlexRow className="gap-0">
         <Btn
           aria-label="Zoom out"

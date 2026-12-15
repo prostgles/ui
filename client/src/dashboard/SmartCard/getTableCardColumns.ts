@@ -32,8 +32,7 @@ export const getTableCardColumns = <
   };
   const avatarColumn = resolveColumn(card?.avatarColumn);
   const headerColumn = resolveColumn(card?.headerColumn);
-  const subHeaderNames =
-    card?.subHeaderColumns ?? [card?.subHeaderColumn].filter(isDefined);
+  const subHeaderNames = getCardSubHeaderNames(card);
   const subHeaderColumns = subHeaderNames.map(resolveColumn).filter(isDefined);
   const headerColumns = Array.from(
     new Set(
@@ -92,3 +91,6 @@ export const getTableCardColumns = <
     }),
   };
 };
+
+export const getCardSubHeaderNames = (card: DBSchemaTableWJoins["card"]) =>
+  card?.subHeaderColumns ?? [card?.subHeaderColumn].filter(isDefined);

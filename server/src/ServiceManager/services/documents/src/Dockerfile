@@ -12,6 +12,10 @@ ENV PYTHONUNBUFFERED=1
 
 USER root
 
+# Docling uses Writer to convert RTF files to DOCX before extracting text.
+RUN dnf install -y --nodocs --setopt=install_weak_deps=False libreoffice-writer \
+    && dnf clean all
+
 COPY patch_layout_postprocessor.py patch_ocr_regions.py ./
 RUN python patch_layout_postprocessor.py \
     && python patch_ocr_regions.py \

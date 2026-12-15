@@ -42,11 +42,8 @@ export const PopupHeader = ({
   if (!showTitle) return null;
   const titleContent =
     typeof title === "function" ? rootDiv && title(rootDiv) : title;
-  return (
-    <header
-      className={`${POPUP_CLASSES.title} pl-1 py-p5 pr-p5 flex-row ai-center bb b-color gap-1`}
-      data-command="Popup.header"
-    >
+  const heading = (
+    <>
       {collapsible && (
         <Btn
           className="f-0"
@@ -87,6 +84,19 @@ export const PopupHeader = ({
         )}
       </FlexCol>
       {headerLeftContent}
+    </>
+  );
+  /* Keep the icon and text together when controls on both sides need two rows. */
+  const wrapActions = Boolean(headerLeftContent && headerRightContent);
+  const layout = wrapActions ? "flex-row-wrap" : "flex-row";
+  return (
+    <header
+      className={`${POPUP_CLASSES.title} pl-1 py-p5 pr-p5 ${layout} ai-center bb b-color gap-1`}
+      data-command="Popup.header"
+    >
+      {wrapActions ?
+        <FlexRow className="min-w-0">{heading}</FlexRow>
+      : heading}
       <FlexRow className="Popup-header-actions gap-p5 ml-auto">
         {headerRightContent}
 

@@ -2156,7 +2156,7 @@ test("Table tests", async ({ page }) => {
       .getByRole("option")
       .filter({ hasText: "orders (delivery_address)" })
       .click();
-    await test.step("Default Follow data reports missing locations for the selected row", async () => {
+    await test.step("Follow data reports missing locations for the selected row until the map is panned", async () => {
       const map = page.getByTestId("Window.ChildChart");
       await expect(map.getByTestId("MapExtentBehavior")).toContainText(
         "Follow data",
@@ -2168,10 +2168,17 @@ test("Table tests", async ({ page }) => {
       });
       const selectedRow = usersTable.locator(".d-row").first();
       await selectedRow.click();
-      await expect(map.locator(".MapInfoSection")).toHaveText(
+      const mapInfo = map.locator(".MapInfoSection");
+      await expect(mapInfo).toHaveText(
         "No location data found for the selected row.",
         TWENTY_SECONDS_OR_MORE,
       );
+      const canvas = map.locator("canvas");
+      await canvas.dragTo(canvas, {
+        targetPosition: { x: 100, y: 100 },
+        steps: 5,
+      });
+      await expect(mapInfo).toBeHidden();
       await selectedRow.click();
       await page.evaluate(async () => {
         await (window as typeof window & { sql: SQLHandler }).sql(

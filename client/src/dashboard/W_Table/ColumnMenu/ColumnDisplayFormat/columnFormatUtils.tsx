@@ -181,11 +181,13 @@ const AuditExecutionName = ({ row }: { row: AnyObject }) => {
   return getAuditExecutionName(row, prgl?.methods);
 };
 
+type MappedFormat = Extract<ColumnFormat, { type: "Mapped" }>;
+
 const renderMappedValue = (
   _value: unknown,
   row: AnyObject,
   { column }: Pick<RenderDataContext, "column">,
-  format: Extract<ColumnFormat, { type: "Mapped" }>,
+  format: MappedFormat,
 ) => {
   const value: unknown = row[getMappedValueColumn(column, format)];
   if (
@@ -199,18 +201,31 @@ const renderMappedValue = (
   const key = String(value);
   const { values, defaultIcon } = format.params;
   const display = Object.hasOwn(values, key) ? values[key] : undefined;
-  const icon = display?.icon ?? defaultIcon;
+  return (
+    <MappedValue
+      title={display?.title ?? key}
+      icon={display?.icon ?? defaultIcon}
+      color={display?.color}
+    />
+  );
+};
+
+export const MappedValue = ({
+  title,
+  icon,
+  color,
+}: MappedFormat["params"]["values"][string]) => {
   return (
     <span className="flex-row ai-center gap-p5">
       {icon && (
         <SvgIcon
           icon={icon}
           size={16}
-          className={display?.color ? `btn-color-${display.color}` : undefined}
+          className={color ? `btn-color-${color}` : undefined}
           style={{ color: "var(--color, currentColor)" }}
         />
       )}
-      {display?.title ?? key}
+      {title}
     </span>
   );
 };

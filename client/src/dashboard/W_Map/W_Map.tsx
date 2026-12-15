@@ -10,7 +10,10 @@ import {
 } from "prostgles-types";
 import React from "react";
 import type { CommonWindowProps } from "../Dashboard/Dashboard";
-import type { MapLinkOptions, WindowSyncItem } from "../Dashboard/dashboardUtils";
+import type {
+  MapLinkOptions,
+  WindowSyncItem,
+} from "../Dashboard/dashboardUtils";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
 import type {
   DeckGlColor,
@@ -112,6 +115,7 @@ export type MapLayerExtras = Record<
 export type W_MapState = {
   loading: boolean;
   loadingLayers: boolean;
+  rowWithoutLocation: W_MapProps["active_row"];
   wSync: SingleSyncHandles<Required<WindowData<"map">>, true> | null;
   minimised: boolean;
   layers?: GeoJsonLayerProps[];
@@ -141,6 +145,7 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
 
   state: W_MapState = {
     loadingLayers: false,
+    rowWithoutLocation: undefined,
     loading: false,
     wSync: null,
     minimised: false,
@@ -357,6 +362,7 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
     return { sql: finalSql, args };
   };
 
+  locationCheckId = 0;
   getDataExtent = getMapDataExtent.bind(this);
 
   dataSignature = "";
@@ -492,9 +498,12 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
             style={isDrawing ? { cursor: "crosshair" } : {}}
           >
             <MapInfoSection
-              fetchedLayers={fetchedLayers}
+              showMissingLocation={
+                !!active_row &&
+                active_row === this.state.rowWithoutLocation &&
+                fetchedLayers.every((layer) => !layer.features.length)
+              }
               error={error}
-              active_row={active_row}
               loadingLayers={loadingLayers}
               w={w}
             />
@@ -575,6 +584,11 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
                 bearing,
                 target,
               }) => {
+                /* Ignore missing-location results still in flight when the view moved. */
+                this.locationCheckId++;
+                if (this.state.rowWithoutLocation) {
+                  this.setState({ rowWithoutLocation: undefined });
+                }
                 /**
                  * IS THIS STILL NEEDED?
                  * Ensure the first extent is from data */

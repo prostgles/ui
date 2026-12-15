@@ -132,6 +132,7 @@ export type PopupProps = TestSelectors & {
       };
   showFullscreenToggle?: {
     defaultValue?: boolean;
+    onChange?: (fullscreen: boolean) => void;
     getStyle?: (fullscreen: boolean) => React.CSSProperties;
     getContentStyle?: (fullscreen: boolean) => React.CSSProperties;
   };
@@ -427,6 +428,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
                     this.position = undefined;
                   }
                   this.setState({ fullScreen: newFullScreen });
+                  showFullscreenToggle?.onChange?.(newFullScreen);
                 }}
                 toggleContent={toggleContent}
                 collapsed={collapsed}

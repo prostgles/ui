@@ -1,4 +1,6 @@
 import { sidKeyName } from "../../../common/authTypesAndConstants";
+import { PERFORMANCE_ATTRIBUTES } from "../../../common/performanceMonitor";
+import { AUDIT_TABLE_COLUMN_NAMES } from "../../../server/node_modules/prostgles-types";
 import { expect, test } from "../utils/fixtures";
 import { rmSync } from "node:fs";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
@@ -41,7 +43,7 @@ const config = {
       },
       records: {
         icon: "TextBoxOutline",
-        card: { headerColumn: "name" },
+        card: { headerColumn: "name", subHeaderColumns: ["tenant_id", "id"] },
         auditPaths: [
           ["record_links"],
           [
@@ -52,6 +54,11 @@ const config = {
             "reviews",
           ],
         ],
+      },
+      reviews: {
+        label: "Review notes",
+        icon: "CommentTextOutline",
+        card: { headerColumn: "note" },
       },
       text_versions: {
         sort: [{ key: "id", asc: false }],
@@ -241,27 +248,38 @@ const openParentHistory = async (page: PageWIds) => {
   const history = page.getByRole("dialog").filter({ hasText: "History ·" });
   const rows = history.getByTestId("TableBody").getByRole("row");
   const toggle = history.getByText("Include linked records");
+  const { table_name, new_id } = AUDIT_TABLE_COLUMN_NAMES;
+  const tableCells = rows.locator(
+    `[${PERFORMANCE_ATTRIBUTES.column}="${table_name}"]`,
+  );
+  const recordCells = rows.locator(
+    `[${PERFORMANCE_ATTRIBUTES.column}="${new_id}"]`,
+  );
   await expect(rows).toHaveCount(1);
-  return { history, rows, toggle };
+  return { history, rows, toggle, tableCells, recordCells };
 };
 
 test("linked history respects intermediate row permissions and masks snapshots", async ({
   page,
 }) => {
+  const reviewRequests = trackTableRequests(page, "reviews");
   await page.context().clearCookies();
   await page.context().addCookies(deployment.storageStateAs("default").cookies);
   await page.goto(deployment.endpoint);
   await expect(page).toHaveURL(deployment.dashboardUrl);
-  const { rows, history, toggle } = await openParentHistory(page);
+  const { rows, history, toggle, recordCells } = await openParentHistory(page);
   auditRequests.length = 0;
+  reviewRequests.length = 0;
   await toggle.click();
   await expect(rows).toHaveCount(3);
   expect(auditRequests).toMatchObject([{ command: "find" }]);
+  expect(reviewRequests).toHaveLength(0);
   await expect(rows).toContainText([
-    "record_links",
-    "reviews",
+    "Record Links",
+    "Review notes",
     "linked parent",
   ]);
+  await expect(recordCells).toContainText(["id=1", "id=10", "linked parent"]);
   await expect(history).not.toContainText("shared review");
   await expect(history).not.toContainText("private review");
 });
@@ -269,14 +287,28 @@ test("linked history respects intermediate row permissions and masks snapshots",
 test("linked history follows current composite links and shows each event once", async ({
   page,
 }) => {
-  const { rows, history, toggle } = await openParentHistory(page);
+  const { rows, history, toggle, tableCells, recordCells } =
+    await openParentHistory(page);
+  const fullscreen = history.getByTestId("Popup.toggleFullscreen");
+  const fullWidth = await page.evaluate(() => `${window.innerWidth}px`);
+  await fullscreen.click();
   await toggle.click();
   await expect(rows).toHaveCount(6);
+  await expect(history).toHaveCSS("width", fullWidth);
+  await fullscreen.click();
+  await expect(history).not.toHaveCSS("width", fullWidth);
   await expect(rows.filter({ hasText: "shared review" })).toHaveCount(1);
   await expect(history).not.toContainText("unrelated review");
-  const record = rows.first().getByRole("cell").nth(2);
-  await expect(record).toContainText("record_links");
-  await expect(record).toContainText("id=3");
+  await expect(history.locator(".table-column-label")).toContainText([
+    "Table",
+    "Record",
+  ]);
+  await expect(tableCells.first()).toHaveText("Record Links");
+  const reviews = tableCells.filter({ hasText: "Review notes" });
+  await expect(reviews.locator("svg")).toHaveCount(2);
+  await expect(recordCells.first()).toHaveText("id=3");
+  await expect(recordCells).toContainText(["shared review", "linked parent"]);
+  await expect(recordCells.last()).toContainText("linked · 2");
   await expect(history.getByTestId("Pagination.lastPage")).toHaveCount(0);
   const setPageSize = async (size: number) => {
     await history.getByTestId("Pagination.pageSize").click();
@@ -319,7 +351,11 @@ test("linked history follows current composite links and shows each event once",
   const client = await deployment.connectProjectAs(unnamedActorUsername);
   try {
     await client.db.reviews!.update!({ id: 10 }, { note: "reviewed again" });
-    await expect(rows.first()).toContainText("reviewed again");
+    await expect(recordCells.first()).toHaveText("reviewed again");
+    await expect(recordCells).toContainText([
+      "reviewed again",
+      "shared review",
+    ]);
     await expect(rows.filter({ hasText: "reviewed again" })).toHaveCount(1);
     await client.db.record_links!.update!({ id: 3 }, { tenant_id: "a" });
     await expect(rows.last()).toContainText("linked parent");
@@ -349,9 +385,17 @@ test("history is scoped to the row, newest first, live, and read-only", async ({
   await expect(formTitle).toHaveText("updated");
   await form.getByTestId("AuditTrail.open").click();
   const history = page.getByRole("dialog").filter({ hasText: "History ·" });
-  const historyTitle = history.getByTestId("SmartForm.header.tableIconAndName");
+  const historyHeader = history.getByTestId("Popup.header");
+  const historyTitle = historyHeader.getByRole("heading", { level: 4 });
+  const historySubtitle = historyHeader.getByRole("heading", { level: 6 });
   await expect(historyTitle).toHaveText(await formTitle.innerText());
-  await expect(historyTitle.locator("svg")).toHaveCount(1);
+  await expect(historySubtitle).toHaveText("History · Records");
+  expect((await historySubtitle.boundingBox())?.x).toBe(
+    (await historyTitle.boundingBox())?.x,
+  );
+  expect(
+    await historyHeader.locator("svg path").first().getAttribute("d"),
+  ).toBe(await formTitle.locator("svg path").getAttribute("d"));
   await expect(history.getByTestId("AuditTrail.open")).toHaveCount(0);
   await expect(history.getByTitle("Show card")).toHaveCount(0);
   const rows = history.getByTestId("TableBody").getByRole("row");
@@ -389,9 +433,7 @@ test("history is scoped to the row, newest first, live, and read-only", async ({
   await expect(history.getByTestId("SmartForm.delete")).toHaveCount(0);
 
   /* Header search and suggestions stay scoped to this record's history. */
-  const search = history
-    .getByTestId("Popup.header")
-    .getByTestId("SearchList.Input");
+  const search = historyHeader.getByTestId("SearchList.Input");
   /* Configured columns exclude hidden table names and unrelated users. */
   for (const term of ["records", "admin"]) {
     await search.fill(term);
@@ -598,8 +640,8 @@ test("card history stays on the original record after realtime deletion", async 
     await client.db.records!.delete!({ tenant_id: "b", id: 1 });
     await expect(card).toHaveCount(0);
     await expect(
-      history.getByTestId("SmartForm.header.tableIconAndName"),
-    ).toHaveText("other tenant");
+      history.getByRole("heading", { name: "other tenant" }),
+    ).toBeVisible();
     await expect(historyRows).toHaveCount(1);
     await history.getByTitle("Click to expand/collapse").click();
     await history.getByTestId("FilterWrapper.deleteFilter").click();
