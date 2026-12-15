@@ -94,7 +94,7 @@ export const RecordSummary = <Column extends RecordSummaryColumn>({
           content_type="image"
         />
       : compact && table.icon ?
-        <SvgIcon icon={table.icon} size={20} className="text-2" />
+        <SvgIcon icon={table.icon} size="button" className="text-2" />
       : null}
       <HeaderLayout
         className={compact ? "f-1 max-w-fit gap-p5" : "f-1 min-w-0 gap-p25"}

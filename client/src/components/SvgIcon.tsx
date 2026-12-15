@@ -1,9 +1,10 @@
-import { useIsMounted, usePromise } from "prostgles-client";
+import { usePromise } from "prostgles-client";
 import React, { useEffect, useState } from "react";
 import sanitizeHtml from "sanitize-html";
 import { classOverride, type DivProps } from "./Flex";
 
 export const cachedSvgs = new Map<string, string>();
+const pendingSvgs = new Map<string, Promise<string>>();
 
 export const fetchNamedSVG = async (iconName: string) => {
   const iconNameContainsOnlyLettersAndMaybeEndWithDigits =
@@ -14,12 +15,7 @@ export const fetchNamedSVG = async (iconName: string) => {
     );
     return;
   }
-  const iconPath = `/icons/${iconName}.svg`;
-  const cached = cachedSvgs.get(iconPath);
-  if (cachedSvgs.has(iconPath)) {
-    return cached;
-  }
-  return fetchIconAndCache(iconPath, undefined);
+  return getIcon(iconName);
 };
 
 const getIconPath = (icon: string) => `/icons/${icon}.svg`;
@@ -35,9 +31,8 @@ export const SvgIcon = ({
   fallbackIcon?: string;
   className?: string;
   style?: React.CSSProperties;
-  size?: number;
+  size?: number | "button";
 }) => {
-  const getIsMounted = useIsMounted();
   const iconPath = getIconPath(icon);
   const fallbackIconPath = fallbackIcon ? getIconPath(fallbackIcon) : undefined;
   const [svg, setSvg] = useState(
@@ -45,15 +40,18 @@ export const SvgIcon = ({
       (fallbackIconPath && cachedSvgs.get(fallbackIconPath)),
   );
   useEffect(() => {
-    void fetchIconAndCache(iconPath, fallbackIconPath).then((fetchedSvg) => {
-      if (!getIsMounted()) {
-        return;
+    let cancelled = false;
+    void getIcon(icon, fallbackIcon).then((fetchedSvg) => {
+      if (!cancelled) {
+        setSvg(fetchedSvg);
       }
-      setSvg(fetchedSvg);
     });
-  }, [iconPath, getIsMounted, icon, fallbackIconPath]);
+    return () => {
+      cancelled = true;
+    };
+  }, [icon, fallbackIcon]);
 
-  const sizePx = `${size || 24}px`;
+  const sizePx = `${size === "button" ? 16 : size || 24}px`;
   return (
     <div
       className={classOverride("f-0", className)}
@@ -66,17 +64,38 @@ export const SvgIcon = ({
     />
   );
 };
-const fetchIconAndCache = async (
-  iconPath: string,
-  fallbackIcon: string | undefined,
+
+export const getIcon = async (
+  icon: string,
+  fallbackIcon?: string,
 ): Promise<string> => {
+  const iconPath = getIconPath(icon);
+  const cached = cachedSvgs.get(iconPath);
+  if (cached !== undefined) {
+    return cached;
+  }
+
+  let request = pendingSvgs.get(iconPath);
+  if (!request) {
+    request = fetchIconAndCache(iconPath);
+    pendingSvgs.set(iconPath, request);
+  }
+
+  try {
+    return await request;
+  } catch (error) {
+    if (fallbackIcon) {
+      return getIcon(fallbackIcon);
+    }
+    console.error(`Error fetching SVG icon at ${iconPath}:`, error);
+    return "";
+  }
+};
+
+const fetchIconAndCache = async (iconPath: string) => {
   try {
     const res = await fetch(iconPath);
-
     if (!res.ok) {
-      if (fallbackIcon) {
-        return fetchIconAndCache(fallbackIcon, undefined);
-      }
       throw new Error(`${res.status} ${res.statusText}`);
     }
 
@@ -95,19 +114,9 @@ const fetchIconAndCache = async (
 
     cachedSvgs.set(iconPath, svg);
     return svg;
-  } catch (error) {
-    console.error(`Error fetching SVG icon at ${iconPath}:`, error);
-    return "";
+  } finally {
+    pendingSvgs.delete(iconPath);
   }
-};
-
-export const getIcon = async (icon: string) => {
-  const iconPath = `/icons/${icon}.svg`;
-  if (!cachedSvgs.has(iconPath)) {
-    const res = await fetchIconAndCache(iconPath, undefined);
-    return res;
-  }
-  return cachedSvgs.get(iconPath)!;
 };
 
 type SvgIconFromURLProps = DivProps & {

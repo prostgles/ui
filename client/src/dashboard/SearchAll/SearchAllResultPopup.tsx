@@ -65,8 +65,26 @@ const SearchAllFilePopup = ({
 }) => {
   const { url, withCredentials } = useMediaFile({ fileId });
   const sourceUrl = url && new URL(url);
-  if (sourceUrl && version)
+  if (sourceUrl && version) {
     sourceUrl.searchParams.set("version", String(version));
+  }
+  if (
+    sourceUrl &&
+    (contentType === "application/pdf" || name?.toLowerCase().endsWith(".pdf"))
+  ) {
+    return (
+      <PdfViewerWithFileTableContext
+        url={sourceUrl.href}
+        defaultPage={page}
+        withCredentials={withCredentials}
+        fileId={fileId}
+        context={undefined}
+        defaultSearch={searchTerm}
+        fallbackTitle={name}
+        onClose={onClose}
+      />
+    );
+  }
   return (
     <Popup
       title={name}
@@ -74,24 +92,13 @@ const SearchAllFilePopup = ({
       contentClassName="p-0 o-hidden flex-col"
       onClose={onClose}
     >
-      {sourceUrl &&
-        ((
-          contentType === "application/pdf" ||
-          name?.toLowerCase().endsWith(".pdf")
-        ) ?
-          <PdfViewerWithFileTableContext
-            url={sourceUrl.href}
-            defaultPage={page}
-            withCredentials={withCredentials}
-            fileId={fileId}
-            context={undefined}
-            defaultSearch={searchTerm}
-          />
-        : <MediaViewer
-            url={sourceUrl.href}
-            name={name}
-            content_type={contentType}
-          />)}
+      {sourceUrl && (
+        <MediaViewer
+          url={sourceUrl.href}
+          name={name}
+          content_type={contentType}
+        />
+      )}
     </Popup>
   );
 };

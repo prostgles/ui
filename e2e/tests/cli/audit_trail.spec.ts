@@ -353,7 +353,7 @@ test("history is scoped to the row, newest first, live, and read-only", async ({
   await expect(historyTitle).toHaveText(await formTitle.innerText());
   await expect(historyTitle.locator("svg")).toHaveCount(1);
   await expect(history.getByTestId("AuditTrail.open")).toHaveCount(0);
-  await expect(history.getByTitle("Show as markdown")).toHaveCount(0);
+  await expect(history.getByTitle("Show card")).toHaveCount(0);
   const rows = history.getByTestId("TableBody").getByRole("row");
   await expect(history.locator(".table-column-label")).toHaveText([
     "Time",

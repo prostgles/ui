@@ -1,4 +1,3 @@
-import * as pdfjsLib from "pdfjs-dist";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Btn from "@components/Btn";
 import { DEFAULT_ANNOTATION_COLOR } from "@common/managedTableSchema";
@@ -21,15 +20,9 @@ import type { DoclingDocument } from "src/dashboard/AskLLM/Chat/AskLLMChatMessag
 import { PdfViewerDoclingTextOverlay } from "./PdfViewerDoclingTextOverlay";
 import { getTextHighlightRects } from "./PdfViewerHighlights/getTextHighlightRects";
 
-pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  "pdfjs-dist/build/pdf.worker.min.mjs",
-  import.meta.url,
-).toString();
-
 export type PdfViewerProps = {
   url: string;
   headerControlsTarget?: HTMLDivElement | null;
-  scale?: number;
   highlights?: Highlight[];
   activeHighlightId?: Highlight["id"];
   hoveredHighlightId?: Highlight["id"];
@@ -51,7 +44,6 @@ export type PdfViewerProps = {
 export const PdfViewer = ({
   url,
   headerControlsTarget,
-  scale = 1.5,
   highlights = [],
   activeHighlightId,
   hoveredHighlightId,
@@ -68,12 +60,13 @@ export const PdfViewer = ({
   defaultSearch,
 }: PdfViewerProps) => {
   const [continuousScroll, setContinuousScroll] = useState(true);
+  const [zoom, setZoom] = useState(1);
   const {
     isRendering,
     setCurrentPage,
     currentPage,
     activeTooltip,
-    pageHostRef,
+    setPageHost,
     pageElement,
     error,
     handleClick,
@@ -90,7 +83,7 @@ export const PdfViewer = ({
     continuousScroll,
     defaultPage,
     url,
-    scale,
+    zoom,
     highlights,
     activeHighlightId,
     onHoverHighlight,
@@ -199,6 +192,8 @@ export const PdfViewer = ({
           isRendering={isRendering}
           continuousScroll={continuousScroll}
           setContinuousScroll={setContinuousScroll}
+          zoom={zoom}
+          setZoom={setZoom}
           onPageChange={setCurrentPage}
           renderedPages={renderedPages}
           pdfDocument={pdfDocument}
@@ -259,9 +254,8 @@ export const PdfViewer = ({
             }}
           >
             <div
-              ref={pageHostRef}
-              className={`pdfViewer removePageBorders ${continuousScroll ? "pdf-viewer__continuous" : "singlePageView"}`}
-              style={{ display: "block", padding: "1em", width: "fit-content" }}
+              ref={setPageHost}
+              className="pdfViewer"
               onPointerMove={handlePointerMove}
               onPointerUp={(event) => {
                 handlePointerUp();
@@ -288,7 +282,7 @@ export const PdfViewer = ({
               <PdfViewerDoclingTextOverlay
                 currentPage={page}
                 doclingDocument={doclingDocument}
-                pageElement={overlayElement ?? pageElement}
+                pageElement={overlayElement}
                 viewport={viewport}
               />
             )}
@@ -315,7 +309,7 @@ export const PdfViewer = ({
               }
               activeHighlightId={activeHighlightId}
               hoveredHighlightId={hoveredHighlightId}
-              pageElement={overlayElement ?? pageElement}
+              pageElement={overlayElement}
               viewport={viewport}
               potentialHighlight={
                 potentialHighlight?.page === page ? potentialHighlight : null

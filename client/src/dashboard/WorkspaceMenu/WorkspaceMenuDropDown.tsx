@@ -41,7 +41,7 @@ export const WorkspaceMenuDropDown = (props: WorkspaceMenuContentProps) => {
               <span className="text-ellipsis">{workspace.name}</span>
             </>
           }
-          style={{ fontSize: "18px" }}
+          style={{ fontSize: "18px", lineHeight: "normal" }}
         />
       )}
       contentStyle={{

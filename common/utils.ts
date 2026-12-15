@@ -408,6 +408,7 @@ export const getWebAppTestsPath = (connectionId: string) =>
   `${ROUTES.PLAYWRIGHT_REPORT}/${connectionId}`;
 
 export const API_ENDPOINTS = {
+  ERRORS: "/_errors",
   REST: "/rest-api",
   WS_DB: "/ws-api",
   WS_DBS: "/ws-api-dbs",

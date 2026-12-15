@@ -53,6 +53,14 @@ export const envNames = {
   dockerPort: "PROSTGLES_DOCKER_PORT",
   /** Password for the generated Compose deployment's PostgreSQL container. */
   dockerDbPassword: "PROSTGLES_DOCKER_DB_PASSWORD",
+  /** Optional error reporting for CLI apps. */
+  sentryDsn: "PROSTGLES_SENTRY_DSN",
+  glitchTipUrl: "PROSTGLES_GLITCHTIP_URL",
+  glitchTipIp: "PROSTGLES_GLITCHTIP_IP",
+  glitchTipPort: "PROSTGLES_GLITCHTIP_PORT",
+  glitchTipRetentionDays: "PROSTGLES_GLITCHTIP_RETENTION_DAYS",
+  glitchTipSecretKey: "PROSTGLES_GLITCHTIP_SECRET_KEY",
+  glitchTipDbPassword: "PROSTGLES_GLITCHTIP_DB_PASSWORD",
   /** Unix socket path used by the UI to contact the Docker broker. */
   brokerSocket: "PROSTGLES_BROKER_SOCKET",
   /** Marks the Docker broker process. */

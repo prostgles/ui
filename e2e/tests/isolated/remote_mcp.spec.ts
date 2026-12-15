@@ -26,10 +26,12 @@ const imageName = "mcp-keycloak";
 test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
 
 test.beforeAll("Build the mock MCP image", () => {
+  const buildTimeout = 10 * 60_000;
+  test.setTimeout(buildTimeout);
   execFileSync(
     "docker",
     ["build", "-t", imageName, "./e2e/tests/testAskLLM/mockRemoteMcp"],
-    { cwd: ROOT_DIR, stdio: "inherit", timeout: test.info().project.timeout },
+    { cwd: ROOT_DIR, stdio: "inherit", timeout: buildTimeout },
   );
 });
 

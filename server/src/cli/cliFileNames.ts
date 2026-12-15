@@ -18,6 +18,7 @@ export const cliFileNames = {
 export type CliFileName = (typeof cliFileNames)[keyof typeof cliFileNames];
 
 export const brokerComposeFileName = "broker.compose.yml";
+export const browserSourceMapsFile = "browserSourceMaps.json";
 export const cliServicesSourceDir = "src/services";
 export const cliServicesBuildDir = `build/${cliServicesSourceDir}`;
 

@@ -1,11 +1,35 @@
 import { strict as assert } from "node:assert";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import type { EventInfo } from "prostgles-server/dist/Logging";
-import {
-  serialiseTestLog,
-  shouldLogTestEvent,
-} from "./serialiseTestLog";
+import { serialiseTestLog, shouldLogTestEvent } from "./serialiseTestLog";
 import { getTestLogFiles } from "./testLogFiles";
+import { createTestLogger } from "./testLogger";
+
+void test("flushing test logs writes queued function and job failures in order", async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), "prostgles-logs-"));
+  context.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "logs", "events.log");
+  const logger = createTestLogger(path);
+  const failures = [
+    { type: "function", operationName: "submit", error: "submit failed" },
+    { type: "job", operationName: "process", error: "process failed" },
+  ] satisfies EventInfo[];
+
+  for (const event of failures) {
+    logger.add(event, "connection-id");
+    void logger.flush();
+  }
+  await logger.flush();
+  const rows = (await readFile(path, "utf8"))
+    .trimEnd()
+    .split("\n")
+    .map((line): unknown => JSON.parse(line));
+  assert.equal(rows.length, failures.length);
+  assert.partialDeepStrictEqual(rows, failures);
+});
 
 void test("test logs retain sync, trigger, connection and transaction events", () => {
   const events = [
@@ -62,16 +86,18 @@ void test("test logs preserve trigger maps and handle circular data and bigint",
   ]);
   const data: Record<string, unknown> = { last_updated: 1790290590661n };
   data.circular = data;
-  const logged = JSON.parse(serialiseTestLog(
-    {
-      type: "syncOrSub",
-      command: "refreshTriggers",
-      triggers,
-      oldTriggers: new Map(),
-      data,
-    } as unknown as EventInfo,
-    null,
-  ));
+  const logged = JSON.parse(
+    serialiseTestLog(
+      {
+        type: "syncOrSub",
+        command: "refreshTriggers",
+        triggers,
+        oldTriggers: new Map(),
+        data,
+      } as unknown as EventInfo,
+      null,
+    ),
+  );
   assert.equal(
     logged.triggers.windows[3].condition,
     "workspace_id = 'workspace-id'",

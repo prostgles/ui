@@ -11,9 +11,10 @@ import {
 import type {
   ActiveTooltip,
   CreatedHighlight,
-  Highlight,
   HighlightRect,
+  PageHighlight,
 } from "./PdfViewerHighlights";
+import type { HighlightBlock } from "./getHighlightBlocks";
 import type { RenderedPdfPage } from "../usePdfContinuousScroll";
 import type { PdfViewerProps } from "../PdfViewer";
 import { useDebouncedCallback } from "src/hooks/useDebouncedCallback";
@@ -28,7 +29,7 @@ export const usePdfViewerHighlights = ({
   onSelectHighlight,
   onClearHighlight,
 }: {
-  renderedPages: (RenderedPdfPage & { highlights: Highlight[] })[];
+  renderedPages: (RenderedPdfPage & { highlights: PageHighlight[] })[];
   setPotentialHighlight: (highlight: CreatedHighlight | null) => void;
 } & Pick<
   PdfViewerProps,
@@ -165,7 +166,7 @@ export const usePdfViewerHighlights = ({
     const pointerX = (event.clientX - bounds.left) / clickedPage.viewport.scale;
     const pointerY = (event.clientY - bounds.top) / clickedPage.viewport.scale;
     const clickedHighlight = clickedPage.highlights.find(({ rects }) =>
-      rects.some((rect) => isPointerInRect(rect, pointerX, pointerY)),
+      rects.some((rect) => isPointerInBlock(rect, pointerX, pointerY)),
     );
     if (clickedHighlight) {
       onSelectHighlight?.(clickedHighlight.id);
@@ -209,7 +210,7 @@ export const usePdfViewerHighlights = ({
           const width = rect.width * viewport.scale;
 
           if (
-            !isPointerInRect(
+            !isPointerInBlock(
               rect,
               pointerX / viewport.scale,
               pointerY / viewport.scale,
@@ -255,15 +256,18 @@ export const usePdfViewerHighlights = ({
   };
 };
 
-const isPointerInRect = (
-  rect: HighlightRect,
+const isPointerInBlock = (
+  { lines }: HighlightBlock,
   pointerX: number,
   pointerY: number,
 ) =>
-  pointerX >= rect.x &&
-  pointerX <= rect.x + rect.width &&
-  pointerY >= rect.y &&
-  pointerY <= rect.y + rect.height;
+  lines.some(
+    ({ left, right, top, bottom }) =>
+      pointerX >= left &&
+      pointerX <= right &&
+      pointerY >= top &&
+      pointerY <= bottom,
+  );
 
 const getSelectedTextRects = (range: Range): DOMRect[] => {
   const root = range.commonAncestorContainer;

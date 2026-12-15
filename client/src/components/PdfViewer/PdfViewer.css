@@ -27,8 +27,12 @@
   box-sizing: content-box;
 }
 
-.PdfViewer .pdfViewer .page {
-  margin: 0;
+.PdfViewer .pdfViewer {
+  padding: 1em;
+}
+
+.PdfViewer .pdfViewer.removePageBorders .page {
+  margin: 0 auto;
   border: 0;
 }
 
@@ -37,7 +41,7 @@
   inset: 0;
 }
 
-.PdfViewer .pdf-viewer__continuous .page + .page {
+.PdfViewer .pdfViewer .page + .page {
   margin-top: 1em;
 }
 
@@ -62,9 +66,21 @@
 .PdfViewer .pdfViewer .pdf-viewer__highlight {
   position: absolute;
   box-sizing: border-box;
+}
+
+.pdf-viewer__highlight:empty {
   border: 1px solid currentColor;
-  border-radius: 2px;
   background-color: color-mix(in srgb, currentColor 30%, transparent);
+}
+
+.pdf-viewer__highlight > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  fill: color-mix(in srgb, currentColor 30%, transparent);
 }
 
 .pdf-viewer__content {

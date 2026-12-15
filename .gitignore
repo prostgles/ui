@@ -27,7 +27,6 @@ log.txt
 ui
 .aider*
 .env
-configs
 debug
 docs/screenshots/svgif-scenes
 docs/screenshots/videos

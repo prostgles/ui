@@ -15,12 +15,10 @@ export const validateDatabaseAccessDefinitions = async ({
   databaseAccessDefinitions,
   usedTables,
   connection_id,
-  allowEmptyTablePermissions,
 }: {
   databaseAccessDefinitions: ProxyCallDataDefinitions["definitions"]["databaseAccessDefinitions"];
   usedTables: string[];
   connection_id: string;
-  allowEmptyTablePermissions: boolean;
 }) => {
   const activeConnection =
     connectionManager.getActiveConnectionSilentFail(connection_id);
@@ -115,10 +113,7 @@ export const validateDatabaseAccessDefinitions = async ({
           ddlWithRollback: ddlStatements,
         });
         parsedDdlStatements.forEach((ps) => {
-          if (
-            !tablePermissionsTableNames.has(ps.escapedTableName) &&
-            !allowEmptyTablePermissions
-          ) {
+          if (!tablePermissionsTableNames.has(ps.escapedTableName)) {
             throw new Error(
               `Table "${ps.escapedTableName}" from ddlStatements not found in tablePermissions: \n${JSON.stringify(ps.statementText)}`,
             );

@@ -48,8 +48,6 @@ export const MediaViewerContent = ({
     knownFileId ? { fileId: knownFileId } : { url: urlInfo?.validated },
   );
   const [expandedDocUrl, setExpandedDocUrl] = useState<string>();
-  const [pdfHeaderControlsTarget, setPdfHeaderControlsTarget] =
-    useState<HTMLDivElement | null>(null);
   if (!urlInfo) return null;
 
   const { validated: url, type = "", content_type } = urlInfo;
@@ -106,7 +104,7 @@ export const MediaViewerContent = ({
     } else if (inlineType === "audio") {
       mediaContent = <audio {...commonProps} controls src={url} />;
     } else if (!isFocused && url) {
-      const isPdf = content_type === "application/pdf";
+      const closeDocument = () => setExpandedDocUrl(undefined);
       const fileIconInfo = getFileIconInfo(url, content_type);
       mediaContent = (
         <FlexCol className="f-0 gap-p25 max-w-full">
@@ -138,49 +136,44 @@ export const MediaViewerContent = ({
             }}
             children={
               variant === "button" ? "Preview"
-              : variant === "thumbnail" ? undefined : (
-                title ||
+              : variant === "thumbnail" ?
+                undefined
+              : title ||
                 (urlInfo.content_type ? content_type : (
                   urlInfo.forDisplay.slice(0, 100)
                 ))
-              )
+
             }
           />
           {content_type &&
             renderableContentTypes.includes(content_type) &&
-            expandedDocUrl === url && (
-              <Popup
+            expandedDocUrl === url &&
+            (content_type === "application/pdf" ?
+              <PdfViewerWithFileTableContext
+                url={url}
+                fileId={fileId}
+                context={context}
+                fallbackTitle={title ?? urlInfo.forDisplay}
+                onClose={closeDocument}
+                withCredentials={withCredentials}
+              />
+            : <Popup
                 title={title ?? urlInfo.forDisplay}
                 subTitle={subTitle}
-                headerRightContent={
-                  isPdf && <div ref={setPdfHeaderControlsTarget} />
-                }
                 positioning="fullscreen"
-                onClose={() => {
-                  setExpandedDocUrl(undefined);
-                }}
+                onClose={closeDocument}
                 contentClassName="p-0"
               >
-                {isPdf ?
-                  <PdfViewerWithFileTableContext
-                    url={url}
-                    fileId={fileId}
-                    context={context}
-                    headerControlsTarget={pdfHeaderControlsTarget}
-                    withCredentials={withCredentials}
-                  />
-                : <iframe
-                    src={url}
-                    style={{
-                      minHeight: 0,
-                      flex: 1,
-                      width: "100%",
-                      border: "none",
-                    }}
-                  ></iframe>
-                }
-              </Popup>
-            )}
+                <iframe
+                  src={url}
+                  style={{
+                    minHeight: 0,
+                    flex: 1,
+                    width: "100%",
+                    border: "none",
+                  }}
+                />
+              </Popup>)}
         </FlexCol>
       );
     }

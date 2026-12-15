@@ -4,6 +4,7 @@ import { getSerialisableError, includes, isEqual } from "prostgles-types";
 import type { ReactNode } from "react";
 import React from "react";
 import type { TestSelectors } from "../Testing";
+import { reportReactError } from "../errorReporting";
 import { isEmpty, scrollIntoViewIfNeeded } from "../utils/utils";
 import Btn from "./Btn";
 import { classOverride, FlexCol, FlexRow } from "./Flex";
@@ -141,6 +142,7 @@ export class ErrorTrap extends React.Component<
   };
 
   componentDidCatch(error, errorInfo) {
+    reportReactError?.(error);
     this.setState({ error, errorInfo });
   }
 

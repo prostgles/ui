@@ -7,18 +7,16 @@ import { randomBytes } from "node:crypto";
 import { startTemporaryDatabases } from "./startTemporaryDatabases";
 import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "fs";
 import path from "path";
-import { compileSchemaConfigProject } from "../ConnectionManager/compileSchemaConfigProject";
 import {
   generatedFolderName,
   saveCliComposeFiles,
   saveCliTemplateFiles,
   srcFolderName,
 } from "./cliTemplateFiles";
-import { ensureCliDatabases } from "./ensureCliDatabases";
 import { upgradeCli } from "./upgradeCli";
-import { getCliDatabaseConfig } from "./getCliDatabaseConfig";
 import { getConfigEnvironment } from "./getConfigEnvironment";
 import { logTimedStep } from "../utils/logTimedStep";
+import { reportStartupError } from "./cliErrorReporting";
 
 const usage = `Usage:
   prostgles create <directory> [--skip-install]
@@ -95,7 +93,10 @@ const initialiseCompose = async (configPath: string) => {
   );
 };
 
-const validateEnvironmentSetup = (configPath: string) => {
+const validateEnvironmentSetup = async (
+  configPath: string,
+  environment: NodeJS.ProcessEnv,
+) => {
   const environmentFile = path.join(configPath, ".env");
   if (!existsSync(environmentFile)) {
     console.warn(
@@ -103,9 +104,8 @@ const validateEnvironmentSetup = (configPath: string) => {
     );
   }
 
-  const environment = getConfigEnvironment(configPath);
+  const { getCliDatabaseConfig } = await import("./getCliDatabaseConfig");
   getCliDatabaseConfig(environment);
-  return environment;
 };
 
 const serverEntryPath = path.join(__dirname, "..", "cliServer.js");
@@ -137,10 +137,17 @@ const watchConfig = (configPath: string, onChange: () => void) => {
   return () => watchers.forEach((watcher) => watcher.close());
 };
 
-const run = async (configPath: string, isDev: boolean, temporary: boolean) => {
-  const configuredEnvironment =
-    temporary ? undefined : validateEnvironmentSetup(configPath);
-  const environment = configuredEnvironment ?? getConfigEnvironment(configPath);
+const run = async (
+  configPath: string,
+  isDev: boolean,
+  temporary: boolean,
+  environment: NodeJS.ProcessEnv,
+) => {
+  if (!temporary) {
+    await validateEnvironmentSetup(configPath, environment);
+  }
+  const { compileSchemaConfigProject } =
+    await import("../ConnectionManager/compileSchemaConfigProject");
   mkdirSync(path.join(configPath, generatedFolderName), { recursive: true });
   await compileSchemaConfigProject(configPath);
   const shutdown = new AbortController();
@@ -178,8 +185,9 @@ const run = async (configPath: string, isDev: boolean, temporary: boolean) => {
     console.log(
       "Using temporary databases. Data is deleted when this command stops.",
     );
-  } else if (configuredEnvironment) {
-    await ensureCliDatabases(configuredEnvironment);
+  } else {
+    const { ensureCliDatabases } = await import("./ensureCliDatabases");
+    await ensureCliDatabases(environment);
   }
   finishDatabaseSetup();
   let server: ChildProcess | undefined;
@@ -287,11 +295,25 @@ const main = async () => {
     return;
   }
   if (command === "dev" || command === "start") {
-    await run(
-      getConfigPath(args),
-      command === "dev",
-      args.includes("--temp-db"),
-    );
+    const configPath = getConfigPath(args);
+    const temporary = args.includes("--temp-db");
+    const environment = getConfigEnvironment(configPath);
+    if (temporary) {
+      environment[envNames.sentryDsn] = "";
+    }
+    const dsn = environment[envNames.sentryDsn];
+    if (dsn) {
+      /* Node only maps modules loaded after this point. */
+      process.setSourceMapsEnabled(true);
+    }
+    try {
+      await run(configPath, command === "dev", temporary, environment);
+    } catch (error) {
+      if (dsn) {
+        await reportStartupError(error, dsn);
+      }
+      throw error;
+    }
     return;
   }
   throw new Error(usage);

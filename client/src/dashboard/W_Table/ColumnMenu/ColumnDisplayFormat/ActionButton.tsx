@@ -58,7 +58,7 @@ export const ActionButton = (
           loading={values.isLoading ? "allow-clicking" : false}
           title={text}
           aria-label={isIconOnly ? text : undefined}
-          iconNode={icon ? <SvgIcon icon={icon} size={16} /> : undefined}
+          iconNode={icon ? <SvgIcon icon={icon} size="button" /> : undefined}
           disabledInfo={state ? state.buttonDisabledInfo : values.disabledInfo}
           onClickPromiseMode="noTickIcon"
           onClickPromise={async (event) => {

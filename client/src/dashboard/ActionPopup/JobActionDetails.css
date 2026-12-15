@@ -8,6 +8,11 @@
   padding: 1.25em 0.875em 0.75em 1.25em;
 }
 
+.JobActionDetails .SmartCardHeader .btn {
+  white-space: normal;
+  text-align: inherit;
+}
+
 .JobActionDetails .SmartCardIcon {
   border-radius: 0.7em;
   background: var(--faded-indigo);

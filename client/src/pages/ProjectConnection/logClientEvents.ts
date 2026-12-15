@@ -1,7 +1,9 @@
+import { CLIENT_LOGS_KEY, PERSISTED_CLIENT_LOGS_KEY } from "@common/constants";
 import {
-  CLIENT_LOGS_KEY,
-  PERSISTED_CLIENT_LOGS_KEY,
-} from "@common/constants";
+  excludedTableCommands,
+  getOversizedLogPreview,
+  stringifyTestLog,
+} from "@common/testLog";
 import type { UseProstglesClientProps } from "prostgles-client";
 import { getSerialisableError, omitKeys } from "prostgles-types";
 import { isPlaywrightTest } from "src/i18n/i18nUtils";
@@ -14,15 +16,6 @@ import {
 /** Add logs to window */
 const maxClientLogBytes = 5_000_000;
 const maxClientLogEntries = 10_000;
-const maxOversizedEventPreviewChars = 10_000;
-const excludedTableCommands = new Set([
-  "count",
-  "find",
-  "findOne",
-  "getColumns",
-  "getInfo",
-  "size",
-]);
 const clientLogLimits = {
   maxBytes: maxClientLogBytes,
   maxEntries: maxClientLogEntries,
@@ -88,7 +81,7 @@ const serialiseClientEvent = (
 ) => {
   const created = new Date().toISOString();
   try {
-    const serialisedEvent = stringifyClientLog({
+    const serialisedEvent = stringifyTestLog({
       ...ev,
       created,
       ...(ev.type === "sync" && {
@@ -96,19 +89,19 @@ const serialiseClientEvent = (
       }),
     });
     const originalBytes = getClientLogBytes(serialisedEvent);
-    if (originalBytes <= maxClientLogBytes) return serialisedEvent;
-    return stringifyClientLog({
+    if (originalBytes <= maxClientLogBytes) {
+      return serialisedEvent;
+    }
+    return stringifyTestLog({
       created,
       type: "clientLog",
-      command: "oversizedEventOmitted",
+      ...getOversizedLogPreview(serialisedEvent, originalBytes),
       eventType: ev.type,
       eventCommand: "command" in ev ? ev.command : undefined,
       tableName: "tableName" in ev ? ev.tableName : undefined,
-      originalBytes,
-      truncatedText: serialisedEvent.slice(0, maxOversizedEventPreviewChars),
     });
   } catch (error) {
-    return stringifyClientLog({
+    return stringifyTestLog({
       created,
       type: "clientLog",
       command: "serializationError",
@@ -117,23 +110,6 @@ const serialiseClientEvent = (
       error: getSerialisableError(error, true),
     });
   }
-};
-
-const stringifyClientLog = (value: object) => {
-  const seen = new WeakSet<object>();
-  return JSON.stringify(value, (_key, childValue: unknown) => {
-    if (typeof childValue === "bigint") return childValue.toString();
-    if (typeof childValue !== "object" || childValue === null) {
-      return childValue;
-    }
-    if (seen.has(childValue)) return "[Circular]";
-    seen.add(childValue);
-    if (childValue instanceof Map) return Object.fromEntries(childValue);
-    if (childValue instanceof Error) {
-      return getSerialisableError(childValue, true);
-    }
-    return childValue;
-  });
 };
 
 const shouldLogClientEvent = (

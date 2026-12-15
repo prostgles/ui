@@ -36,7 +36,7 @@ export const Pagination = (props: PaginationProps) => {
     disabled = false,
     pageCountInfo,
   } = props;
-  const onPageChange = (newPage) => {
+  const onPageChange = (newPage: number) => {
     if (zeroBasedPage !== newPage) onPC?.(newPage);
   };
 
@@ -92,7 +92,6 @@ export const Pagination = (props: PaginationProps) => {
         data-command="Pagination.firstPage"
         iconPath={mdiPageFirst}
         disabledInfo={noPrevMessage}
-        size="default"
         onClick={() => {
           onPageChange(0);
         }}
@@ -101,7 +100,6 @@ export const Pagination = (props: PaginationProps) => {
         data-command="Pagination.prevPage"
         iconPath={mdiChevronLeft}
         disabledInfo={noPrevMessage}
-        size="default"
         onClick={() => {
           onPageChange(Math.max(0, zeroBasedPage - 1));
         }}
@@ -130,7 +128,6 @@ export const Pagination = (props: PaginationProps) => {
         data-command="Pagination.nextPage"
         iconPath={mdiChevronRight}
         disabledInfo={noNextMessage}
-        size="default"
         onClick={() => {
           onPageChange(Math.min(maxPage, zeroBasedPage + 1));
         }}
@@ -140,7 +137,6 @@ export const Pagination = (props: PaginationProps) => {
           data-command="Pagination.lastPage"
           iconPath={mdiPageLast}
           disabledInfo={noNextMessage}
-          size="default"
           onClick={() => {
             onPageChange(maxPage);
           }}

@@ -32,9 +32,9 @@ export const useDBSClient = (
       onDebug: logClientEvents,
       onReconnect: () => {
         onDisconnect(false);
-        if (window.location.pathname.startsWith(ROUTES.CONNECTIONS + "/")) {
-          void pageReload("sync reconnect bug");
-        }
+        // if (window.location.pathname.startsWith(ROUTES.CONNECTIONS + "/")) {
+        //   void pageReload("sync reconnect bug");
+        // }
       },
     };
     return clientProps;

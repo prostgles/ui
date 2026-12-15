@@ -66,6 +66,7 @@ const getLoader = () => {
       loader: "ts-loader",
       exclude: /node_modules/,
       options: {
+        compilerOptions: { sourceMap: true },
         projectReferences: true,
         transpileOnly: true,
       },
@@ -167,13 +168,11 @@ module.exports = {
       },
       {
         test: /\.css$/,
-        include: MONACO_DIR,
-        use: ["style-loader", "css-loader"],
-      },
-      {
-        test: /\.css$/,
-        include: PDFJS_DIR,
-        use: ["style-loader", "css-loader"],
+        include: [MONACO_DIR, PDFJS_DIR],
+        use: [
+          "style-loader",
+          { loader: "css-loader", options: { sourceMap: false } },
+        ],
       },
       ...getLoader(),
       {

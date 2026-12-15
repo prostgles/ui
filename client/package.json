@@ -4,6 +4,7 @@
   "dependencies": {
     "@loaders.gl/core": "^4.5.5",
     "@mdi/js": "^7.4.47",
+    "@sentry/browser": "^11.27.0",
     "@types/dom-speech-recognition": "^0.0.6",
     "anser": "^2.4.0",
     "d3": "^7.9.2",

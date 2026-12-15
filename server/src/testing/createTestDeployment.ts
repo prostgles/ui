@@ -60,6 +60,8 @@ export type CreateTestDeploymentOptions<
   configId: string;
   /** Explicit PostgreSQL image override. By default DB.Dockerfile is built when present. */
   postgresImage?: string;
+  /** Explicit test collector. Never inherit a live DSN from the app. */
+  sentryDsn?: string;
   /** Output file for deployment stdout and stderr. */
   logPath?: string;
   users?: TestDeploymentUser<ClientUserType<Schemas>>[];
@@ -259,6 +261,7 @@ export const createTestDeployment = async <
   configId,
   logPath,
   postgresImage,
+  sentryDsn,
   seed,
   startupTimeoutMs = START_TIMEOUT_MS,
   users = [{ key: "admin", type: USER_TYPES.ADMIN }] as TestDeploymentUser<
@@ -304,6 +307,7 @@ export const createTestDeployment = async <
     });
   const environment: NodeJS.ProcessEnv = {
     ...configuredEnvironment,
+    [envNames.sentryDsn]: sentryDsn ?? "",
     NODE_ENV: "production",
     [envNames.adminPassword]: randomBytes(32).toString("base64url"),
     [envNames.adminUsername]: `prostgles_test_bootstrap_${randomBytes(4).toString("hex")}`,

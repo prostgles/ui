@@ -39,6 +39,8 @@ type CliTemplateOptions = {
   environmentDefaults?: {
     [envNames.adminPassword]?: string;
     [envNames.dockerDbPassword]?: string;
+    [envNames.glitchTipSecretKey]?: string;
+    [envNames.glitchTipDbPassword]?: string;
   };
 };
 
@@ -79,6 +81,8 @@ export const saveCliComposeFiles = async ({
 export const srcFolderName = "src";
 export const generatedFolderName = "generated";
 const testsFolderName = "tests";
+const glitchTipContainerPort = 8000;
+const defaultGlitchTipRetentionDays = 90;
 
 const servicesFolderName = "services";
 export const srcSubfolderNames = [
@@ -190,6 +194,7 @@ const getCliTemplateFiles = ({
             },
             rootDir: ".",
             outDir: "build",
+            sourceMap: true,
             esModuleInterop: true,
             forceConsistentCasingInFileNames: true,
             noImplicitAny: true,
@@ -368,6 +373,23 @@ const getCliTemplateFiles = ({
       # Used by compose.yaml for its private PostgreSQL instance.
       ${envNames.dockerDbPassword}=${environmentDefaults?.[envNames.dockerDbPassword] ?? randomBytes(24).toString("base64url")}
 
+      # Optional per-app error tracker. Set unique secrets in .env before deployment.
+      # Uncomment COMPOSE_PROFILES, then run docker compose up -d glitchtip.
+      # Keep the dashboard private until the first admin and project are created.
+      # COMPOSE_PROFILES=glitchtip
+      ${envNames.glitchTipSecretKey}=${environmentDefaults?.[envNames.glitchTipSecretKey] ?? randomBytes(48).toString("base64url")}
+      ${envNames.glitchTipDbPassword}=${environmentDefaults?.[envNames.glitchTipDbPassword] ?? randomBytes(24).toString("base64url")}
+      # GlitchTip cleans up old events daily. Database size remains uncapped.
+      # ${envNames.glitchTipRetentionDays}=${defaultGlitchTipRetentionDays}
+      # For a proxy on another host, bind the dashboard to the VM's private IP.
+      # ${envNames.glitchTipIp}=127.0.0.1
+      # ${envNames.glitchTipPort}=${glitchTipContainerPort}
+      # ${envNames.glitchTipUrl}=https://errors.example.com
+      # Copy only the public key and project ID from the DSN into the example below.
+      # Compose uses HTTP internally even when the dashboard uses HTTPS.
+      # Set this to enable reporting, then run docker compose up -d.
+      # ${envNames.sentryDsn}=http://PUBLIC_KEY@glitchtip:${glitchTipContainerPort}/PROJECT_ID
+
       # Optional test-only override. By default npm test builds DB.Dockerfile.
       # ${envNames.testPostgresImage}=postgis/postgis:17-3.6-alpine`,
   }) as const satisfies FolderFiles &
@@ -395,6 +417,8 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
   const { networkName, internalNetworkName } =
     getInstanceDockerNetworks(instanceId);
   const dockerDbPassword = `\${${envNames.dockerDbPassword}:?Set ${envNames.dockerDbPassword} in .env}`;
+  const glitchTipPort = `\${${envNames.glitchTipPort}:-${glitchTipContainerPort}}`;
+  const glitchTipPassword = `\${${envNames.glitchTipDbPassword}:-}`;
   const DATA_DIR = "/var/lib/prostgles";
   return {
     [cliFileNames.dbDockerfile]: readCliAsset(cliFileNames.dbDockerfile),
@@ -445,6 +469,9 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
               required: false
           environment:
             ${envNames.isDocker}: "yes"
+            ${envNames.sentryDsn}: "\${${envNames.sentryDsn}:-}"
+            ${envNames.glitchTipSecretKey}: ""
+            ${envNames.glitchTipDbPassword}: ""
             ${envNames.brokerSocket}: /run/prostgles-broker/control.sock
             ${envNames.workflowInputRoot}: "\${${envNames.workflowInputRoot}:+/workflow-inputs}"
             NODE_ENV: production
@@ -466,6 +493,48 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           networks:
             - runtime
             - internal
+            - errors
+
+        glitchtip:
+          profiles: [glitchtip]
+          image: glitchtip/glitchtip:7.0.1
+          restart: unless-stopped
+          logging:
+            driver: local
+          depends_on:
+            glitchtip-db:
+              condition: service_healthy
+          environment:
+            GLITCHTIP_URL: \${${envNames.glitchTipUrl}:-http://localhost:${glitchTipPort}}
+            GLITCHTIP_RETENTION_DAYS: \${${envNames.glitchTipRetentionDays}:-${defaultGlitchTipRetentionDays}}
+            SECRET_KEY: "\${${envNames.glitchTipSecretKey}:-}"
+            DATABASE_URL: postgres://glitchtip:${glitchTipPassword}@glitchtip-db:5432/glitchtip
+            VALKEY_URL: ""
+            ENABLE_USER_REGISTRATION: "False"
+            GLITCHTIP_ENABLE_UPTIME: "False"
+            GLITCHTIP_ENABLE_LOGS: "False"
+          ports:
+            - "\${${envNames.glitchTipIp}:-127.0.0.1}:${glitchTipPort}:${glitchTipContainerPort}"
+          networks: [errors, errors-db]
+
+        glitchtip-db:
+          profiles: [glitchtip]
+          image: postgres:17-alpine
+          command: postgres -c max_locks_per_transaction=512
+          restart: unless-stopped
+          logging:
+            driver: local
+          environment:
+            POSTGRES_USER: glitchtip
+            POSTGRES_PASSWORD: "${glitchTipPassword}"
+          healthcheck:
+            test: ["CMD", "pg_isready", "-U", "glitchtip"]
+            interval: 2s
+            timeout: 3s
+            retries: 30
+          volumes:
+            - glitchtip-database:/var/lib/postgresql/data
+          networks: [errors-db]
 
         db:
           build:
@@ -496,9 +565,13 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             o: "\${${envNames.workflowInputRoot}:+bind}"
             device: "\${${envNames.workflowInputRoot}:-}"
         database:
+        glitchtip-database:
         prostgles-data:
 
       networks:
+        errors:
+        errors-db:
+          internal: true
         runtime:
           name: ${networkName}
           driver: bridge

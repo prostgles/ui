@@ -187,7 +187,7 @@ export const ActionPopup = ({
         buttonStyle,
         jobActionValue,
         buttonStyle?.icon ?
-          { iconNode: <SvgIcon icon={buttonStyle.icon} size={16} /> }
+          { iconNode: <SvgIcon icon={buttonStyle.icon} size="button" /> }
         : { iconPath: mdiPlay },
       )}
       loading={isRunning || jobActionValue.isLoading}

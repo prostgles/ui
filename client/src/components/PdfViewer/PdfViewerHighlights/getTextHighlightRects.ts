@@ -4,41 +4,20 @@ import {
   type AnnotationTextSelection,
 } from "@common/annotationText";
 import type { PageViewport } from "pdfjs-dist";
+import { getHighlightBlocks, type HighlightBlock } from "./getHighlightBlocks";
 import type { Highlight, HighlightRect } from "./PdfViewerHighlights";
-
-const highlightPadding = 2;
 
 export const getTextHighlightRects = (
   highlight: Highlight,
   page: number,
   pageElement: HTMLDivElement,
   viewport: PageViewport,
-): HighlightRect[] =>
+): HighlightBlock[] =>
   highlight.text_selections
     .filter((selection) => selection.page === page)
-    .flatMap((selection) => {
-      const rects = getSelectionRects(selection, pageElement, viewport);
-      if (!rects.length) return [];
-
-      let left = Infinity;
-      let top = Infinity;
-      let right = -Infinity;
-      let bottom = -Infinity;
-      for (const { x, y, width, height } of rects) {
-        left = Math.min(left, x);
-        top = Math.min(top, y);
-        right = Math.max(right, x + width);
-        bottom = Math.max(bottom, y + height);
-      }
-      return [
-        {
-          x: left - highlightPadding,
-          y: top - highlightPadding,
-          width: right - left + 2 * highlightPadding,
-          height: bottom - top + 2 * highlightPadding,
-        },
-      ];
-    });
+    .flatMap((selection) =>
+      getHighlightBlocks(getSelectionRects(selection, pageElement, viewport)),
+    );
 
 const getSelectionRects = (
   selection: AnnotationTextSelection,

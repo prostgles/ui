@@ -6,10 +6,18 @@ import {
   PdfViewerSearch,
   type PdfViewerSearchProps,
 } from "./PdfViewerSearch/PdfViewerSearch";
-import { SwitchToggle } from "@components/SwitchToggle";
+import { FlexRow } from "@components/Flex";
 import type { PdfViewerProps } from "./PdfViewer";
 import Btn from "@components/Btn";
-import { mdiOcr } from "@mdi/js";
+import {
+  mdiArrowExpandHorizontal,
+  mdiMinus,
+  mdiOcr,
+  mdiPlus,
+  mdiViewAgendaOutline,
+} from "@mdi/js";
+
+const zoomStep = 0.25;
 
 type P = Omit<PdfViewerSearchProps, "currentPage"> &
   Pick<
@@ -25,6 +33,8 @@ type P = Omit<PdfViewerSearchProps, "currentPage"> &
     isRendering: boolean;
     continuousScroll: boolean;
     setContinuousScroll: (enabled: boolean) => void;
+    zoom: number;
+    setZoom: (zoom: number) => void;
     showDoclingOverlay: boolean;
     setShowDoclingOverlay: (show: boolean) => void;
   };
@@ -35,6 +45,8 @@ export const PdfViewerHeaderControls = ({
   isRendering,
   continuousScroll,
   setContinuousScroll,
+  zoom,
+  setZoom,
   numPages,
   showDoclingOverlay,
   setShowDoclingOverlay,
@@ -65,12 +77,6 @@ export const PdfViewerHeaderControls = ({
       aria-label="PDF document controls"
     >
       {topLeftControls}
-      <SwitchToggle
-        label="Continuous scroll"
-        title="Scroll through PDF pages. Turn off if performance is slow."
-        checked={continuousScroll}
-        onChange={setContinuousScroll}
-      />
       <Pagination
         className="mt-0"
         disabled={isRendering || !numPages}
@@ -84,11 +90,46 @@ export const PdfViewerHeaderControls = ({
         totalRows={numPages}
         onPageChange={(nextPage) => changePage(nextPage + 1)}
       />
-      <PdfViewerSearch
-        onPageChange={onPageChange}
-        currentPage={page}
-        {...searchProps}
-      />
+      <FlexRow className="gap-0">
+        <Btn
+          aria-label="Zoom out"
+          title="Zoom out"
+          iconPath={mdiMinus}
+          disabledInfo={zoom <= 0.5 && "Minimum zoom"}
+          onClick={() => setZoom(zoom - zoomStep)}
+        />
+        <Btn
+          aria-label="Fit width"
+          title="Fit width"
+          iconPath={mdiArrowExpandHorizontal}
+          onClick={() => setZoom(1)}
+        >
+          {Math.round(zoom * 100)}%
+        </Btn>
+        <Btn
+          aria-label="Zoom in"
+          title="Zoom in"
+          iconPath={mdiPlus}
+          disabledInfo={zoom >= 5 && "Maximum zoom"}
+          onClick={() => setZoom(zoom + zoomStep)}
+        />
+      </FlexRow>
+      <FlexRow className="gap-p5">
+        <PdfViewerSearch
+          onPageChange={onPageChange}
+          currentPage={page}
+          {...searchProps}
+        />
+        <Btn
+          aria-label="Continuous scroll"
+          aria-pressed={continuousScroll}
+          title="Continuous scroll. Turn off if performance is slow."
+          iconPath={mdiViewAgendaOutline}
+          variant={continuousScroll ? "filled" : "faded"}
+          color="action"
+          onClick={() => setContinuousScroll(!continuousScroll)}
+        />
+      </FlexRow>
       {doclingDocument && (
         <Btn
           title="Show docling overlay"

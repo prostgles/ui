@@ -7,6 +7,7 @@ import ErrorComponent from "@components/ErrorComponent";
 import { classOverride } from "@components/Flex";
 import type { JSONBSchemaCommonProps } from "@components/JSONBSchema/JSONBSchema";
 import Loading from "@components/Loader/Loading";
+import { getFileHeader } from "@components/MediaViewer/managedTableUtils";
 import type { AnyObject, ValidatedColumnInfo } from "prostgles-types";
 import { omitKeys } from "prostgles-types";
 import React, { useCallback, useState } from "react";
@@ -20,7 +21,6 @@ import { useSmartFormActions } from "./SmartFormFooter/useSmartFormActions";
 import { type NewRowDataHandler } from "./SmartFormNewRowDataHandler";
 import { SmartFormPopupWrapper } from "./SmartFormPopup/SmartFormPopupWrapper";
 import { getSmartFormHeaderText } from "./SmartFormPopup/SmartFormHeader";
-import { SmartFormViewAsMarkdown } from "./SmartFormPopup/SmartFormViewAsMarkdown";
 import { SmartFormUpperFooter } from "./SmartFormUpperFooter/SmartFormUpperFooter";
 import { useSmartForm, type SmartFormState } from "./useSmartForm";
 
@@ -206,18 +206,15 @@ const SmartFormWithNoError = ({
   state: SmartFormState;
 }) => {
   const { tableName, label, asPopup, className = "", onClose } = props;
-  const [showAsMarkdown, setShowAsMarkdown] = useState(false);
   const [showCloseConfirmation, setShowCloseConfirmation] = useState(false);
 
   const { mode, displayedColumns, errors, error, table, loading } = state;
 
   const isLoading = loading || ("loading" in mode ? mode.loading : false);
+  const currentRow = "currentRow" in mode ? mode.currentRow : undefined;
+  const fileHeader = table.isFileTable ? getFileHeader(currentRow) : undefined;
   const headerText =
-    label ??
-    getSmartFormHeaderText(
-      table,
-      "currentRow" in mode ? mode.currentRow : undefined,
-    );
+    label ?? fileHeader?.title ?? getSmartFormHeaderText(table, currentRow);
 
   const formHeader =
     asPopup ? null
@@ -263,16 +260,8 @@ const SmartFormWithNoError = ({
       maxWidth={maxWidth}
       displayedColumns={displayedColumns}
       headerText={headerText}
-      rowFilterObj={"rowFilterObj" in mode ? mode.rowFilterObj : undefined}
-      row={
-        mode.type === "view" || mode.type === "update" ?
-          mode.currentRow
-        : undefined
-      }
-      showAsMarkdown={showAsMarkdown}
-      setShowAsMarkdown={
-        state.modeType === "insert" ? undefined : setShowAsMarkdown
-      }
+      fileSubTitle={fileHeader?.subTitle}
+      mode={mode}
     >
       <div
         data-command={isLoading ? undefined : "SmartForm"}
@@ -290,16 +279,7 @@ const SmartFormWithNoError = ({
         {isLoading && <Loading variant="cover" />}
 
         {formHeader}
-        {showAsMarkdown ?
-          <SmartFormViewAsMarkdown
-            displayedColumns={state.displayedColumns}
-            currentRow={
-              state.mode.type === "view" || state.mode.type === "update" ?
-                state.mode.currentRow
-              : undefined
-            }
-          />
-        : <SmartFormFieldList {...props} {...state} />}
+        <SmartFormFieldList {...props} {...state} />
 
         <SmartFormUpperFooter {...props} {...state} />
 

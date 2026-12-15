@@ -12,6 +12,7 @@ import { DIRECTORIES } from "../electronConfig";
 import { includes } from "prostgles-types";
 import { isTesting } from "./utils";
 import { addImgToSvgProxyRoute } from "./addImgToSvgProxyRoute";
+import { cliErrorReporting } from "../cli/cliErrorReporting";
 
 export const initExpressAndIOServers = () => {
   const app = express();
@@ -39,6 +40,7 @@ export const initExpressAndIOServers = () => {
     });
   }
 
+  cliErrorReporting?.registerTunnel(app);
   app.use(json({ limit: "100mb" }));
   app.use(urlencoded({ extended: true, limit: "100mb" }));
 

@@ -22,6 +22,20 @@ export type FilesTableRow = Pick<
     docling_metadata: null | DoclingDocument;
   } & FileTableRowExtraction;
 
+/* Projects can add a title column to the managed file table. */
+export type FileHeaderRow = Partial<
+  Pick<FilesTableRow, "original_name" | "version">
+> & { title?: unknown };
+
+export const getFileHeader = (file: FileHeaderRow | undefined) => {
+  const title = typeof file?.title === "string" ? file.title.trim() : undefined;
+  const originalName = file?.original_name;
+  return {
+    title: title || originalName,
+    subTitle: title && title !== originalName ? originalName : undefined,
+  };
+};
+
 export const FILE_TABLE_SELECT = {
   id: 1,
   original_last_modified: 1,

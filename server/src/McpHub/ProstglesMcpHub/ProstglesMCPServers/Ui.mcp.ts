@@ -5,7 +5,7 @@ import {
 } from "@common/mcpUtils";
 import { getMcpToolKey, type McpToolGrant } from "@common/mcp/mcpToolAccess";
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
-import { connectionManager, type DBS } from "@src/index";
+import type { DBS } from "@src/index";
 import { statePrgl } from "@src/init/startProstgles";
 import { isEmpty, isObject, pickKeys } from "prostgles-types";
 import { getDockerMCPServerProxy } from "../../DockerSandbox/dockerMCPServerProxy/dockerMCPServerProxy";
@@ -171,28 +171,6 @@ const handler = {
           }
           return { success: true, result: agentOutput.result };
         },
-        create_tables: async ({ ddlStatements }, { connection_id }) => {
-          await validateDatabaseAccessDefinitions({
-            connection_id,
-            usedTables: [],
-            databaseAccessDefinitions: {
-              mode: "custom",
-              ddlStatements,
-              tablePermissions: {},
-            },
-            allowEmptyTablePermissions: true,
-          });
-          const connPrgl =
-            connectionManager.getActiveConnectionSilentFail(connection_id);
-          if (!connPrgl) {
-            throw new Error(`Connection with id ${connection_id} not found`);
-          }
-          if (!ddlStatements) {
-            throw new Error(`ddlStatements is required for create_tables tool`);
-          }
-          await connPrgl.prgl.sql(ddlStatements);
-          return { data: [] };
-        },
         request_tool_access: async (
           { databaseAccess, mcpServerTools },
           context,
@@ -214,7 +192,6 @@ const handler = {
             connection_id,
             usedTables: [],
             databaseAccessDefinitions: customAccess,
-            allowEmptyTablePermissions: true,
           });
           if (!mcpServerTools && !databaseAccess) {
             throw new Error(

@@ -21,7 +21,6 @@
 		"noUncheckedIndexedAccess": true,
 		"baseUrl": ".",
 		"importHelpers":true,
-		"noEmitHelpers": true,
 		"paths": {
 			"@common/*": [
 				"../common/*"

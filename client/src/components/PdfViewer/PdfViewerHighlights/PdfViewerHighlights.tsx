@@ -8,6 +8,9 @@ import type * as pdfjsLib from "pdfjs-dist";
 import React from "react";
 import { createPortal } from "react-dom";
 import type { PdfViewerProps } from "../PdfViewer";
+import type { HighlightBlock } from "./getHighlightBlocks";
+
+const cornerRadius = 2;
 
 export type HighlightRect = AnnotationRect;
 
@@ -15,16 +18,18 @@ export type Highlight = {
   id: string | number;
   page: number;
   text_selections: AnnotationTextSelection[];
-  rects: HighlightRect[];
   color: string;
   leftHandle: React.ReactNode;
   tooltip?: string;
 };
 
+export type PageHighlight = Highlight & { rects: HighlightBlock[] };
+
 export type CreatedHighlight = Omit<
   Highlight,
   "id" | "color" | "leftHandle"
 > & {
+  rects: HighlightRect[];
   text: string;
 };
 
@@ -43,7 +48,7 @@ export type PdfViewerHighlightsProps = Pick<
   viewport: pdfjsLib.PageViewport | null;
   pageElement: HTMLDivElement;
   activeTooltip: ActiveTooltip | null;
-  pageHighlights: Highlight[];
+  pageHighlights: PageHighlight[];
   potentialHighlight: CreatedHighlight | null;
   clearPotentialHighlight: () => void;
   onAddSelection?: (highlight: CreatedHighlight) => void;
@@ -106,8 +111,21 @@ export const PdfViewerHighlights = ({
                       width: rect.width * viewport.scale,
                       height: rect.height * viewport.scale,
                       color: highlight.color,
+                      borderRadius: cornerRadius,
                     }}
-                  />
+                  >
+                    {rect.lines.length > 1 && (
+                      <svg
+                        viewBox={`${rect.x} ${rect.y} ${rect.width} ${rect.height}`}
+                        aria-hidden="true"
+                      >
+                        <path
+                          d={getOutlinePath(rect, viewport.scale)}
+                          vectorEffect="non-scaling-stroke"
+                        />
+                      </svg>
+                    )}
+                  </div>
                 </React.Fragment>
               )),
             )}
@@ -182,4 +200,32 @@ export const PdfViewerHighlights = ({
         )}
     </>
   );
+};
+
+const getOutlinePath = ({ lines }: HighlightBlock, scale: number) => {
+  /* Trace the left edge down and the right edge back up. */
+  const corners = [
+    ...lines.flatMap(({ left: x, top, bottom }) => [
+      { x, y: top },
+      { x, y: bottom },
+    ]),
+    ...lines.toReversed().flatMap(({ right: x, top, bottom }) => [
+      { x, y: bottom },
+      { x, y: top },
+    ]),
+  ];
+  const radius = cornerRadius / scale;
+  const path = corners.map(({ x, y }, index) => {
+    /* Stop halfway along short steps so neighbouring curves never cross. */
+    const towards = (point: { x: number; y: number }) => {
+      const dx = point.x - x;
+      const dy = point.y - y;
+      const fraction = Math.min(0.5, radius / Math.hypot(dx, dy));
+      return `${x + dx * fraction},${y + dy * fraction}`;
+    };
+    const before = towards(corners.at(index - 1)!);
+    const after = towards(corners[(index + 1) % corners.length]!);
+    return `${index ? "L" : "M"}${before} Q${x},${y} ${after}`;
+  });
+  return `${path.join(" ")} Z`;
 };

@@ -1,3 +1,4 @@
+import { cliErrorReporting } from "../cli/cliErrorReporting";
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
@@ -319,9 +320,11 @@ export const startConnection = async function (
               onMount &&
               params.reason.type === "init"
             ) {
-              void Promise.resolve(onMount(params))
+              void Promise.resolve()
+                .then(() => onMount(params))
                 .then(setOnMountCleanup)
                 .catch((e: unknown) => {
+                  cliErrorReporting?.capture(e, "onMount");
                   void dbs.alerts.insert({
                     severity: "error",
                     message:

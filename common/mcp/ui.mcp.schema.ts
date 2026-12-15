@@ -326,31 +326,6 @@ export const uiMcpSchema = {
       },
     },
   },
-  create_tables: {
-    icon: "TablePlus",
-    mode: undefined,
-    description: fixIndent(`
-      Creates tables in the database. 
-      The user will be prompted to approve or deny access.
-      Use this tool when you need to create tables in the database. 
-      The user will then approve access if they are comfortable with it based on the table definitions and the context of the conversation.
-      Only CREATE TABLE, CREATE VIEW and CREATE INDEX statements are allowed.
-    `),
-    schema: {
-      type: {
-        ddlStatements: {
-          description:
-            "SQL DDL statements to create tables. Only CREATE TABLE, CREATE VIEW and CREATE INDEX statements are allowed.",
-          type: "string",
-        },
-      },
-    },
-    outputSchema: {
-      type: {
-        data: "unknown[]",
-      },
-    },
-  },
   create_agent: {
     icon: "RobotOutline",
     mode: "always-needs-approval" /** To prevent privilege escalation */,

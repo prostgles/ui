@@ -18,7 +18,6 @@ import { RunTypescriptInNodejs } from "./ProstglesMCPTools/RunTypescriptInNodejs
 import { CreateComponentQuickFeedbackPreview } from "./ProstglesMCPTools/Webdev/CreateComponentQuickFeedbackPreview";
 import { Markdown } from "./ProstglesMCPTools/WebSearch/Markdown";
 import { WebSearch } from "./ProstglesMCPTools/WebSearch/WebSearch";
-import { CreateTables } from "./ProstglesMCPTools/CreateTables";
 import { DatabaseToolCall } from "./ProstglesMCPTools/DatabaseToolCall";
 
 export const ProstglesMCPToolsWithUI = {
@@ -97,10 +96,6 @@ export const ProstglesMCPToolsWithUI = {
   },
   [getProstglesMCPFullToolName("documents", "get_document_text") as string]: {
     component: DoclingToolUseView,
-    displayMode: "inline",
-  },
-  [getProstglesMCPFullToolName("prostgles-ui", "create_tables") as string]: {
-    component: CreateTables,
     displayMode: "inline",
   },
   [getProstglesMCPFullToolName(

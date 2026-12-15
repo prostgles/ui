@@ -59,6 +59,61 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   );
   const resolved: unknown = JSON.parse(config);
   assert.ok(isObject(resolved) && isObject(resolved.services));
+  assert.ok(!("glitchtip" in resolved.services));
+  assert.ok(!("glitchtip-db" in resolved.services));
+  copyFileSync(
+    join(targetPath, cliFileNames.environmentExample),
+    join(targetPath, ".env"),
+  );
+  const getTrackerConfig = (env: NodeJS.ProcessEnv = {}): unknown =>
+    JSON.parse(
+      execFileSync(
+        "docker",
+        ["compose", "--profile", "glitchtip", "config", "--format", "json"],
+        { cwd: targetPath, encoding: "utf8", env: { ...process.env, ...env } },
+      ),
+    );
+  assert.partialDeepStrictEqual(getTrackerConfig(), {
+    services: {
+      glitchtip: {
+        environment: {
+          GLITCHTIP_URL: "http://localhost:8000",
+          GLITCHTIP_RETENTION_DAYS: "90",
+        },
+        logging: { driver: "local" },
+        ports: [{ host_ip: "127.0.0.1", target: 8000 }],
+      },
+      "glitchtip-db": {
+        logging: { driver: "local" },
+        networks: { "errors-db": null },
+        volumes: [{ source: "glitchtip-database" }],
+      },
+    },
+    networks: { "errors-db": { internal: true } },
+  });
+  const dashboardUrl = "https://errors.example.com";
+  const sentryDsn = "http://testkey@glitchtip:8000/42";
+  assert.partialDeepStrictEqual(
+    getTrackerConfig({
+      [envNames.glitchTipIp]: "10.241.0.2",
+      [envNames.glitchTipPort]: "8100",
+      [envNames.glitchTipUrl]: dashboardUrl,
+      [envNames.glitchTipRetentionDays]: "30",
+      [envNames.sentryDsn]: sentryDsn,
+    }),
+    {
+      services: {
+        app: { environment: { [envNames.sentryDsn]: sentryDsn } },
+        glitchtip: {
+          environment: {
+            GLITCHTIP_URL: dashboardUrl,
+            GLITCHTIP_RETENTION_DAYS: "30",
+          },
+          ports: [{ host_ip: "10.241.0.2", published: "8100", target: 8000 }],
+        },
+      },
+    },
+  );
   const workflowInputEnvironment = {
     [envNames.workflowInputRoot]: "/workflow-inputs",
   };

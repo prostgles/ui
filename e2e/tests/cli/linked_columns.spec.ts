@@ -6968,12 +6968,13 @@ test("table header manual job controls show live details and follow each returne
     const card = popup.locator(".DetailedCardPopup .SmartCard");
     const runPicker = card.getByLabel("Job run");
     const footer = popup.locator(".SmartCardFooter");
+    const start = footer.getByRole("button", { name: "Start", exact: true });
     await expect(details).toContainText("Job has not started");
     await expect(details.getByTestId("LinkedColumn.OpenRecord")).toHaveCount(0);
     await expect(runPicker).toHaveCount(0);
     await expect(popup.getByText("operation", { exact: true })).toHaveCount(0);
     await expect(popup.getByText("params", { exact: true })).toHaveCount(0);
-    await footer.getByRole("button", { name: "Start", exact: true }).click();
+    await start.click();
     await expect(details).toContainText("Refreshing users");
     await footer.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(status).toHaveAccessibleName("cancelled");
@@ -7012,7 +7013,7 @@ test("table header manual job controls show live details and follow each returne
     await runPicker.click();
     await page.getByRole("option", { name: "New run" }).click();
     await expect(details).toContainText("Job has not started");
-    await footer.getByRole("button", { name: "Start", exact: true }).click();
+    await start.click();
     await expect(status).toHaveAccessibleName("succeeded");
     await expect
       .poll(() =>
@@ -7051,12 +7052,14 @@ test("table header manual job controls show live details and follow each returne
     expect(new Set(await pastRuns.allTextContents()).size).toBe(3);
     await pastRuns.first().click();
 
-    /* Retention can expire the selected run and leave no history. */
+    /* Keep the picker open when retention expires the entire history. */
+    await runPicker.click();
+    await expect(pastRuns).toHaveCount(3);
     await expireRuns();
     await expect(details).toContainText("Job details unavailable");
-    await runPicker.click();
+    await expect(start).toBeDisabled();
     await page.getByRole("option", { name: "New run" }).click();
-    await expect(footer.getByRole("button", { name: "Start" })).toBeEnabled();
+    await expect(start).toBeEnabled();
     await popup.getByTestId("Popup.close").click();
 
     await test.step("A regular function shows JSON for a null job ID and follows a started job without resubmitting", async () => {

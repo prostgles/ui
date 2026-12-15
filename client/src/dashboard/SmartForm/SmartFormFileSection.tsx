@@ -5,9 +5,11 @@ import {
   type LocalMedia,
 } from "@components/FileInput/FileInput";
 import { FlexRowWrap } from "@components/Flex";
+import { downloadMediaFile } from "@components/MediaViewer/downloadMediaFile";
 import type { FilesTableRow } from "@components/MediaViewer/managedTableUtils";
 import { MediaViewer } from "@components/MediaViewer/MediaViewer";
-import { mdiFileReplaceOutline } from "@mdi/js";
+import { useMediaFile } from "@components/MediaViewer/useMediaFile";
+import { mdiDownload, mdiFileReplaceOutline } from "@mdi/js";
 import { getKeys, getObjectEntries, omitKeys } from "prostgles-types";
 import React, { useRef } from "react";
 import { DoclingDocumentViewerPopupBtn } from "../AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
@@ -28,6 +30,9 @@ export const SmartFormFileSection = ({
   tables,
 }: P) => {
   const replaceInput = useRef<HTMLInputElement>(null);
+  const { url, withCredentials } = useMediaFile(
+    savedRow?.id ? { fileId: savedRow.id } : { url: undefined },
+  );
   const setFile = (file: LocalMedia) => {
     if (!newRowDataHandler) return;
     const pendingRow = newRowDataHandler.getNewRow();
@@ -47,6 +52,17 @@ export const SmartFormFileSection = ({
           name={savedRow.original_name}
           content_type={savedRow.content_type}
         />
+        {url && (
+          <Btn
+            iconPath={mdiDownload}
+            variant="faded"
+            onClickPromise={() =>
+              downloadMediaFile(url, savedRow.original_name, withCredentials)
+            }
+          >
+            Download
+          </Btn>
+        )}
         <DoclingDocumentViewerPopupBtn
           fileRow={savedRow}
           db={db}

@@ -1,7 +1,4 @@
-import {
-  getSmartGroupFilter,
-  type DetailedFilterBase,
-} from "@common/filterUtils";
+import { getSmartGroupFilter, type DetailedFilter } from "@common/filterUtils";
 import { CardPopup, useCardDetails } from "./CardPopup";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import React, { useMemo } from "react";
@@ -32,7 +29,7 @@ export const DetailedCardPopup = ({
   anchorRect: DOMRectReadOnly;
   prgl: Pick<Prgl, "db" | "tables" | "methods" | "sql">;
   table: DBSchemaTableWJoins;
-  rowFilter: DetailedFilterBase[];
+  rowFilter: DetailedFilter[];
   fieldConfigs: FieldConfig[] | undefined;
   columnConfig: ColumnConfig[] | undefined;
   showEdit: boolean | undefined;

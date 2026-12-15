@@ -1,4 +1,5 @@
 process.on("unhandledRejection", (reason, p) => {
+  cliErrorReporting?.capture(reason, "unhandledRejection");
   console.trace("Unhandled Rejection at: Promise", p, "reason:", reason);
 });
 
@@ -7,7 +8,7 @@ import { envNames } from "@common/envNames";
 import inspector from "inspector";
 process.on("SIGTERM", () => {
   inspector.close();
-  void tout(1000).then(() => {
+  void (testLogger?.flush() ?? tout(1000)).then(() => {
     process.exit(0);
   });
 });
@@ -47,6 +48,8 @@ import {
   tryStartProstgles,
 } from "./init/tryStartProstgles";
 import { RUNTIME_MODE } from "./runtimeMode";
+import { cliErrorReporting, reportStartupError } from "./cli/cliErrorReporting";
+import { testLogger } from "./Logger";
 
 const { app, http, io } = initExpressAndIOServers();
 
@@ -92,6 +95,7 @@ app.get(API_ENDPOINTS.DBS, (req, res) => {
   } satisfies Record<keyof InitExtra, 1>);
   const serverState: ProstglesState = {
     ...prostglesState,
+    errorReportingEnabled: cliErrorReporting ? true : undefined,
     initState:
       /**
        * Do not send full error details to the client if it's not Electron.
@@ -280,9 +284,11 @@ export const startServer = async (
  * Otherwise it will be started from electron/main.ts
  */
 if (RUNTIME_MODE === "cli" || RUNTIME_MODE === "default") {
-  void startServer((result, dbStartupInfo) => {
+  void startServer(async (result, dbStartupInfo) => {
     if (dbStartupInfo.state === "error") {
       console.error("Failed to start prostgles", dbStartupInfo);
+      await reportStartupError(dbStartupInfo.error);
+      await testLogger?.flush();
       process.exit(1);
     }
     console.log("Server started", result, `http://localhost:${result.port}`);

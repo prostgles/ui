@@ -82,13 +82,14 @@ export const useManualJobRun = (
     );
   const jobId = selectedId ?? run?.id;
   const canStart = !!binding.operations.startOrRetry;
+  const loadingHistory = handler?.find && isLoading;
   const waitingForRun =
     selectedId !== null &&
-    handler?.find &&
-    (isLoading || (fetchSelected && selected.isLoading));
+    (loadingHistory || (fetchSelected && selected.isLoading));
   const missingSelectedRun = selectedId && !run;
+  /* Keep "New run" available while checking a selection that left the history. */
   const showSelector =
-    !!latest || (canStart && !!missingSelectedRun && !waitingForRun);
+    !!latest || (canStart && !!missingSelectedRun && !loadingHistory);
   const emptyMessage =
     waitingForRun ? "Loading job details"
     : !handler?.find || error || missingSelectedRun ? "Job details unavailable"

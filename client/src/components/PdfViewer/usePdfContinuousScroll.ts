@@ -3,38 +3,33 @@ import { AnnotationMode } from "pdfjs-dist";
 import {
   EventBus,
   PDFLinkService,
+  PDFSinglePageViewer,
   PDFViewer,
   type PDFPageView,
+  type TextLayerBuilder,
 } from "pdfjs-dist/web/pdf_viewer.mjs";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useResizeObserver } from "../ScrollFade/useResizeObserver";
 
 export type RenderedPdfPage = {
   element: HTMLDivElement;
-  overlayElement: HTMLDivElement | undefined;
+  overlayElement: HTMLDivElement;
   page: number;
   viewport: PageViewport;
 };
 
 export const usePdfContinuousScroll = ({
-  enabled,
+  continuousScroll,
   pdfDocument,
-  pageHostRef,
   currentPage,
-  scale,
+  zoom,
   onPageChange,
   onError,
 }: {
-  enabled: boolean;
+  continuousScroll: boolean;
   pdfDocument: PDFDocumentProxy | null;
-  pageHostRef: RefObject<HTMLDivElement>;
   currentPage: number;
-  scale: number;
+  zoom: number;
   onPageChange: (page: number) => void;
   onError: (error: unknown) => void;
 }) => {
@@ -42,50 +37,57 @@ export const usePdfContinuousScroll = ({
   const currentPageRef = useRef(currentPage);
   currentPageRef.current = currentPage;
   const [renderedPages, setRenderedPages] = useState<RenderedPdfPage[]>([]);
+  const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
+  const [availableWidth, setAvailableWidth] = useState(0);
+  useResizeObserver({
+    elem: pageHost,
+    onResize: ({ width }) => setAvailableWidth(width ?? 0),
+  });
+  const pageWidth = availableWidth * zoom;
+  const pageWidthRef = useRef(pageWidth);
+  useLayoutEffect(() => {
+    pageWidthRef.current = pageWidth;
+    const viewer = viewerRef.current;
+    if (viewer?.pagesCount && pageWidth) {
+      resizePages(viewer, pageWidth);
+    }
+  }, [pageWidth]);
 
   useEffect(() => {
-    const host = pageHostRef.current;
-    const container = host?.parentElement;
-    if (
-      !enabled ||
-      !pdfDocument ||
-      !host ||
-      !(container instanceof HTMLDivElement)
-    ) {
+    const container = pageHost?.parentElement;
+    if (!pdfDocument || !pageHost || !(container instanceof HTMLDivElement)) {
       return;
     }
 
     const abortController = new AbortController();
+    const { signal } = abortController;
     const eventBus = new EventBus();
-    const linkService = new PDFLinkService({ eventBus });
+    const linkService = new PDFLinkService({
+      eventBus,
+      ignoreDestinationZoom: true,
+    });
     const viewerOptions = {
       container,
-      viewer: host,
+      viewer: pageHost,
       eventBus,
       linkService,
       annotationMode: AnnotationMode.ENABLE,
       removePageBorders: true,
-      abortSignal: abortController.signal,
+      abortSignal: signal,
+    } satisfies ConstructorParameters<typeof PDFViewer>[0] & {
+      abortSignal: AbortSignal;
     };
-    const viewer = new PDFViewer(viewerOptions);
+    const Viewer = continuousScroll ? PDFViewer : PDFSinglePageViewer;
+    const viewer = new Viewer(viewerOptions);
     viewerRef.current = viewer;
-    const readyPages = new Map<number, RenderedPdfPage>();
+    /* PDF.js keeps page views but discards their text layers on eviction. */
+    const readyPages = new WeakMap<TextLayerBuilder, RenderedPdfPage>();
     const updateRenderedPages = () => {
-      const cachedPages: PDFPageView[] = Array.from(
-        viewer.getCachedPageViews(),
-      );
-      const pages = cachedPages.flatMap((pageView) => {
-        const renderedPage = readyPages.get(
-          Number(pageView.div.dataset.pageNumber),
-        );
-        return renderedPage && pageView.textLayer?.div.isConnected ?
-            [renderedPage]
-          : [];
+      const cachedPages = Array.from<PDFPageView>(viewer.getCachedPageViews());
+      const pages = cachedPages.flatMap(({ textLayer }) => {
+        const renderedPage = textLayer && readyPages.get(textLayer);
+        return renderedPage?.overlayElement.isConnected ? [renderedPage] : [];
       });
-      for (const pageNumber of readyPages.keys()) {
-        if (!pages.some(({ page }) => page === pageNumber))
-          readyPages.delete(pageNumber);
-      }
       setRenderedPages((previous) =>
         (
           previous.length === pages.length &&
@@ -95,8 +97,13 @@ export const usePdfContinuousScroll = ({
         : pages,
       );
     };
+    const fitPages = () => {
+      if (pageWidthRef.current) {
+        resizePages(viewer, pageWidthRef.current);
+      }
+    };
     const handlePagesInit = () => {
-      viewer.currentScale = scale / (96 / 72);
+      fitPages();
       viewer.currentPageNumber = Math.min(
         currentPageRef.current,
         pdfDocument.numPages,
@@ -105,12 +112,22 @@ export const usePdfContinuousScroll = ({
     const handlePageChange = ({ pageNumber }: { pageNumber: number }) => {
       onPageChange(pageNumber);
     };
-    const handleTextLayerRendered = ({ source }: { source: PDFPageView }) => {
-      const pageNumber = Number(source.div.dataset.pageNumber);
+    const handleTextLayerRendered = ({
+      source,
+      pageNumber,
+    }: {
+      source: PDFPageView;
+      pageNumber: number;
+    }) => {
+      const { textLayer } = source;
+      if (!textLayer) {
+        return;
+      }
       /* Keep React portals inside a separate node when PDF.js evicts a page. */
+      readyPages.get(textLayer)?.overlayElement.remove();
       const overlayElement = document.createElement("div");
       source.div.append(overlayElement);
-      readyPages.set(pageNumber, {
+      readyPages.set(textLayer, {
         element: source.div,
         overlayElement,
         page: pageNumber,
@@ -118,36 +135,51 @@ export const usePdfContinuousScroll = ({
       });
       updateRenderedPages();
     };
-    const handlePageRendered = ({ error }: { error?: unknown }) => {
-      if (error) onError(error);
+    const handlePageRendered = ({
+      source,
+      error,
+      isDetailView,
+    }: {
+      source: PDFPageView;
+      error?: unknown;
+      isDetailView: boolean;
+    }) => {
+      if (error) {
+        onError(error);
+      } else if (
+        !isDetailView &&
+        pageWidthRef.current &&
+        needsResize(source, pageWidthRef.current)
+      ) {
+        /* Large documents can load individual page sizes after pagesloaded. */
+        fitPages();
+      }
     };
 
-    eventBus.on("pagesinit", handlePagesInit);
-    eventBus.on("pagechanging", handlePageChange);
-    eventBus.on("textlayerrendered", handleTextLayerRendered);
-    eventBus.on("pagerendered", handlePageRendered);
-    eventBus.on("updateviewarea", updateRenderedPages);
+    eventBus.on("pagesinit", handlePagesInit, { signal });
+    eventBus.on("pagesloaded", fitPages, { signal });
+    eventBus.on("pagechanging", handlePageChange, { signal });
+    eventBus.on("textlayerrendered", handleTextLayerRendered, { signal });
+    eventBus.on("pagerendered", handlePageRendered, { signal });
+    eventBus.on("updateviewarea", updateRenderedPages, { signal });
     linkService.setViewer(viewer);
     linkService.setDocument(pdfDocument);
     viewer.setDocument(pdfDocument);
-    void (viewer.pagesPromise as Promise<void>).catch((error: unknown) => {
-      if (!abortController.signal.aborted) onError(error);
+    void Promise.resolve(viewer.pagesPromise).catch((error: unknown) => {
+      if (!signal.aborted) {
+        onError(error);
+      }
     });
 
     return () => {
-      eventBus.off("pagesinit", handlePagesInit);
-      eventBus.off("pagechanging", handlePageChange);
-      eventBus.off("textlayerrendered", handleTextLayerRendered);
-      eventBus.off("pagerendered", handlePageRendered);
-      eventBus.off("updateviewarea", updateRenderedPages);
+      abortController.abort();
       /* PDF.js accepts null to release the document, but its declaration omits it. */
       viewer.setDocument(null);
       linkService.setDocument(null);
-      abortController.abort();
       viewerRef.current = undefined;
       setRenderedPages([]);
     };
-  }, [enabled, pdfDocument, pageHostRef, scale, onPageChange, onError]);
+  }, [continuousScroll, pdfDocument, pageHost, onPageChange, onError]);
 
   useLayoutEffect(() => {
     const viewer = viewerRef.current;
@@ -156,5 +188,37 @@ export const usePdfContinuousScroll = ({
     }
   }, [currentPage]);
 
-  return enabled ? renderedPages : [];
+  return { pages: renderedPages, setPageHost };
+};
+
+const needsResize = (page: PDFPageView, width: number) =>
+  Math.abs(page.width - width) > 0.01;
+
+const resizePages = (viewer: PDFViewer, width: number) => {
+  const { container, currentPageNumber, pagesCount } = viewer;
+  const getPageView: (index: number) => PDFPageView =
+    viewer.getPageView.bind(viewer);
+  const current = getPageView(currentPageNumber - 1);
+  const { div } = current;
+  const { scrollTop, scrollLeft, clientHeight, clientWidth } = container;
+  const top = div.offsetTop - scrollTop;
+  const left = div.offsetLeft - scrollLeft;
+  const centerX = clientWidth / 2;
+  const centerY =
+    (Math.max(0, top) + Math.min(clientHeight, top + div.clientHeight)) / 2;
+  const ratio = width / current.width;
+
+  /* PDF.js initially gives every page the first page's dimensions. */
+  for (let index = 0; index < pagesCount; index++) {
+    const page = getPageView(index);
+    if (needsResize(page, width)) {
+      page.update({ scale: (page.scale * width) / page.width });
+      page.div.style.setProperty("--scale-factor", String(page.viewport.scale));
+    }
+  }
+
+  /* Keep the center of the visible part of the current page in place. */
+  container.scrollTop = div.offsetTop + (centerY - top) * ratio - centerY;
+  container.scrollLeft = div.offsetLeft + (centerX - left) * ratio - centerX;
+  viewer.update();
 };

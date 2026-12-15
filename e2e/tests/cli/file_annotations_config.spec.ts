@@ -62,6 +62,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       tableConfig: {
         files: {
           columns: {
+            title: "text",
             caption: "text",
             category: "text NOT NULL DEFAULT 'general'",
           },
@@ -238,6 +239,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       {
         data: readFileSync(join(__dirname, "../testAskLLM/sample.pdf")),
         original_name: "source.pdf",
+        title: "Transport statement",
         original_last_modified: "2024-03-15T12:30:00.000Z",
       },
       { returning: "*" },
@@ -409,12 +411,19 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       annotationsPanel.getByPlaceholder("Search 1 annotations..."),
     ).toBeVisible();
     /* File details open the source file's form and reset the toolbar toggle on close. */
+    const popupHeadings = page
+      .getByTestId("Popup.header")
+      .last()
+      .getByRole("heading");
+    const fileHeadings = ["Transport statement", "source.pdf"];
+    await expect(popupHeadings).toHaveText(fileHeadings);
     const fileDetailsButton = page
       .getByTestId("PdfViewer.toolbar")
       .getByRole("button", { name: "Show file details", exact: true });
     await fileDetailsButton.click();
     const fileDetailsForm = page.getByTestId("SmartForm");
     await expect(fileDetailsForm).toHaveAttribute("data-key", "files");
+    await expect(popupHeadings).toHaveText(fileHeadings);
     await expect(
       fileDetailsForm
         .locator('[data-key="original_name"]')
@@ -468,6 +477,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       .getByRole("button", { name: "Source excerpt", exact: true })
       .click();
     await expect(page.getByTestId("PdfViewer")).toBeVisible();
+    await expect(popupHeadings).toHaveText(fileHeadings);
     await expect(page.getByTestId("SmartForm")).toHaveCount(0);
     await expect(annotationsPanel.locator(".SmartCard.selected")).toContainText(
       "Source excerpt",
@@ -629,11 +639,12 @@ test("CLI annotations support PDF uploads without document extraction", async ({
     await expect(
       fileForm.locator('[data-key="text_extraction_metadata"]'),
     ).toHaveCount(0);
+    const fileBuffer = Buffer.from("File with custom fields");
     for (const name of ["initial.txt", "replacement.txt"]) {
       await fileForm.locator('input[type="file"]').setInputFiles({
         name,
         mimeType: "text/plain",
-        buffer: Buffer.from("File with custom fields"),
+        buffer: fileBuffer,
       });
       await expect(captionInput).toHaveValue("Custom caption");
       await expect(categoryInput).toHaveValue("general");
@@ -666,6 +677,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       exact: true,
     });
     await expect(savedFilePreview).toBeVisible();
+    await expect(popupHeadings).toHaveText([customFileFilter.original_name]);
     await expect(replaceFileButton).toBeVisible();
     const captionBounds = await fileForm
       .locator('[data-key="caption"] .form-field__hint-wrapper')
@@ -676,7 +688,24 @@ test("CLI annotations support PDF uploads without document extraction", async ({
     expect(previewBounds.x).toBeCloseTo(captionBounds.x, 0);
     expect(replaceButtonBounds.y).toBeCloseTo(previewBounds.y, 0);
     expect(replaceButtonBounds.x).toBeGreaterThan(previewBounds.x);
+
+    /* Download preserves the saved file's name and contents. */
+    const [fileDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      fileForm.getByRole("button", { name: "Download", exact: true }).click(),
+    ]);
+    expect(fileDownload.suggestedFilename()).toBe(
+      customFileFilter.original_name,
+    );
+    expect(readFileSync(await fileDownload.path())).toEqual(fileBuffer);
+
+    /* The saved card opens over the form without discarding edits. */
     await captionInput.fill("Updated caption");
+    await page.getByRole("button", { name: "Show card", exact: true }).click();
+    const detailedCard = page.locator(".DetailedCardPopup .SmartCard");
+    await expect(detailedCard).toContainText(customFileFilter.original_name);
+    await detailedCard.getByTestId("Popup.close").click();
+    await expect(captionInput).toHaveValue("Updated caption");
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
       replaceFileButton.click(),
@@ -1233,11 +1262,21 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       .getByTestId("Popup.header")
       .getByTestId("PdfViewer.toolbar");
     await expect(toolbar).toBeVisible();
-    const continuousScroll = toolbar.getByRole("checkbox", {
+    const continuousScroll = toolbar.getByRole("button", {
       name: "Continuous scroll",
     });
-    await expect(continuousScroll).toBeChecked();
-    await continuousScroll.uncheck();
+    await expect(continuousScroll).toHaveAttribute("aria-pressed", "true");
+    const pdfSearchBounds = await toolbar.getByRole("search").boundingBox();
+    const scrollButtonBounds = await continuousScroll.boundingBox();
+    assert.ok(pdfSearchBounds && scrollButtonBounds);
+    expect(scrollButtonBounds.x).toBeGreaterThanOrEqual(
+      pdfSearchBounds.x + pdfSearchBounds.width,
+    );
+    expect(scrollButtonBounds.y + scrollButtonBounds.height / 2).toBeCloseTo(
+      pdfSearchBounds.y + pdfSearchBounds.height / 2,
+      0,
+    );
+    await continuousScroll.click();
     const highlights = viewer.getByTestId("PdfViewer.highlight");
     const pdfPage = viewer.locator(".pdfViewer .page");
     await expect(pdfPage).toHaveCount(1);
@@ -1325,7 +1364,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       },
       { returning: "*" },
     );
-    /* One border encloses both lines, including the short final line. */
+    /* One outline follows the indented first line and the short final line. */
     await expect(highlights).toHaveCount(1);
     const block = await highlights.boundingBox();
     const textSpans = viewer.locator(".textLayer span");
@@ -1334,12 +1373,36 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       .boundingBox();
     const lastLine = await textSpans.filter({ hasText: /^002$/ }).boundingBox();
     assert.ok(block && firstLine && lastLine);
-    expect(block.x).toBeCloseTo(firstLine.x - highlightPadding, 0);
-    expect(block.width).toBeCloseTo(firstLine.width + 2 * highlightPadding, 0);
-    expect(block.y).toBeLessThan(firstLine.y + firstLine.height / 2);
-    expect(block.y + block.height).toBeGreaterThan(
-      lastLine.y + lastLine.height / 2,
+    expect(block.x).toBeCloseTo(lastLine.x - highlightPadding, 0);
+    expect(block.x + block.width).toBeCloseTo(
+      firstLine.x + firstLine.width + highlightPadding,
+      0,
     );
+    const firstY = firstLine.y + firstLine.height / 2;
+    const lastY = lastLine.y + lastLine.height / 2;
+    const leftX = lastLine.x + 1;
+    const rightX = firstLine.x + firstLine.width / 2;
+    const inside = await highlights.locator("path").evaluate(
+      (outline: SVGPathElement, points) => {
+        const toLocal = outline.getScreenCTM()!.inverse();
+        return points.map(([x, y]) =>
+          outline.isPointInFill(new DOMPoint(x, y).matrixTransform(toLocal)),
+        );
+      },
+      [
+        [leftX, firstY],
+        [rightX, firstY],
+        [leftX, lastY],
+        [rightX, lastY],
+        /* The rounded top-right corner excludes the tip of the box. */
+        [block.x + block.width - 0.25, block.y + 0.25],
+      ],
+    );
+    expect(inside).toEqual([false, true, true, false, false]);
+    await page.mouse.move(leftX, lastY);
+    await expect(highlights).toContainClass("hovered");
+    await page.mouse.move(rightX, lastY);
+    await expect(highlights).not.toContainClass("hovered");
     // The same typo without element bounds must not trigger page-wide fuzzy matching.
     await sql!(
       "UPDATE file_annotations SET text_selections = $1::jsonb WHERE id = $2",
@@ -1359,9 +1422,10 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     );
     const selectText = async (text: string) => {
       await viewer
-        .locator(".textLayer span")
+        .locator(".textLayer:visible span")
         .filter({ hasText: text })
         .evaluate((span) => {
+          span.scrollIntoView({ block: "nearest", inline: "nearest" });
           const range = document.createRange();
           range.selectNodeContents(span);
           window.getSelection()!.removeAllRanges();
@@ -1370,7 +1434,14 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       await viewer.locator(".pdfViewer").dispatchEvent("pointerup");
     };
     /* Selection controls stay inside the visible pane when the PDF is wider. */
+    const scrollContainer = viewer.locator(".pdf-viewer__scroll");
+    const horizontalOverflow = () =>
+      scrollContainer.evaluate((el) => el.scrollWidth - el.clientWidth);
+    const zoomIn = toolbar.getByRole("button", { name: "Zoom in" });
     await page.setViewportSize({ width: 520, height: 900 });
+    await expect.poll(horizontalOverflow).toBe(0);
+    await zoomIn.click();
+    await expect.poll(horizontalOverflow).toBeGreaterThan(0);
     await selectText("Beginning phrase");
     for (const title of ["Add annotation", "Add another selection"]) {
       const button = viewer.getByTitle(title, { exact: true });
@@ -1379,7 +1450,12 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       expect((await button.boundingBox())!.height).toBe(32);
     }
     await viewer.getByTitle("Add another selection").click();
+    await toolbar.getByRole("button", { name: "Zoom out" }).click();
+    await expect.poll(horizontalOverflow).toBe(0);
     await page.setViewportSize({ width: 1080, height: 900 });
+    await expect
+      .poll(() => pdfPage.evaluate((el) => el.clientWidth))
+      .toBeGreaterThan(520);
     await expect(highlights).toHaveCount(1);
     await selectText("Separate excerpt");
     await viewer.getByTitle("Add another selection").click();
@@ -1521,20 +1597,21 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(toolbar.locator(".pdf-viewer-search__count")).toHaveText(
       "2/3",
     );
+    /* Fractional text scaling can give fully visible spans a ratio just below 1. */
+    const visibleTextRatio = 0.999;
+    const footerText = viewer
+      .locator(".textLayer span")
+      .filter({ hasText: /^Footer text$/ });
     for (const expectedPage of ["2", "3", "1", "2"]) {
       await expect(toolbar.getByTestId("Pagination.page")).toHaveValue(
         expectedPage,
       );
-      await expect(
-        viewer.locator(".textLayer span").filter({ hasText: /^Footer text$/ }),
-      ).toBeInViewport({ ratio: 1 });
+      await expect(footerText).toBeInViewport({ ratio: visibleTextRatio });
       await toolbar.getByRole("button", { name: "Next result" }).click();
     }
     await toolbar.getByRole("button", { name: "Previous result" }).click();
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("2");
-    await expect(
-      viewer.locator(".textLayer span").filter({ hasText: /^Footer text$/ }),
-    ).toBeInViewport({ ratio: 1 });
+    await expect(footerText).toBeInViewport({ ratio: visibleTextRatio });
 
     /* Enter applies pending input; a page without matches falls back to match 1. */
     await searchInput.fill("Beginning phrase");
@@ -1575,8 +1652,8 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
 
     /* Continuous scrolling preserves navigation, search and text annotations. */
     await searchInput.fill("");
-    await expect(continuousScroll).not.toBeChecked();
-    await continuousScroll.check();
+    await expect(continuousScroll).toHaveAttribute("aria-pressed", "false");
+    await continuousScroll.click();
     const pdfPages = viewer.locator(".pdfViewer .page");
     await expect(pdfPages).toHaveCount(3);
     await toolbar.getByTestId("Pagination.nextPage").click();
@@ -1609,7 +1686,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
           .nth(expectedPage - 1)
           .locator(".textLayer span")
           .filter({ hasText: /^Footer text$/ }),
-      ).toBeInViewport({ ratio: 0.99 });
+      ).toBeInViewport({ ratio: visibleTextRatio });
     }
     /* Search highlights every rendered page, including adjacent pages. */
     await expect
@@ -1647,16 +1724,16 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
         .nth(2)
         .locator(".textLayer span")
         .filter({ hasText: "Ending phrase" }),
-    ).toBeInViewport({ ratio: 0.99 });
+    ).toBeInViewport({ ratio: visibleTextRatio });
     await searchInput.fill("");
-    await continuousScroll.uncheck();
+    await continuousScroll.click();
     await expect(pdfPages).toHaveCount(1);
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("3");
     await expect(pdfPages.locator(".textLayer")).toContainText("Ending phrase");
-    await continuousScroll.check();
+    await continuousScroll.click();
     await expect(pdfPages).toHaveCount(3);
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("3");
-    await continuousScroll.uncheck();
+    await continuousScroll.click();
     await expect(pdfPages).toHaveCount(1);
     await expect(pdfPages.locator(".textLayer")).toContainText("Ending phrase");
 
@@ -1686,7 +1763,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     assert.ok(loadingPanelBounds);
     expect(loadingPanelBounds.height).toBeGreaterThan(700);
     await expect(viewer.locator(".pdfViewer .page")).toHaveCount(0);
-    await continuousScroll.uncheck();
+    await continuousScroll.click();
     pdfResponseReady.resolve();
     await expect(viewer.locator(".textLayer")).toContainText(
       "Beginning phrase",
@@ -1840,7 +1917,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     const annotationText = viewer
       .locator('.pdfViewer .page[data-page-number="3"] .textLayer span')
       .filter({ hasText: /^Separate excerpt$/ });
-    await expect(annotationText).toBeInViewport({ ratio: 1 });
+    await expect(annotationText).toBeInViewport({ ratio: visibleTextRatio });
     /* PDF clicks select annotation cards; blank areas clear them without affecting text selection. */
     const savedAnnotationText = viewer
       .locator(".textLayer span")
@@ -1956,7 +2033,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await otherCard
       .getByRole("button", { name: "Other excerpt", exact: true })
       .press("Enter");
-    await expect(annotationText).toBeInViewport({ ratio: 1 });
+    await expect(annotationText).toBeInViewport({ ratio: visibleTextRatio });
     await expect(page.locator(".DetailedCardPopup")).toHaveCount(0);
     await expect(otherCard).toContainClass("selected");
     await expect(annotationsPanel.locator(".SmartCard.selected")).toHaveCount(
@@ -1985,7 +2062,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       "multiply",
     );
     /* Wheel scrolling can leave a selected annotation's page without snapping back. */
-    await continuousScroll.check();
+    await continuousScroll.click();
     await expect(pdfPages).toHaveCount(3);
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("3");
     await expect(otherCard).toContainClass("selected");
@@ -2001,7 +2078,6 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     );
     await annotationText.click();
     await expect(otherCard).toContainClass("selected");
-    const scrollContainer = viewer.locator(".pdf-viewer__scroll");
     await scrollContainer.hover();
     await page.mouse.wheel(0, -5000);
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("1");
@@ -2012,7 +2088,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(pdfPages.first().locator(".textLayer")).toContainText(
       "Beginning phrase",
     );
-    await continuousScroll.uncheck();
+    await continuousScroll.click();
     await otherCard.getByText("Separate excerpt", { exact: true }).click();
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("3");
     await toolbar.getByTestId("Pagination.prevPage").click();
@@ -2024,7 +2100,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("2");
     await otherCard.getByText("Separate excerpt", { exact: true }).click();
     await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("3");
-    await expect(annotationText).toBeInViewport({ ratio: 1 });
+    await expect(annotationText).toBeInViewport({ ratio: visibleTextRatio });
     await savedCard
       .getByRole("button", { name: "Selected annotation", exact: true })
       .click();
@@ -2125,13 +2201,11 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       await expect(toolbar.getByTestId("Pagination.page")).toHaveValue(
         expectedPage,
       );
-      await expect(
-        viewer.locator(".textLayer span").filter({ hasText: /^Footer text$/ }),
-      ).toBeInViewport({ ratio: 0.99 });
+      await expect(footerText).toBeInViewport({ ratio: visibleTextRatio });
     }
     await searchInput.fill("");
     await otherCard.getByText("Separate excerpt", { exact: true }).click();
-    await expect(annotationText).toBeInViewport({ ratio: 1 });
+    await expect(annotationText).toBeInViewport({ ratio: visibleTextRatio });
     const annotationSearch = annotationsPanel.locator(".SmartSearch input");
     await annotationSearch.fill("Separate excerpt");
     await expect(annotationsPanel.getByTestId("SearchList.List")).toContainText(
@@ -2251,7 +2325,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
           .getByTitle("application/pdf")
           .click();
       }
-      await continuousScroll.uncheck();
+      await continuousScroll.click();
       await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("3");
       await expect(
         viewer.locator(`[data-annotation-id="${other.id}"]`),
@@ -2285,7 +2359,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     /* Long documents evict canvases and restore annotations when revisited. */
     const longDocument = await db.files!.insert!(
       {
-        data: createAnnotationPdf("Long document", 12),
+        data: createAnnotationPdf("Long document", 12, 3000),
         original_name: "long-document.pdf",
       },
       { returning: "*" },
@@ -2304,17 +2378,34 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       .filter({ hasText: "long-document.pdf" })
       .getByTitle("application/pdf")
       .click();
-    await continuousScroll.check();
+    await expect(continuousScroll).toHaveAttribute("aria-pressed", "true");
     await expect(pdfPages).toHaveCount(15);
     for (let pageNumber = 1; pageNumber <= 15; pageNumber += 1) {
-      if (pageNumber > 1)
+      if (pageNumber > 1) {
         await toolbar.getByTestId("Pagination.nextPage").click();
+      }
       await expect(toolbar.getByTestId("Pagination.page")).toHaveValue(
         String(pageNumber),
       );
-      await expect(
-        pdfPages.nth(pageNumber - 1).locator(".textLayer"),
-      ).toBeVisible();
+      const currentPage = pdfPages.nth(pageNumber - 1);
+      await expect(currentPage.locator(".textLayer")).toBeVisible();
+      if (pageNumber === 2) {
+        /* The wide sheet and portrait pages should fill the same width. */
+        const pageWidth = () => currentPage.evaluate((el) => el.clientWidth);
+        await expect.poll(horizontalOverflow).toBe(0);
+        const fittedWidth = await pageWidth();
+        const portraitWidth = await pdfPages
+          .first()
+          .evaluate((el) => el.clientWidth);
+        expect(Math.abs(fittedWidth - portraitWidth)).toBeLessThanOrEqual(1);
+        await zoomIn.click();
+        await expect.poll(horizontalOverflow).toBeGreaterThan(0);
+        await expect.poll(pageWidth).toBeGreaterThan(fittedWidth);
+        await expect(currentPage).toBeInViewport();
+        await toolbar.getByRole("button", { name: "Fit width" }).click();
+        await expect.poll(horizontalOverflow).toBe(0);
+        await expect(toolbar.getByTestId("Pagination.page")).toHaveValue("2");
+      }
     }
     await expect
       .poll(() => pdfPages.locator("canvas").count())
@@ -2323,7 +2414,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(
       pdfPages.first().getByTestId("PdfViewer.highlight"),
     ).toHaveCount(1);
-    await continuousScroll.uncheck();
+    await continuousScroll.click();
     await expect(pdfPages).toHaveCount(1);
     await expect(pdfPages.getByTestId("PdfViewer.highlight")).toHaveCount(1);
   } finally {
@@ -3393,6 +3484,7 @@ test("CLI text extraction persists Docling profiling without annotations", async
 const createAnnotationPdf = (
   firstPageText = "Beginning phrase",
   extraPages = 0,
+  secondPageWidth = 600,
 ) => {
   const pageTexts = [
     firstPageText,
@@ -3409,14 +3501,15 @@ const createAnnotationPdf = (
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
   for (const [i, text] of pageTexts.entries()) {
+    const width = i === 1 ? secondPageWidth : 600;
     objects.push(
-      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 800] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} 800] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`,
     );
     // Footer precedes body in PDF/DOM order, despite appearing below it visually.
     const stream =
       `BT /F1 12 Tf 40 20 Td (Footer text) Tj ET\nBT /F1 12 Tf 40 750 Td (${text}) Tj ET\nBT /F1 12 Tf 40 650 Td (Separate excerpt) Tj ET` +
       (i === 2 ?
-        "\nBT /F1 12 Tf 40 550 Td (Swept Path of Proposed Construction Access Drawing no. H5234-8PD-) Tj 0 -15 Td (002) Tj ET"
+        "\nBT /F1 12 Tf 52 550 Td (Swept Path of Proposed Construction Access Drawing no. H5234-8PD-) Tj -12 -15 Td (002) Tj ET"
       : "");
     objects.push(
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
