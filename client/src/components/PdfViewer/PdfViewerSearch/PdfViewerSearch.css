@@ -16,11 +16,14 @@ input.pdf-viewer-search__input {
   mix-blend-mode: multiply;
 }
 
-::highlight(pdf-viewer-search) {
+.PdfViewer .textLayer ::highlight(pdf-viewer-search),
+.PdfViewer .textLayer ::highlight(pdf-viewer-search-active) {
   color: transparent;
+}
+
+::highlight(pdf-viewer-search) {
   background-color: rgb(255 212 59 / 45%);
 }
 ::highlight(pdf-viewer-search-active) {
-  color: transparent;
   background-color: rgb(255 107 0 / 55%);
 }

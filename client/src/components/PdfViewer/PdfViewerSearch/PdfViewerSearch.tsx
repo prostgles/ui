@@ -5,7 +5,8 @@ import { mdiChevronLeft, mdiChevronRight, mdiMagnify } from "@mdi/js";
 import type * as pdfjsLib from "pdfjs-dist";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useDebouncedCallback } from "src/hooks/useDebouncedCallback";
-import type { RenderedPdfPage } from "../usePdfContinuousScroll";
+import type { RenderedPage } from "../usePdfContinuousScroll";
+import { getExtractedPage, type DocumentSource } from "../getFilePreview";
 import { getPdfSearchRanges } from "./getPdfSearchRanges";
 
 import "./PdfViewerSearch.css";
@@ -16,7 +17,9 @@ type SearchMatch = {
 
 export type PdfViewerSearchProps = {
   pdfDocument: pdfjsLib.PDFDocumentProxy | null;
-  renderedPages: RenderedPdfPage[];
+  renderedPages: RenderedPage[];
+  source: DocumentSource;
+  showDoclingOverlay: boolean;
   currentPage: number;
   onPageChange: (page: number) => void;
   defaultSearch?: string;
@@ -44,12 +47,14 @@ const getMatchCount = (text: string, query: string) => {
 export const PdfViewerSearch = ({
   pdfDocument,
   renderedPages,
+  source,
+  showDoclingOverlay,
   currentPage,
   onPageChange,
   defaultSearch = "",
 }: PdfViewerSearchProps) => {
   const [query, setQuery] = useState(defaultSearch);
-  const [pageTexts, setPageTexts] = useState<string[]>([]);
+  const [nativeTexts, setNativeTexts] = useState<string[]>([]);
   const [activeMatchIndex, setActiveMatchIndex] = useState(0);
   const scrollToMatchRef = useRef<number>();
   const currentPageRef = useRef(currentPage);
@@ -98,7 +103,7 @@ export const PdfViewerSearch = ({
   useEffect(() => {
     let disposed = false;
 
-    setPageTexts([]);
+    setNativeTexts([]);
     setActiveMatchIndex(0);
 
     if (!pdfDocument) {
@@ -118,7 +123,7 @@ export const PdfViewerSearch = ({
       }),
     ).then((texts) => {
       if (!disposed) {
-        setPageTexts(texts);
+        setNativeTexts(texts);
       }
     });
 
@@ -132,13 +137,25 @@ export const PdfViewerSearch = ({
       return [];
     }
 
-    return pageTexts.flatMap((text, pageIndex) =>
-      Array.from(
+    const pageNumbers =
+      source.type === "pdf" ?
+        nativeTexts.map((_, index) => index + 1)
+      : Array.from(source.pages.keys());
+    return pageNumbers.flatMap((page) => {
+      const nativeText = nativeTexts[page - 1] ?? "";
+      const extracted = getExtractedPage(
+        source,
+        page,
+        nativeText,
+        showDoclingOverlay,
+      );
+      const text = extracted ? normalizeText(extracted.page_text) : nativeText;
+      return Array.from(
         { length: getMatchCount(text, normalizedQuery) },
-        (): SearchMatch => ({ page: pageIndex + 1 }),
-      ),
-    );
-  }, [normalizedQuery, pageTexts]);
+        (): SearchMatch => ({ page }),
+      );
+    });
+  }, [normalizedQuery, nativeTexts, source, showDoclingOverlay]);
 
   useEffect(() => {
     const firstMatchIndex = Math.max(
@@ -155,21 +172,22 @@ export const PdfViewerSearch = ({
   }, [matches, onPageChange]);
 
   useEffect(() => {
-    const highlights = (CSS as any).highlights as
-      Map<string, unknown> | undefined;
-    const HighlightConstructor = (window as any).Highlight;
-
-    if (!normalizedQuery || !highlights || !HighlightConstructor) {
+    if (
+      !normalizedQuery ||
+      !("highlights" in CSS) ||
+      !("Highlight" in window)
+    ) {
       return;
     }
 
-    const pageRanges = renderedPages.map(({ page, element }) => ({
+    const { highlights } = CSS;
+    const pageRanges = renderedPages.map(({ page, textLayer }) => ({
       page,
-      ranges: getPdfSearchRanges(element, normalizedQuery),
+      ranges: getPdfSearchRanges(textLayer, normalizedQuery),
     }));
     highlights.set(
       "pdf-viewer-search",
-      new HighlightConstructor(...pageRanges.flatMap(({ ranges }) => ranges)),
+      new Highlight(...pageRanges.flatMap(({ ranges }) => ranges)),
     );
 
     const activeMatch = matches[activeMatchIndex];
@@ -182,15 +200,24 @@ export const PdfViewerSearch = ({
       )?.ranges[activeRangeIndex];
 
       if (activeRange) {
-        highlights.set(
-          "pdf-viewer-search-active",
-          new HighlightConstructor(activeRange),
-        );
+        highlights.set("pdf-viewer-search-active", new Highlight(activeRange));
         if (scrollToMatchRef.current === activeMatchIndex) {
-          activeRange.startContainer.parentElement?.scrollIntoView({
-            block: "center",
-            inline: "nearest",
-          });
+          /* A text-only page can be one long text node. Scroll to the match itself. */
+          const container = activeRange.startContainer.parentElement?.closest(
+            ".pdf-viewer__scroll",
+          );
+          if (container) {
+            const match = activeRange.getBoundingClientRect();
+            const viewport = container.getBoundingClientRect();
+            container.scrollBy({
+              top:
+                match.top - viewport.top + (match.height - viewport.height) / 2,
+              left:
+                match.left < viewport.left ?
+                  match.left - viewport.left
+                : Math.max(0, match.right - viewport.right),
+            });
+          }
           scrollToMatchRef.current = undefined;
         }
       }
@@ -224,7 +251,7 @@ export const PdfViewerSearch = ({
     setActiveMatchIndex(0);
   };
 
-  const disabled = !pdfDocument;
+  const disabled = source.type === "pdf" ? !pdfDocument : !source.pages.size;
 
   return (
     <FlexRow

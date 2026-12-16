@@ -16,8 +16,8 @@ import {
   type Highlight,
 } from "./PdfViewerHighlights/PdfViewerHighlights";
 import { usePdfViewer } from "./usePdfViewer";
-import type { DoclingDocument } from "src/dashboard/AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocument";
 import { PdfViewerDoclingTextOverlay } from "./PdfViewerDoclingTextOverlay";
+import { getExtractedPage, type DocumentSource } from "./getFilePreview";
 import { getTextHighlightRects } from "./PdfViewerHighlights/getTextHighlightRects";
 
 export type PdfViewerProps = {
@@ -30,7 +30,7 @@ export type PdfViewerProps = {
   onSelectHighlight?: (highlightId: Highlight["id"]) => void;
   onClearHighlight?: () => void;
   withCredentials?: boolean;
-  doclingDocument?: DoclingDocument;
+  source: DocumentSource;
   onCreateHighlight?: (highlight: CreatedHighlight) => void;
   topLeftControls?: React.ReactNode;
   topRightControls?: React.ReactNode;
@@ -52,7 +52,7 @@ export const PdfViewer = ({
   onClearHighlight,
   withCredentials = false,
   onCreateHighlight,
-  doclingDocument,
+  source,
   topLeftControls,
   topRightControls,
   sidePanel,
@@ -67,6 +67,10 @@ export const PdfViewer = ({
     currentPage,
     activeTooltip,
     setPageHost,
+    registerPage,
+    onScroll,
+    pageWidth,
+    pdfPages,
     pageElement,
     error,
     handleClick,
@@ -83,6 +87,7 @@ export const PdfViewer = ({
     continuousScroll,
     defaultPage,
     url,
+    source,
     zoom,
     highlights,
     activeHighlightId,
@@ -133,6 +138,7 @@ export const PdfViewer = ({
     }
   };
   const [showDoclingOverlay, setShowDoclingOverlay] = useState(false);
+  const overlayProps = { pageWidth, showDoclingOverlay, registerPage };
   const [pendingAnnotation, setPendingAnnotation] =
     useState<CreatedHighlight>();
   useEffect(() => setPendingAnnotation(undefined), [url]);
@@ -200,7 +206,7 @@ export const PdfViewer = ({
           defaultSearch={defaultSearch}
           showDoclingOverlay={showDoclingOverlay}
           setShowDoclingOverlay={setShowDoclingOverlay}
-          doclingDocument={doclingDocument}
+          source={source}
           topLeftControls={
             sidePanel ?
               <div className="pdf-viewer__annotations-menu">
@@ -240,6 +246,7 @@ export const PdfViewer = ({
             className="pdf-viewer__scroll o-auto ta-left"
             onScroll={({ currentTarget }) => {
               clearHover();
+              onScroll(currentTarget);
               if (
                 !onClearHighlight ||
                 activeHighlightId === undefined ||
@@ -264,70 +271,90 @@ export const PdfViewer = ({
                 }
               }}
               onPointerLeave={clearHover}
-            />
+            >
+              {source.type === "pdf" ?
+                pdfPages.map((pdfPage) => {
+                  const extracted = getExtractedPage(
+                    source,
+                    pdfPage.page,
+                    pdfPage.textLayer.textContent,
+                    showDoclingOverlay,
+                  );
+                  return (
+                    extracted && (
+                      <PdfViewerDoclingTextOverlay
+                        key={pdfPage.page}
+                        pdfPage={pdfPage}
+                        extracted={extracted}
+                        {...overlayProps}
+                      />
+                    )
+                  );
+                })
+              : pageWidth > 0 &&
+                Array.from(source.pages.values()).map(
+                  (extracted) =>
+                    (continuousScroll ||
+                      currentPage === extracted.page_number) && (
+                      <PdfViewerDoclingTextOverlay
+                        key={extracted.page_number}
+                        extracted={extracted}
+                        imageUrl={source.type === "image" ? url : undefined}
+                        {...overlayProps}
+                      />
+                    ),
+                )
+              }
+            </div>
           </div>
         </div>
       </FlexCol>
 
-      {renderedPages.map(
-        ({
-          element: pageElement,
-          overlayElement,
+      {renderedPages.map((renderedPage) => {
+        const {
           page,
-          viewport,
+          overlayElement,
           highlights: pageHighlights,
-        }) => (
-          <React.Fragment key={page}>
-            {doclingDocument && showDoclingOverlay && (
-              <PdfViewerDoclingTextOverlay
-                currentPage={page}
-                doclingDocument={doclingDocument}
-                pageElement={overlayElement}
-                viewport={viewport}
-              />
-            )}
-
-            <PdfViewerHighlights
-              activeTooltip={
-                activeTooltip?.page === page ? activeTooltip : null
-              }
-              pageHighlights={
-                pendingHighlight ?
-                  [
-                    ...pageHighlights,
-                    {
-                      ...pendingHighlight,
-                      rects: getTextHighlightRects(
-                        pendingHighlight,
-                        page,
-                        pageElement,
-                        viewport,
-                      ),
-                    },
-                  ]
-                : pageHighlights
-              }
-              activeHighlightId={activeHighlightId}
-              hoveredHighlightId={hoveredHighlightId}
-              pageElement={overlayElement}
-              viewport={viewport}
-              potentialHighlight={
-                potentialHighlight?.page === page ? potentialHighlight : null
-              }
-              onCreateHighlight={onCreateHighlight && saveAnnotation}
-              onAddSelection={
-                onCreateHighlight &&
-                ((selection) =>
-                  setPendingAnnotation(
-                    combineSelections(pendingAnnotation, selection),
-                  ))
-              }
-              isAddingSelection={!!pendingAnnotation}
-              clearPotentialHighlight={clearSelection}
-            />
-          </React.Fragment>
-        ),
-      )}
+          scale,
+        } = renderedPage;
+        return (
+          <PdfViewerHighlights
+            key={page}
+            activeTooltip={activeTooltip?.page === page ? activeTooltip : null}
+            pageHighlights={
+              pendingHighlight ?
+                [
+                  ...pageHighlights,
+                  {
+                    ...pendingHighlight,
+                    rects: getTextHighlightRects(
+                      pendingHighlight,
+                      renderedPage,
+                    ),
+                  },
+                ]
+              : pageHighlights
+            }
+            activeHighlightId={activeHighlightId}
+            hoveredHighlightId={hoveredHighlightId}
+            pageElement={overlayElement}
+            scale={scale}
+            potentialHighlight={
+              potentialHighlight?.page === page ? potentialHighlight : null
+            }
+            onCreateHighlight={onCreateHighlight && saveAnnotation}
+            onAddSelection={
+              onCreateHighlight &&
+              ((selection) =>
+                setPendingAnnotation(
+                  combineSelections(pendingAnnotation, selection),
+                ))
+            }
+            isAddingSelection={!!pendingAnnotation}
+            clearPotentialHighlight={clearSelection}
+          />
+        );
+      })}
     </FlexRow>
   );
 };

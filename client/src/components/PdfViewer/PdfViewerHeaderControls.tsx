@@ -22,10 +22,7 @@ const zoomStep = 0.25;
 type P = Omit<PdfViewerSearchProps, "currentPage"> &
   Pick<
     PdfViewerProps,
-    | "doclingDocument"
-    | "topLeftControls"
-    | "topRightControls"
-    | "headerControlsTarget"
+    "topLeftControls" | "topRightControls" | "headerControlsTarget"
   > & {
     onPageChange: (page: number) => void;
     page: number;
@@ -35,7 +32,6 @@ type P = Omit<PdfViewerSearchProps, "currentPage"> &
     setContinuousScroll: (enabled: boolean) => void;
     zoom: number;
     setZoom: (zoom: number) => void;
-    showDoclingOverlay: boolean;
     setShowDoclingOverlay: (show: boolean) => void;
   };
 
@@ -50,12 +46,16 @@ export const PdfViewerHeaderControls = ({
   numPages,
   showDoclingOverlay,
   setShowDoclingOverlay,
-  doclingDocument,
+  source,
   topLeftControls,
   topRightControls,
   headerControlsTarget,
   ...searchProps
 }: P) => {
+  /* Extraction can omit pages. Only pagination uses their zero-based positions. */
+  const pageNumbers =
+    source.type === "pdf" ? undefined : Array.from(source.pages.keys());
+  const pageIndex = pageNumbers?.indexOf(page) ?? page - 1;
   const controls = (
     <nav
       data-command="PdfViewer.toolbar"
@@ -68,15 +68,17 @@ export const PdfViewerHeaderControls = ({
         <Pagination
           className="mt-0 py-p25"
           disabled={isRendering}
-          page={page - 1}
+          page={pageIndex}
           pageCountInfo={
             <span aria-live="polite">
-              Page {page} of {numPages}
+              Page {pageIndex + 1} of {numPages}
             </span>
           }
           pageSize={1}
           totalRows={numPages}
-          onPageChange={(nextPage) => onPageChange(nextPage + 1)}
+          onPageChange={(index) =>
+            onPageChange(pageNumbers?.[index] ?? index + 1)
+          }
         />
       )}
       <FlexRow className="gap-0">
@@ -107,6 +109,8 @@ export const PdfViewerHeaderControls = ({
         <PdfViewerSearch
           onPageChange={onPageChange}
           currentPage={page}
+          source={source}
+          showDoclingOverlay={showDoclingOverlay}
           {...searchProps}
         />
         <Btn
@@ -119,15 +123,19 @@ export const PdfViewerHeaderControls = ({
           onClick={() => setContinuousScroll(!continuousScroll)}
         />
       </FlexRow>
-      {doclingDocument && (
-        <Btn
-          title="Show docling overlay"
-          variant={showDoclingOverlay ? "filled" : "faded"}
-          color={"action"}
-          iconPath={mdiOcr}
-          onClick={() => setShowDoclingOverlay(!showDoclingOverlay)}
-        />
-      )}
+      {source.type !== "text" &&
+        Array.from(source.pages.values()).some(
+          ({ segments }) => segments?.length,
+        ) && (
+          <Btn
+            title="Show docling overlay"
+            aria-pressed={showDoclingOverlay}
+            variant={showDoclingOverlay ? "filled" : "faded"}
+            color={"action"}
+            iconPath={mdiOcr}
+            onClick={() => setShowDoclingOverlay(!showDoclingOverlay)}
+          />
+        )}
       {topRightControls}
     </nav>
   );

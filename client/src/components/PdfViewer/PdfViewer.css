@@ -43,6 +43,29 @@
   scrollbar-gutter: stable;
 }
 
+.pdf-viewer__extracted-page {
+  position: relative;
+  margin: 0 auto;
+  background: white;
+  overflow: hidden;
+}
+
+.PdfViewer .page:has(.pdf-viewer__extracted-text) .textLayer {
+  visibility: hidden;
+}
+
+.pdf-viewer__extracted-text {
+  font: 16px/1.5 sans-serif;
+  user-select: text;
+  cursor: text;
+}
+
+.pdf-viewer__extracted-text ::selection,
+.pdf-viewer__extracted-text::selection {
+  background: rgb(63 130 235 / 35%);
+}
+
+.pdf-viewer__extracted-page + .pdf-viewer__extracted-page,
 .PdfViewer .pdfViewer .page + .page {
   margin-top: 1em;
 }

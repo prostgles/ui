@@ -13,10 +13,10 @@ import { SmartForm } from "src/dashboard/SmartForm/SmartForm";
 import {
   getFileHeader,
   type DBManagedTableSchema,
-  type FileHeaderRow,
 } from "../MediaViewer/managedTableUtils";
 import type { MediaViewerProps } from "../MediaViewer/MediaViewer";
 import type { CreatedHighlight } from "./PdfViewerHighlights/PdfViewerHighlights";
+import { getFilePreview, type FilePreview } from "./getFilePreview";
 import { PdfViewerAnnotations } from "./PdfViewerAnnotations";
 import { DEFAULT_ANNOTATION_COLOR } from "@common/managedTableSchema";
 import type { SmartCardListProps } from "src/dashboard/SmartCardList/SmartCardList";
@@ -35,13 +35,10 @@ type P = Omit<
 
 type AnnotationsContext = {
   fileId: string;
+  fileVersion: number | null;
   annotationId: number | undefined;
   annotationPage: number | undefined;
   annotationsTable: DBSchemaTableWJoins;
-  fileTableHandler: TableHandlerClient<DBManagedTableSchema, "files">;
-  fileVersionsTableHandler:
-    TableHandlerClient<DBManagedTableSchema, "files_versions"> | undefined;
-  requestedFileVersion: number | null | undefined;
   annotationsTableHandler: TableHandlerClient<
     DBManagedTableSchema,
     "file_annotations"
@@ -50,32 +47,14 @@ type AnnotationsContext = {
 
 const PdfViewerWithAnnotations = ({
   fileId,
-  fileTableHandler,
-  fileVersionsTableHandler,
   fileVersion,
   annotationsTableHandler,
   annotationsTable,
-  url,
   annotationId,
   annotationPage,
   ...pdfProps
-}: Omit<P, "context" | "topLeftControls"> &
-  AnnotationsContext & {
-    fileVersion: number | null;
-  }) => {
+}: Omit<P, "context" | "topLeftControls"> & AnnotationsContext) => {
   const prgl = usePrgl();
-  const sourceTableHandler = fileVersionsTableHandler ?? fileTableHandler;
-  const { data: fileRow } = sourceTableHandler.useFindOne(
-    fileVersion ? { file_id: fileId, version: fileVersion } : { id: fileId },
-    {
-      select: {
-        id: 1,
-        original_name: 1,
-        original_last_modified: 1,
-        docling_metadata: 1,
-      },
-    },
-  );
   const { data: annotations } = annotationsTableHandler.useSubscribe({
     file_id: fileId,
     file_version: fileVersion,
@@ -120,10 +99,6 @@ const PdfViewerWithAnnotations = ({
   const highlightedAnnotationId = activeAnnotationId ?? selectedAnnotationId;
 
   const [newAnnotation, setNewAnnotation] = useState<CreatedHighlight>();
-  const revisionUrl = new URL(url, window.location.href);
-  if (fileVersion) {
-    revisionUrl.searchParams.set("version", String(fileVersion));
-  }
 
   return (
     <>
@@ -138,7 +113,6 @@ const PdfViewerWithAnnotations = ({
       )}
       <PdfViewer
         {...pdfProps}
-        url={revisionUrl.href}
         defaultPage={annotationPage ?? pdfProps.defaultPage}
         activeHighlightId={highlightedAnnotationId}
         hoveredHighlightId={hoveredAnnotationId}
@@ -150,7 +124,6 @@ const PdfViewerWithAnnotations = ({
           }
         }}
         onClearHighlight={() => setSelectedAnnotationId(undefined)}
-        doclingDocument={fileRow?.docling_metadata ?? undefined}
         sidePanel={(onSelectHighlight) => (
           <PdfViewerAnnotations
             tableName={annotationsTable.name}
@@ -223,7 +196,7 @@ const PdfViewerWithAnnotations = ({
             }),
           ) ?? []
         }
-        onCreateHighlight={fileRow ? setNewAnnotation : undefined}
+        onCreateHighlight={setNewAnnotation}
       />
       {newAnnotation && (
         <Popup
@@ -259,9 +232,13 @@ export const PdfViewerWithFileTableContext = ({
   context,
   fileId,
   fallbackTitle,
+  loadedPreview,
+  contentType,
   onClose,
   ...pdfProps
-}: Omit<P, "headerControlsTarget"> & {
+}: Omit<P, "headerControlsTarget" | "source"> & {
+  loadedPreview?: FilePreview;
+  contentType?: string;
   fallbackTitle: string | undefined;
   onClose: VoidFunction;
 }) => {
@@ -272,26 +249,50 @@ export const PdfViewerWithFileTableContext = ({
     useState<HTMLDivElement | null>(null);
   const fileTable = tables.find((table) => table.managedTableType === "files");
   const fileTableHandler = fileTable && db[fileTable.name];
-  const loadFile = useCallback(async (): Promise<FileHeaderRow | undefined> => {
-    if (!fileId || !fileTable || !fileTableHandler?.findOne) {
+  const revisionUrl = new URL(pdfProps.url, window.location.href);
+  const annotation =
+    context?.table.managedTableType === "file-annotations" ?
+      context.row
+    : undefined;
+  const annotationVersion =
+    annotation ?
+      typeof annotation.file_version === "number" ?
+        annotation.file_version
+      : null
+    : undefined;
+  const loadFile = useCallback(async () => {
+    const preview =
+      loadedPreview ??
+      (await getFilePreview(
+        { db, tables },
+        fileId,
+        pdfProps.url,
+        contentType,
+        annotationVersion,
+      ));
+    if (preview.source.type !== "pdf" && !preview.source.pages.size) {
+      throw new Error(
+        "No extracted pages are available for this file revision.",
+      );
+    }
+    return preview;
+  }, [
+    loadedPreview,
+    db,
+    tables,
+    fileId,
+    pdfProps.url,
+    contentType,
+    annotationVersion,
+  ]);
+  const { data, error, isLoading } = useFetch(loadFile);
+  const preview = isLoading || error ? undefined : data;
+  const { title, subTitle } = getFileHeader(preview?.file);
+  const fileVersion = preview?.fileVersion;
+  const annotationsContext = useMemo<AnnotationsContext | undefined>(() => {
+    if (!fileId || fileVersion === undefined) {
       return;
     }
-    const columns = [
-      "original_name",
-      "title",
-      "version",
-    ] satisfies (keyof FileHeaderRow)[];
-    const select = columns.filter((key) =>
-      fileTable.columns.some(({ name, select }) => name === key && select),
-    );
-    if (select.length) {
-      return fileTableHandler.findOne({ id: fileId }, { select });
-    }
-  }, [fileId, fileTable, fileTableHandler]);
-  const { data: currentFile, error, isLoading } = useFetch(loadFile);
-  const { title, subTitle } = getFileHeader(currentFile);
-  const annotationsContext = useMemo<AnnotationsContext | undefined>(() => {
-    if (!fileId) return;
     const annotationsTable = tables.find(
       (t) => t.managedTableType === "file-annotations",
     );
@@ -305,77 +306,52 @@ export const PdfViewerWithFileTableContext = ({
     ) {
       return;
     }
-    const fileVersionsTable = annotationsTable.columns
-      .find(({ name }) => name === "file_version")
-      ?.references?.find(({ fcols }) => fcols.includes("version"))?.ftable;
-    const urlVersion = new URL(
-      pdfProps.url,
-      window.location.href,
-    ).searchParams.get("version");
-    const requestedFileVersion =
-      context?.table.managedTableType === "file-annotations" ?
-        typeof context.row.file_version === "number" ?
-          context.row.file_version
-        : null
-      : urlVersion ? Number(urlVersion)
-      : undefined;
     return {
       fileId,
-      requestedFileVersion,
-      fileVersionsTableHandler:
-        fileVersionsTable ?
-          (db[fileVersionsTable] as TableHandlerClient<
-            DBManagedTableSchema,
-            "files_versions"
-          >)
-        : undefined,
+      fileVersion,
       annotationId:
-        (
-          context?.table.managedTableType === "file-annotations" &&
-          typeof context.row.id === "number"
-        ) ?
-          context.row.id
-        : undefined,
+        typeof annotation?.id === "number" ? annotation.id : undefined,
       annotationPage:
-        (
-          context?.table.managedTableType === "file-annotations" &&
-          typeof context.row.page === "number"
-        ) ?
-          context.row.page
-        : undefined,
+        typeof annotation?.page === "number" ? annotation.page : undefined,
       annotationsTable,
-      fileTableHandler: fileTableHandler as TableHandlerClient,
       annotationsTableHandler: annotationsTableHandler as TableHandlerClient,
     };
-  }, [context, fileId, fileTable, fileTableHandler, db, tables, pdfProps.url]);
+  }, [
+    annotation,
+    fileId,
+    fileVersion,
+    fileTable,
+    fileTableHandler,
+    db,
+    tables,
+  ]);
 
-  const viewerProps = {
-    ...pdfProps,
-    headerControlsTarget,
-    topRightControls: (
-      <>
-        {pdfProps.topRightControls}
-        {fileId && fileTable && (
-          <Btn
-            title="Show file details"
-            iconPath={mdiInformationOutline}
-            variant={showFileForm ? "filled" : "faded"}
-            color="action"
-            aria-pressed={showFileForm}
-            onClick={() => setShowFileForm((show) => !show)}
-          />
-        )}
-      </>
-    ),
-  } satisfies PdfViewerProps;
-  const fileVersion =
-    annotationsContext?.requestedFileVersion === undefined ?
-      (currentFile?.version ?? null)
-    : annotationsContext.requestedFileVersion;
-  const missingVersion =
-    annotationsContext &&
-    fileTable?.columns.some(({ name }) => name === "version") &&
-    (!fileVersion || !annotationsContext.fileVersionsTableHandler);
+  if (fileVersion && (annotationsContext || annotation)) {
+    revisionUrl.searchParams.set("version", String(fileVersion));
+  }
+  const viewerProps =
+    preview &&
+    ({
+      ...pdfProps,
+      url: revisionUrl.href,
+      source: preview.source,
+      headerControlsTarget,
+      topRightControls: (
+        <>
+          {pdfProps.topRightControls}
+          {fileId && fileTable && (
+            <Btn
+              title="Show file details"
+              iconPath={mdiInformationOutline}
+              variant={showFileForm ? "filled" : "faded"}
+              color="action"
+              aria-pressed={showFileForm}
+              onClick={() => setShowFileForm((show) => !show)}
+            />
+          )}
+        </>
+      ),
+    } satisfies PdfViewerProps);
   return (
     <>
       <Popup
@@ -387,17 +363,14 @@ export const PdfViewerWithFileTableContext = ({
         onClose={onClose}
       >
         <ErrorComponent error={error} />
-        {!annotationsContext ?
-          <PdfViewer {...viewerProps} />
-        : isLoading || error ?
+        {!viewerProps ?
           null
-        : missingVersion ?
-          <ErrorComponent error="The annotation's file revision is missing or unavailable." />
+        : !annotationsContext ?
+          <PdfViewer {...viewerProps} />
         : <PdfViewerWithAnnotations
             key={`${fileId}:${fileVersion}`}
             {...viewerProps}
             {...annotationsContext}
-            fileVersion={fileVersion}
           />
         }
       </Popup>

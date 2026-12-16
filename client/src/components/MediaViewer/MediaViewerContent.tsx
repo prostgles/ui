@@ -3,9 +3,12 @@ import Btn from "@components/Btn";
 import { getFileIconInfo } from "@components/FileTree/FileIcon";
 import Popup from "@components/Popup/Popup";
 import { mdiFileDocumentOutline } from "@mdi/js";
-import React, { useState } from "react";
+import React, { useContext, useState } from "react";
+import { PrglContext } from "@pages/ProjectConnection/PrglContextProvider";
+import { useOnErrorAlert } from "../AlertProvider";
 import { FlexCol } from "../Flex";
 import type { MediaViewerProps } from "./MediaViewer";
+import { getFilePreview, type FilePreview } from "../PdfViewer/getFilePreview";
 import { PdfViewerWithFileTableContext } from "../PdfViewer/PdfViewerWithFileTableContext";
 import { downloadMediaFile } from "./downloadMediaFile";
 import { useMediaFile } from "./useMediaFile";
@@ -47,10 +50,33 @@ export const MediaViewerContent = ({
   const { fileId, withCredentials, openLocalFile } = useMediaFile(
     knownFileId ? { fileId: knownFileId } : { url: urlInfo?.validated },
   );
-  const [expandedDocUrl, setExpandedDocUrl] = useState<string>();
+  const prgl = useContext(PrglContext);
+  const { onErrorAlert } = useOnErrorAlert();
+  const [expanded, setExpanded] = useState<
+    | { url: string; type: "document"; preview?: FilePreview }
+    | { url: string; type: "iframe" }
+  >();
   if (!urlInfo) return null;
 
   const { validated: url, type = "", content_type } = urlInfo;
+  const openDocument = async () => {
+    if (
+      content_type === "application/pdf" ||
+      context?.table.managedTableType === "file-annotations"
+    ) {
+      setExpanded({ url, type: "document" });
+      return true;
+    }
+    if (!fileId || !prgl || (type && type !== "image")) {
+      return false;
+    }
+    const preview = await getFilePreview(prgl, fileId, url, content_type);
+    if (!preview.source.pages.size) {
+      return false;
+    }
+    setExpanded({ url, type: "document", preview });
+    return true;
+  };
   const inlineType = variant === "button" ? undefined : type;
   let mediaContent: React.ReactNode = null;
   if (url) {
@@ -89,7 +115,11 @@ export const MediaViewerContent = ({
           onClick={(e) => {
             e.stopPropagation();
             e.preventDefault();
-            setIsFocused(!isFocused);
+            void onErrorAlert(async () => {
+              if (isFocused || !(await openDocument())) {
+                setIsFocused(!isFocused);
+              }
+            });
           }}
           className="pointer"
           loading="lazy"
@@ -104,7 +134,6 @@ export const MediaViewerContent = ({
     } else if (inlineType === "audio") {
       mediaContent = <audio {...commonProps} controls src={url} />;
     } else if (!isFocused && url) {
-      const closeDocument = () => setExpandedDocUrl(undefined);
       const fileIconInfo = getFileIconInfo(url, content_type);
       mediaContent = (
         <FlexCol className="f-0 gap-p25 max-w-full">
@@ -122,13 +151,16 @@ export const MediaViewerContent = ({
             onClickPromise={async (e) => {
               e.stopPropagation();
               e.preventDefault();
+              if (await openDocument()) {
+                return;
+              }
               if (type) {
                 setIsFocused(true);
               } else if (
                 content_type &&
                 renderableContentTypes.includes(content_type)
               ) {
-                setExpandedDocUrl(url);
+                setExpanded({ url, type: "iframe" });
               } else {
                 if (await openLocalFile?.()) return;
                 await downloadMediaFile(url, title, withCredentials);
@@ -145,35 +177,25 @@ export const MediaViewerContent = ({
 
             }
           />
-          {content_type &&
-            renderableContentTypes.includes(content_type) &&
-            expandedDocUrl === url &&
-            (content_type === "application/pdf" ?
-              <PdfViewerWithFileTableContext
-                url={url}
-                fileId={fileId}
-                context={context}
-                fallbackTitle={title ?? urlInfo.forDisplay}
-                onClose={closeDocument}
-                withCredentials={withCredentials}
+          {expanded?.type === "iframe" && expanded.url === url && (
+            <Popup
+              title={title ?? urlInfo.forDisplay}
+              subTitle={subTitle}
+              positioning="fullscreen"
+              onClose={() => setExpanded(undefined)}
+              contentClassName="p-0"
+            >
+              <iframe
+                src={url}
+                style={{
+                  minHeight: 0,
+                  flex: 1,
+                  width: "100%",
+                  border: "none",
+                }}
               />
-            : <Popup
-                title={title ?? urlInfo.forDisplay}
-                subTitle={subTitle}
-                positioning="fullscreen"
-                onClose={closeDocument}
-                contentClassName="p-0"
-              >
-                <iframe
-                  src={url}
-                  style={{
-                    minHeight: 0,
-                    flex: 1,
-                    width: "100%",
-                    border: "none",
-                  }}
-                />
-              </Popup>)}
+            </Popup>
+          )}
         </FlexCol>
       );
     }
@@ -187,6 +209,18 @@ export const MediaViewerContent = ({
         style={style}
       >
         {mediaContent}
+        {expanded?.type === "document" && expanded.url === url && (
+          <PdfViewerWithFileTableContext
+            url={url}
+            fileId={fileId}
+            loadedPreview={expanded.preview}
+            contentType={content_type}
+            context={context}
+            fallbackTitle={title ?? urlInfo.forDisplay}
+            onClose={() => setExpanded(undefined)}
+            withCredentials={withCredentials}
+          />
+        )}
         {inlineType === "video" && (
           <div
             className={"absolute w-full h-full pointer"}

@@ -1,5 +1,4 @@
 import type { DetailedFilterBase } from "@common/filterUtils";
-import { MediaViewer } from "@components/MediaViewer/MediaViewer";
 import { useMediaFile } from "@components/MediaViewer/useMediaFile";
 import { PdfViewerWithFileTableContext } from "@components/PdfViewer/PdfViewerWithFileTableContext";
 import Popup from "@components/Popup/Popup";
@@ -68,13 +67,11 @@ const SearchAllFilePopup = ({
   if (sourceUrl && version) {
     sourceUrl.searchParams.set("version", String(version));
   }
-  if (
-    sourceUrl &&
-    (contentType === "application/pdf" || name?.toLowerCase().endsWith(".pdf"))
-  ) {
+  if (sourceUrl) {
     return (
       <PdfViewerWithFileTableContext
         url={sourceUrl.href}
+        contentType={contentType}
         defaultPage={page}
         withCredentials={withCredentials}
         fileId={fileId}
@@ -92,13 +89,7 @@ const SearchAllFilePopup = ({
       contentClassName="p-0 o-hidden flex-col"
       onClose={onClose}
     >
-      {sourceUrl && (
-        <MediaViewer
-          url={sourceUrl.href}
-          name={name}
-          content_type={contentType}
-        />
-      )}
+      File preview unavailable.
     </Popup>
   );
 };

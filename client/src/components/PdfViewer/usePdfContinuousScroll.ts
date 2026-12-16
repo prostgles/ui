@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy, PageViewport } from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { AnnotationMode } from "pdfjs-dist";
 import {
   EventBus,
@@ -11,11 +11,13 @@ import {
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useResizeObserver } from "../ScrollFade/useResizeObserver";
 
-export type RenderedPdfPage = {
+export type RenderedPage = {
   element: HTMLDivElement;
   overlayElement: HTMLDivElement;
   page: number;
-  viewport: PageViewport;
+  textLayer: HTMLDivElement;
+  scale: number;
+  isReflowed: boolean;
 };
 
 export const usePdfContinuousScroll = ({
@@ -36,7 +38,7 @@ export const usePdfContinuousScroll = ({
   const viewerRef = useRef<PDFViewer>();
   const currentPageRef = useRef(currentPage);
   currentPageRef.current = currentPage;
-  const [renderedPages, setRenderedPages] = useState<RenderedPdfPage[]>([]);
+  const [renderedPages, setRenderedPages] = useState<RenderedPage[]>([]);
   const [pageHost, setPageHost] = useState<HTMLDivElement | null>(null);
   const [availableWidth, setAvailableWidth] = useState(0);
   useResizeObserver({
@@ -81,7 +83,7 @@ export const usePdfContinuousScroll = ({
     const viewer = new Viewer(viewerOptions);
     viewerRef.current = viewer;
     /* PDF.js keeps page views but discards their text layers on eviction. */
-    const readyPages = new WeakMap<TextLayerBuilder, RenderedPdfPage>();
+    const readyPages = new WeakMap<TextLayerBuilder, RenderedPage>();
     const updateRenderedPages = () => {
       const cachedPages = Array.from<PDFPageView>(viewer.getCachedPageViews());
       const pages = cachedPages.flatMap(({ textLayer }) => {
@@ -131,7 +133,9 @@ export const usePdfContinuousScroll = ({
         element: source.div,
         overlayElement,
         page: pageNumber,
-        viewport: source.viewport,
+        textLayer: textLayer.div,
+        scale: source.viewport.scale,
+        isReflowed: false,
       });
       updateRenderedPages();
     };
@@ -188,7 +192,7 @@ export const usePdfContinuousScroll = ({
     }
   }, [currentPage]);
 
-  return { pages: renderedPages, setPageHost };
+  return { pages: renderedPages, setPageHost, pageWidth };
 };
 
 const needsResize = (page: PDFPageView, width: number) =>

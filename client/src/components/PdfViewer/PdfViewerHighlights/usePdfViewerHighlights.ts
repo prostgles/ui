@@ -15,7 +15,7 @@ import type {
   PageHighlight,
 } from "./PdfViewerHighlights";
 import type { HighlightBlock } from "./getHighlightBlocks";
-import type { RenderedPdfPage } from "../usePdfContinuousScroll";
+import type { RenderedPage } from "../usePdfContinuousScroll";
 import type { PdfViewerProps } from "../PdfViewer";
 import { useDebouncedCallback } from "src/hooks/useDebouncedCallback";
 
@@ -29,7 +29,7 @@ export const usePdfViewerHighlights = ({
   onSelectHighlight,
   onClearHighlight,
 }: {
-  renderedPages: (RenderedPdfPage & { highlights: PageHighlight[] })[];
+  renderedPages: (RenderedPage & { highlights: PageHighlight[] })[];
   setPotentialHighlight: (highlight: CreatedHighlight | null) => void;
 } & Pick<
   PdfViewerProps,
@@ -93,20 +93,13 @@ export const usePdfViewerHighlights = ({
       return;
     }
 
-    const commonAncestor =
-      range.commonAncestorContainer.nodeType === Node.ELEMENT_NODE ?
-        (range.commonAncestorContainer as Element)
-      : range.commonAncestorContainer.parentElement;
-
-    if (!commonAncestor?.closest(".textLayer")) {
+    const selectedPage = renderedPages.find(({ textLayer }) =>
+      textLayer.contains(range.commonAncestorContainer),
+    );
+    if (!selectedPage) {
       return;
     }
-
-    const selectedPage = renderedPages.find(({ element }) =>
-      element.contains(commonAncestor),
-    );
-    if (!selectedPage) return;
-    const { element: pageElement, viewport, page: currentPage } = selectedPage;
+    const { element: pageElement, scale, page: currentPage } = selectedPage;
 
     const pageBounds = pageElement.getBoundingClientRect();
     const rangeClientRects = getSelectedTextRects(range);
@@ -116,10 +109,10 @@ export const usePdfViewerHighlights = ({
         const top = clientRect.top - pageBounds.top;
 
         return {
-          x: left / viewport.scale,
-          y: top / viewport.scale,
-          width: clientRect.width / viewport.scale,
-          height: clientRect.height / viewport.scale,
+          x: left / scale,
+          y: top / scale,
+          width: clientRect.width / scale,
+          height: clientRect.height / scale,
         };
       })
       .filter(isRectVisible);
@@ -163,8 +156,8 @@ export const usePdfViewerHighlights = ({
     );
     if (!clickedPage) return;
     const bounds = clickedPage.element.getBoundingClientRect();
-    const pointerX = (event.clientX - bounds.left) / clickedPage.viewport.scale;
-    const pointerY = (event.clientY - bounds.top) / clickedPage.viewport.scale;
+    const pointerX = (event.clientX - bounds.left) / clickedPage.scale;
+    const pointerY = (event.clientY - bounds.top) / clickedPage.scale;
     const clickedHighlight = clickedPage.highlights.find(({ rects }) =>
       rects.some((rect) => isPointerInBlock(rect, pointerX, pointerY)),
     );
@@ -187,7 +180,7 @@ export const usePdfViewerHighlights = ({
       }
       const {
         element: pageElement,
-        viewport,
+        scale,
         highlights: pageHighlights,
         page,
       } = hoveredPage;
@@ -205,17 +198,11 @@ export const usePdfViewerHighlights = ({
 
       for (const highlight of pageHighlights) {
         for (const rect of highlight.rects) {
-          const left = rect.x * viewport.scale;
-          const top = rect.y * viewport.scale;
-          const width = rect.width * viewport.scale;
+          const left = rect.x * scale;
+          const top = rect.y * scale;
+          const width = rect.width * scale;
 
-          if (
-            !isPointerInBlock(
-              rect,
-              pointerX / viewport.scale,
-              pointerY / viewport.scale,
-            )
-          ) {
+          if (!isPointerInBlock(rect, pointerX / scale, pointerY / scale)) {
             continue;
           }
 

@@ -33,10 +33,7 @@ export const DoclingTextBox = ({
       className={`ta-start bg-color-2${showOnHover ? " show-on-hover" : ""}`}
       style={{
         ...getDoclingBoxStyle(bbox, pageSize),
-        overflow: "hidden",
-        whiteSpace: "pre-wrap",
-        overflowWrap: "anywhere",
-        lineHeight,
+        ...doclingTextStyle,
       }}
     >
       {text}
@@ -55,20 +52,33 @@ export const getDoclingBoxStyle = (
   height: `${(Math.abs(b - t) * 100) / height}%`,
 });
 
+export const doclingTextStyle = {
+  overflow: "hidden",
+  whiteSpace: "pre-wrap",
+  overflowWrap: "anywhere",
+  lineHeight,
+} satisfies React.CSSProperties;
+
 let textBoxObserver: ResizeObserver | undefined;
+
+const fitText = (entries: ResizeObserverEntry[]) => {
+  fitDoclingText(entries.map(({ target }) => target));
+};
 
 /* Search for the largest font that fits after wrapping. Batch writes before
  * reading overflow so the browser lays out all resized boxes together. */
-const fitText = (entries: ResizeObserverEntry[]) => {
-  const boxes = entries.flatMap(
-    ({ target, contentRect: { width, height } }) => {
-      if (!(target instanceof HTMLElement) || !width || !height) {
-        return [];
-      }
-      const max = height / lineHeight;
-      return [{ element: target, min: 0, max, fontSize: max }];
-    },
-  );
+export const fitDoclingText = (elements: Element[]) => {
+  const boxes = elements.flatMap((element) => {
+    if (
+      !(element instanceof HTMLElement) ||
+      !element.clientWidth ||
+      !element.clientHeight
+    ) {
+      return [];
+    }
+    const max = element.clientHeight / lineHeight;
+    return [{ element, min: 0, max, fontSize: max }];
+  });
 
   let pending = boxes;
   while (pending.length) {

@@ -8,6 +8,10 @@ import {
   createTestDeployment,
   type TestDeployment,
 } from "../../../server/dist/server/src/testing";
+import type {
+  AnnotationDocument,
+  FilePage,
+} from "../../../server/dist/server/src/FileStorage/getFilePages";
 import { documentsService } from "../../../server/dist/server/src/ServiceManager/services/documents/documents.service";
 import { assertServiceOpenApi } from "../utils/assertServiceOpenApi";
 import { expect, test } from "../utils/fixtures";
@@ -746,6 +750,19 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
   const configPath = createConfigTestProject(
     {
       id: configId,
+      accessControl: [
+        {
+          userTypes: ["default"],
+          dbsPermissions: { createWorkspaces: true },
+          dbPermissions: {
+            type: "Custom",
+            customTables: [
+              { tableName: "files", select: true },
+              { tableName: "revisions", select: false },
+            ],
+          },
+        },
+      ],
       /* Revision cards generate a reference display for file_version. */
       connection: {
         table_options: {
@@ -774,7 +791,11 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
     },
     test.info().outputPath("config"),
   );
-  const deployment = await createTestDeployment({ configId, configPath });
+  const deployment = await createTestDeployment({
+    configId,
+    configPath,
+    users: [{ key: "admin", type: "admin" }, { key: "reader" }],
+  });
   try {
     const { db, sql } = await deployment.connectProjectAs("admin");
     const file = await db.files!.insert!(
@@ -989,6 +1010,22 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
     ).toHaveCount(0);
     await page.getByTestId("Popup.close").last().click();
     await expect(viewer).toHaveCount(0);
+    /* Readers without revision access can still preview the current file. */
+    const reader = await deployment.connectProjectAs("reader");
+    expect(reader.db.revisions).toBeUndefined();
+    await page
+      .context()
+      .addCookies(deployment.storageStateAs("reader").cookies);
+    await page.goto(deployment.dashboardUrl);
+    await openTable(page, "files", true);
+    await page
+      .locator('[data-table-name="files"]')
+      .getByTitle("application/pdf")
+      .click();
+    await expect(viewer.locator(".textLayer").first()).toContainText(
+      "Replacement phrase",
+    );
+    await page.getByTestId("Popup.close").last().click();
     await db.files!.delete!({ id: file.id });
     expect(await db.file_annotations!.count!({ file_id: file.id })).toBe(0);
   } finally {
@@ -996,13 +1033,10 @@ test("CLI annotations stay bound to file revisions", async ({ page }) => {
   }
 });
 
-test("CLI text annotations validate anchors and span PDF pages", async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 1080, height: 900 });
+const createTextAnnotationDeployment = (configId: string) => {
   const configPath = createConfigTestProject(
     {
-      id: "text-annotations-e2e",
+      id: configId,
       connection: {
         table_options: {
           file_annotations: {
@@ -1030,10 +1064,222 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     },
     test.info().outputPath("config"),
   );
-  const deployment = await createTestDeployment({
-    configPath,
-    configId: "text-annotations-e2e",
-  });
+  return createTestDeployment({ configPath, configId });
+};
+
+test("CLI annotation previews highlight extracted text in RTF, images and scanned PDF pages", async ({
+  page,
+}) => {
+  const deployment = await createTextAnnotationDeployment(
+    "extracted-annotations-e2e",
+  );
+  try {
+    const { db, sql } = await deployment.connectProjectAs("admin");
+    assert.ok(sql);
+    const size = { width: 600, height: 800 };
+    const bbox = { l: 40, t: 40, r: 260, b: 64, coord_origin: "TOPLEFT" };
+    const scanText = {
+      text: "Scanned decision notice",
+      orig: "Unprocessed OCR",
+      prov: [{ page_no: 1, bbox }],
+    };
+    const scanMetadata = {
+      pages: { 1: { size } },
+      texts: [scanText],
+    } satisfies AnnotationDocument;
+    await page.setViewportSize(size);
+    await page.setContent(
+      `<div style="position:absolute;left:${bbox.l}px;top:${bbox.t}px;font:20px sans-serif">${scanText.text}</div>`,
+    );
+    const scan = await page.screenshot({ type: "jpeg" });
+    await page.setViewportSize({ width: 1080, height: 900 });
+    const documents = [
+      [
+        "notice.rtf",
+        Buffer.from(String.raw`{\rtf1\ansi RTF decision notice}`),
+        "RTF",
+      ],
+      ["notice.jpg", scan, "decision"],
+      ["notice.pdf", createAnnotationPdf(scan), "notice"],
+    ] as const;
+    for (const [original_name, data, quote] of documents) {
+      const file = await db.files!.insert!(
+        { original_name, data },
+        { returning: "*" },
+      );
+      if (original_name === "notice.rtf") {
+        /* Tall, nonconsecutive pages with no Docling dimensions for the stored bounds. */
+        const body = "\nDocument body".repeat(60);
+        const heading = "# RTF decision notice";
+        const segments = [
+          {
+            start: 0,
+            end: heading.length,
+            bounds: { x: 100, y: 600, width: 220, height: 24 },
+          },
+        ] satisfies FilePage["segments"];
+        await sql(
+          `INSERT INTO file_pages (file_id, page_number, page_text, text_format, segments) VALUES
+            ($1, 1, $2, 'markdown', NULL),
+            ($1, 2, $3, 'text', $4::jsonb),
+            ($1, 4, 'Last page', 'markdown', NULL)`,
+          [
+            file.id,
+            "First page" + body,
+            heading + body,
+            JSON.stringify(segments),
+          ],
+        );
+      } else {
+        await db.files!.update!(
+          { id: file.id },
+          { docling_metadata: scanMetadata },
+        );
+      }
+      const annotation = await db.file_annotations!.insert!(
+        {
+          file_id: file.id,
+          page: original_name === "notice.rtf" ? 2 : 1,
+          start_text: quote,
+          end_text: quote,
+        },
+        { returning: "*" },
+      );
+      await db.annotation_comments!.insert!({
+        annotation_id: annotation.id,
+        text: original_name,
+      });
+    }
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    await openTable(page, "annotation_comments", true);
+    const viewer = page.getByTestId("PdfViewer");
+    const toolbar = page.getByTestId("PdfViewer.toolbar");
+    const extracted = viewer.locator(".pdf-viewer__extracted-text");
+    const highlights = viewer.getByTestId("PdfViewer.highlight");
+    for (const [filename, , quote] of documents) {
+      await page
+        .locator('[data-table-name="annotation_comments"]')
+        .getByRole("button", { name: quote, exact: true })
+        .click();
+      const layer = extracted.filter({ hasText: "decision notice" });
+      await expect(layer).toBeVisible();
+      await expect(highlights).toBeInViewport();
+      if (filename === "notice.rtf") {
+        await expect(layer).toContainText("# RTF decision notice");
+        await expect(viewer.locator("canvas, iframe")).toHaveCount(0);
+        const continuousScroll = toolbar.getByRole("button", {
+          name: "Continuous scroll",
+        });
+        const currentPage = toolbar.getByTestId("Pagination.page");
+        await expect(currentPage).toHaveValue("2");
+        await continuousScroll.click();
+        await expect(extracted).toHaveCount(1);
+        await expect(highlights).toBeInViewport();
+        await toolbar.getByTestId("Pagination.nextPage").click();
+        await expect(extracted).toHaveText("Last page");
+        await toolbar.getByTestId("Pagination.prevPage").click();
+        await continuousScroll.click();
+        await expect(extracted).toHaveCount(3);
+        await expect(highlights).toBeInViewport();
+        await expect(currentPage).toHaveValue("2");
+        await continuousScroll.click();
+      } else {
+        await expect(layer).toHaveText(scanText.text);
+        await expect(layer).toHaveCSS("color", "rgba(0, 0, 0, 0)");
+        /* A substring must cover less than the entire OCR box. */
+        const box = await layer.locator("div").boundingBox();
+        assert.ok(box);
+        await expect
+          .poll(async () => (await highlights.boundingBox())?.width)
+          .toBeLessThan(box.width / 2);
+        await toolbar.getByTitle("Show docling overlay").click();
+        await expect(layer).not.toHaveCSS("color", "rgba(0, 0, 0, 0)");
+        await toolbar.getByTitle("Show docling overlay").click();
+        if (filename === "notice.jpg") {
+          await expect(viewer.locator("img")).toBeVisible();
+        } else {
+          await expect(viewer.locator(".textLayer").first()).toHaveText("");
+          await expect(viewer.locator("canvas").first()).toBeVisible();
+        }
+      }
+      const search = toolbar.getByPlaceholder("Search document");
+      await search.fill("decision");
+      await expect(toolbar.locator(".pdf-viewer-search__count")).toHaveText(
+        "1/1",
+      );
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Array.from(
+              CSS.highlights.get("pdf-viewer-search-active") ?? [],
+              (range) => (range instanceof Range ? range.toString() : ""),
+            ),
+          ),
+        )
+        .toEqual(["decision"]);
+      await search.fill("");
+      await toolbar.getByRole("button", { name: "Zoom in" }).click();
+      await expect(highlights).toBeInViewport();
+      if (filename === "notice.pdf") {
+        await toolbar.getByTestId("Pagination.nextPage").click();
+        await expect(
+          viewer.locator(".textLayer").filter({ hasText: "Middle page" }),
+        ).toBeInViewport();
+        await toolbar.getByTestId("Pagination.firstPage").click();
+      }
+      await expect(layer).toBeInViewport();
+      const selection = await layer.evaluate((element) => {
+        const node = document
+          .createTreeWalker(element, NodeFilter.SHOW_TEXT)
+          .nextNode();
+        if (!(node instanceof Text)) {
+          throw new Error("Missing extracted text");
+        }
+        const range = document.createRange();
+        range.setStart(node, node.data.indexOf("decision"));
+        range.setEnd(node, range.startOffset + "decision notice".length);
+        const { left, right, top, height } = range.getBoundingClientRect();
+        return { left, right, y: top + height / 2 };
+      });
+      if (filename === "notice.rtf") {
+        const highlight = await highlights.boundingBox();
+        assert.ok(highlight);
+        expect(selection.y).toBeGreaterThan(highlight.y);
+        expect(selection.y).toBeLessThan(highlight.y + highlight.height);
+      }
+      await page.mouse.move(selection.left + 1, selection.y);
+      await page.mouse.down();
+      await page.mouse.move(selection.right - 1, selection.y, { steps: 5 });
+      await page.mouse.up();
+      await viewer.getByTitle("Add annotation", { exact: true }).click();
+      await page.getByTestId("SmartForm.insert").click();
+      await expect(highlights).toHaveCount(2);
+      await page.getByTestId("Popup.close").last().click();
+      await expect(viewer).toHaveCount(0);
+    }
+
+    /* Direct image previews use the same stored highlights as annotation links. */
+    await openTable(page, "files", true);
+    const image = await db.files!.findOne!({ original_name: "notice.jpg" });
+    assert.ok(image);
+    await page
+      .locator(`[data-table-name="files"] img[src$="/${image.id}"]`)
+      .click();
+    await expect(highlights).toHaveCount(2);
+    await expect(viewer.locator("img")).toBeVisible();
+  } finally {
+    await deployment.dispose();
+  }
+});
+
+test("CLI text annotations validate anchors and span PDF pages", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1080, height: 900 });
+  const deployment = await createTextAnnotationDeployment(
+    "text-annotations-e2e",
+  );
   try {
     const { db, sql } = await deployment.connectProjectAs("admin");
     const file = await db.files!.insert!(
@@ -1279,6 +1525,8 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       name: "Continuous scroll",
     });
     await expect(continuousScroll).toHaveAttribute("aria-pressed", "true");
+    /* The pagination controls can wrap the toolbar once PDF.js has loaded. */
+    await expect(toolbar.getByTestId("Pagination.page")).toBeVisible();
     const pdfSearchBounds = await toolbar.getByRole("search").boundingBox();
     const scrollButtonBounds = await continuousScroll.boundingBox();
     assert.ok(pdfSearchBounds && scrollButtonBounds);
@@ -3500,7 +3748,7 @@ test("CLI text extraction persists Docling profiling without annotations", async
 });
 
 const createAnnotationPdf = (
-  firstPageText = "Beginning phrase",
+  firstPageText: string | Buffer = "Beginning phrase",
   extraPages = 0,
   secondPageWidth = 600,
 ) => {
@@ -3525,10 +3773,14 @@ const createAnnotationPdf = (
     );
     // Footer precedes body in PDF/DOM order, despite appearing below it visually.
     const stream =
-      `BT /F1 12 Tf 40 20 Td (Footer text) Tj ET\nBT /F1 12 Tf 40 750 Td (${text}) Tj ET\nBT /F1 12 Tf 40 650 Td (Separate excerpt) Tj ET` +
-      (i === 2 ?
-        "\nBT /F1 12 Tf 52 550 Td (Swept Path of Proposed Construction Access Drawing no. H5234-8PD-) Tj -12 -15 Td (002) Tj ET"
-      : "");
+      Buffer.isBuffer(text) ?
+        `q 600 0 0 800 0 0 cm BI /W 600 /H 800 /BPC 8 /CS /RGB /F [/AHx /DCT] ID
+${text.toString("hex")}>
+EI Q`
+      : `BT /F1 12 Tf 40 20 Td (Footer text) Tj ET\nBT /F1 12 Tf 40 750 Td (${text}) Tj ET\nBT /F1 12 Tf 40 650 Td (Separate excerpt) Tj ET` +
+        (i === 2 ?
+          "\nBT /F1 12 Tf 52 550 Td (Swept Path of Proposed Construction Access Drawing no. H5234-8PD-) Tj -12 -15 Td (002) Tj ET"
+        : "");
     objects.push(
       `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
     );

@@ -4,7 +4,6 @@ import type {
 } from "@common/annotationText";
 import Btn from "@components/Btn";
 import { mdiPlus } from "@mdi/js";
-import type * as pdfjsLib from "pdfjs-dist";
 import React from "react";
 import { createPortal } from "react-dom";
 import type { PdfViewerProps } from "../PdfViewer";
@@ -45,7 +44,7 @@ export type PdfViewerHighlightsProps = Pick<
   PdfViewerProps,
   "onCreateHighlight" | "activeHighlightId" | "hoveredHighlightId"
 > & {
-  viewport: pdfjsLib.PageViewport | null;
+  scale: number;
   pageElement: HTMLDivElement;
   activeTooltip: ActiveTooltip | null;
   pageHighlights: PageHighlight[];
@@ -57,7 +56,7 @@ export type PdfViewerHighlightsProps = Pick<
 
 export const PdfViewerHighlights = ({
   pageElement,
-  viewport,
+  scale,
   activeTooltip,
   pageHighlights,
   activeHighlightId,
@@ -72,7 +71,7 @@ export const PdfViewerHighlights = ({
   const selectionControlsTarget = pageElement.closest(".pdf-viewer__content");
   return (
     <>
-      {viewport &&
+      {(pageHighlights.length > 0 || potentialHighlight) &&
         createPortal(
           <div className="pdf-viewer__highlight-layer">
             {pageHighlights.flatMap((highlight) =>
@@ -85,7 +84,7 @@ export const PdfViewerHighlights = ({
                         zIndex: 4,
                         pointerEvents: "auto",
                         right: 10,
-                        top: (rect.y + rect.height / 2) * viewport.scale,
+                        top: (rect.y + rect.height / 2) * scale,
                       }}
                     >
                       {highlight.leftHandle}
@@ -106,10 +105,10 @@ export const PdfViewerHighlights = ({
                         ) ?
                           0.12
                         : undefined,
-                      left: rect.x * viewport.scale,
-                      top: rect.y * viewport.scale,
-                      width: rect.width * viewport.scale,
-                      height: rect.height * viewport.scale,
+                      left: rect.x * scale,
+                      top: rect.y * scale,
+                      width: rect.width * scale,
+                      height: rect.height * scale,
                       color: highlight.color,
                       borderRadius: cornerRadius,
                     }}
@@ -120,7 +119,7 @@ export const PdfViewerHighlights = ({
                         aria-hidden="true"
                       >
                         <path
-                          d={getOutlinePath(rect, viewport.scale)}
+                          d={getOutlinePath(rect, scale)}
                           vectorEffect="non-scaling-stroke"
                         />
                       </svg>
@@ -137,11 +136,10 @@ export const PdfViewerHighlights = ({
                   <div
                     className="pdf-viewer__selection-anchor"
                     style={{
-                      left: potentialHighlightLastRect.x * viewport.scale,
-                      top: potentialHighlightLastRect.y * viewport.scale,
-                      width: potentialHighlightLastRect.width * viewport.scale,
-                      height:
-                        potentialHighlightLastRect.height * viewport.scale,
+                      left: potentialHighlightLastRect.x * scale,
+                      top: potentialHighlightLastRect.y * scale,
+                      width: potentialHighlightLastRect.width * scale,
+                      height: potentialHighlightLastRect.height * scale,
                     }}
                   />
                   {createPortal(

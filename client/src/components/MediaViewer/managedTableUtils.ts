@@ -24,7 +24,7 @@ export type FilesTableRow = Pick<
 
 /* Projects can add a title column to the managed file table. */
 export type FileHeaderRow = Partial<
-  Pick<FilesTableRow, "original_name" | "version">
+  Pick<FilesTableRow, "original_name" | "version" | "content_type">
 > & { title?: unknown };
 
 export const getFileHeader = (file: FileHeaderRow | undefined) => {

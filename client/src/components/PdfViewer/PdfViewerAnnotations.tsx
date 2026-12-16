@@ -65,7 +65,7 @@ export const PdfViewerAnnotations = ({
       style={{ flex: 1, margin: 0, padding: 0 }}
       noDataComponent={
         <InfoRow color="info" variant="filled" className="m-p5">
-          No annotations. Select text in the PDF to create one.
+          No annotations. Select text in the document to create one.
         </InfoRow>
       }
     />

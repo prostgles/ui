@@ -3,41 +3,42 @@ import {
   intersectAnnotationRects,
   type AnnotationTextSelection,
 } from "@common/annotationText";
-import type { PageViewport } from "pdfjs-dist";
+import type { RenderedPage } from "../usePdfContinuousScroll";
 import { getHighlightBlocks, type HighlightBlock } from "./getHighlightBlocks";
 import type { Highlight, HighlightRect } from "./PdfViewerHighlights";
 
 export const getTextHighlightRects = (
   highlight: Highlight,
-  page: number,
-  pageElement: HTMLDivElement,
-  viewport: PageViewport,
+  page: RenderedPage,
 ): HighlightBlock[] =>
   highlight.text_selections
-    .filter((selection) => selection.page === page)
+    .filter((selection) => selection.page === page.page)
     .flatMap((selection) =>
-      getHighlightBlocks(getSelectionRects(selection, pageElement, viewport)),
+      getHighlightBlocks(getSelectionRects(selection, page)),
     );
 
 const getSelectionRects = (
   selection: AnnotationTextSelection,
-  pageElement: HTMLDivElement,
-  viewport: PageViewport,
+  { element, textLayer, scale, isReflowed }: RenderedPage,
 ): HighlightRect[] => {
-  if (selection.rects?.length) return selection.rects;
-  const fallbackRects = selection.bounds ?? [];
-  const textLayer = pageElement.querySelector(".textLayer");
-  if (!textLayer?.textContent.trim()) return fallbackRects;
-  const bounds = pageElement.getBoundingClientRect();
+  if (selection.rects?.length) {
+    return selection.rects;
+  }
+  /* Docling bounds only apply to the original page layout. */
+  const fallbackRects = isReflowed ? [] : (selection.bounds ?? []);
+  if (!textLayer.textContent.trim()) {
+    return fallbackRects;
+  }
+  const bounds = element.getBoundingClientRect();
   const toPageRect = (r: DOMRect): HighlightRect => ({
-    x: (r.left - bounds.left) / viewport.scale,
-    y: (r.top - bounds.top) / viewport.scale,
-    width: r.width / viewport.scale,
-    height: r.height / viewport.scale,
+    x: (r.left - bounds.left) / scale,
+    y: (r.top - bounds.top) / scale,
+    width: r.width / scale,
+    height: r.height / scale,
   });
   const clip = (rect: HighlightRect) =>
-    selection.bounds?.length ?
-      selection.bounds.flatMap((box) => intersectAnnotationRects(rect, box))
+    fallbackRects.length ?
+      fallbackRects.flatMap((box) => intersectAnnotationRects(rect, box))
     : [rect];
   try {
     const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT);
@@ -68,7 +69,9 @@ const getSelectionRects = (
       try {
         return findAnnotationText(text, quote);
       } catch (error) {
-        if (!selection.bounds?.length) throw error;
+        if (!fallbackRects.length) {
+          throw error;
+        }
         // Docling may remove real hyphens at line breaks. Retry only inside its bounds.
         return findAnnotationText(text, quote, { ignoreHyphens: true });
       }
