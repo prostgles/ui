@@ -131,6 +131,7 @@ export const TableAccessDetails = ({
       <ScrollFade
         className="ox-auto flex-row gap-p25"
         style={{ maxWidth: "500px" }}
+        data-command="TableAccessDetails"
       >
         {columnsWithAccess.map((col) => {
           const colAccessByNormalOrder = TABLE_RULE_TYPES.map((rule) =>

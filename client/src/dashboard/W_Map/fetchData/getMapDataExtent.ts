@@ -9,26 +9,22 @@ import { defaultWorldExtent } from "../../WindowControls/AddChartLayer";
  */
 export const getMapDataExtent: DecKGLMapProps["onGetFullExtent"] =
   async function (this: W_Map, fromUserClick = false) {
+    const locationCheckId = ++this.locationCheckId;
     const {
       prgl: { db, sql: sqlHandler },
       layerQueries = [],
       active_row,
     } = this.props;
 
-    let minLat,
-      minLng,
-      maxLat,
-      maxLng,
-      _xyExtent: { e: string } | AnyObject | undefined;
-    const activeLayerQueries = layerQueries.filter((l) => !l.disabled);
+    let minLat, minLng, maxLat, maxLng;
+    const activeLayerQueries = layerQueries.filter(
+      (layer) =>
+        !layer.disabled &&
+        (!active_row ||
+          (layer.type === "table" && layer.wid === active_row.window_id)),
+    );
     for (const layer of activeLayerQueries) {
-      if (active_row) {
-        const isTargetLayer =
-          layer.type === "table" && layer.wid === active_row.window_id;
-        if (!isTargetLayer) {
-          continue;
-        }
-      }
+      let _xyExtent: { e: string } | AnyObject | undefined;
       if (layer.type === "osm") {
         continue;
       } else if ("tableName" in layer) {
@@ -58,11 +54,7 @@ export const getMapDataExtent: DecKGLMapProps["onGetFullExtent"] =
       }
 
       if (!_xyExtent?.e) {
-        if (fromUserClick) {
-          alert("No data to zoom to");
-        }
-        // console.error("No extent")
-        return undefined;
+        continue;
       }
 
       const [[_minLat, _minLng], [_maxLat, _maxLng]] =
@@ -77,7 +69,24 @@ export const getMapDataExtent: DecKGLMapProps["onGetFullExtent"] =
       maxLng = Math.max(maxLng ?? _maxLng, _maxLng);
     }
 
-    if (minLat === undefined) return undefined;
+    /* Only the full extent can tell us whether a linked row has any locations. */
+    if (
+      active_row &&
+      activeLayerQueries.length &&
+      this.locationCheckId === locationCheckId &&
+      this.props.active_row === active_row &&
+      this.mounted
+    ) {
+      this.setState({
+        rowWithoutLocation: minLat === undefined ? active_row : undefined,
+      });
+    }
+    if (minLat === undefined) {
+      if (fromUserClick) {
+        alert("No data to zoom to");
+      }
+      return undefined;
+    }
 
     return [
       [minLat, minLng],

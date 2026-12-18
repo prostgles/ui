@@ -1,3 +1,4 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import React from "react";
 import type { AccessRule } from "./AccessControl";
 import Chip from "@components/Chip";
@@ -14,19 +15,19 @@ import { FlexRow } from "@components/Flex";
 type ExistingAccessRulesProps = {
   onSelect: (rule: AccessRule) => void;
   rules: AccessRule[];
-  workspaces: Workspace[];
+  assignedUserTypes: ReadonlySet<string>;
+  workspaces: Pick<Workspace, "id" | "name">[];
   prgl: Prgl;
 };
 
 export const AccessControlRules = ({
   rules,
+  assignedUserTypes,
   onSelect,
   workspaces,
-  prgl: { dbs, connectionId },
+  prgl: { dbs, connectionId, user },
 }: ExistingAccessRulesProps) => {
-  const userTypesWithAccess = rules.flatMap((r) =>
-    r.access_control_user_types.flatMap((u) => u.ids),
-  );
+  const userTypesWithAccess = [...assignedUserTypes];
 
   return (
     <div className="ExistingAccessRules ">
@@ -66,14 +67,13 @@ export const AccessControlRules = ({
                   ),
                 )
                 .map((w) => w.name);
-              const userTypes = r.access_control_user_types[0]?.ids;
               return (
                 <div
                   key={ri}
                   className={
                     "ExistingAccessRules_Item flex-col active-shadow-hover gap-p5 pointer rounded p-p5 bg-color-0 shadow b b-color o-auto"
                   }
-                  data-key={userTypes}
+                  data-key={r.userTypes}
                   onClick={({ target }) => {
                     if (
                       target instanceof HTMLElement &&
@@ -90,30 +90,42 @@ export const AccessControlRules = ({
                       className="ExistingAccessRules_Item_Header ai-center f-1"
                     >
                       <span className="text-0 font-20 bold">
-                        {userTypes?.join(", ")}
+                        {r.userTypes.join(", ")}
                       </span>
                     </LabeledRow>
-                    <SwitchToggle
-                      checked={!!r.isApplied}
-                      title={
-                        r.isApplied ? "Click to disable" : "Click to enable"
-                      }
-                      onChange={async (isApplied, e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-                        if (isApplied) {
-                          await dbs.access_control_connections.insert({
-                            connection_id: connectionId,
-                            access_control_id: r.id,
-                          });
-                        } else {
-                          await dbs.access_control_connections.delete({
-                            connection_id: connectionId,
-                            access_control_id: r.id,
-                          });
+                    {user?.type === USER_TYPES.ADMIN && (
+                      <SwitchToggle
+                        checked={r.isApplied}
+                        disabledInfo={
+                          (
+                            !r.isApplied &&
+                            r.userTypes.some((type) =>
+                              assignedUserTypes.has(type),
+                            )
+                          ) ?
+                            "A user type already has a rule on this connection"
+                          : undefined
                         }
-                      }}
-                    />
+                        title={
+                          r.isApplied ? "Click to disable" : "Click to enable"
+                        }
+                        onChange={async (isApplied, e) => {
+                          e.stopPropagation();
+                          e.preventDefault();
+                          if (isApplied) {
+                            await dbs.access_control_connections.insert({
+                              connection_id: connectionId,
+                              access_control_id: r.id,
+                            });
+                          } else {
+                            await dbs.access_control_connections.delete({
+                              connection_id: connectionId,
+                              access_control_id: r.id,
+                            });
+                          }
+                        }}
+                      />
+                    )}
                   </FlexRow>
 
                   <AccessRuleSummary rule={r.dbPermissions} />

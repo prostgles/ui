@@ -29,8 +29,7 @@ export const LLMChatMessageContent = ({
   loadedSuggestions: LoadedSuggestions | undefined;
   workspaceId: string | undefined;
 }) => {
-  const prgl = usePrgl();
-  const { sql: sqlHandler } = prgl;
+  const { sql: sqlHandler } = usePrgl();
   if (messageContent.type === "text-document") {
     return (
       <PopupMenu
@@ -56,7 +55,7 @@ export const LLMChatMessageContent = ({
             content={messageContent.text}
             sqlHandler={sqlHandler}
             loadedSuggestions={loadedSuggestions}
-            prgl={prgl}
+            message={message}
           />
         </ScrollFade>
       </PopupMenu>
@@ -65,6 +64,7 @@ export const LLMChatMessageContent = ({
   if (messageContent.type === "text" && "text" in messageContent) {
     return (
       <LLMChatMessageContentText
+        message={message}
         messageContent={messageContent}
         sqlHandler={sqlHandler}
         loadedSuggestions={loadedSuggestions}

@@ -13,7 +13,6 @@ export const Markdown = ({ resultContent }: ProstglesMCPToolsProps) => {
         codeHeader={undefined}
         content={str ?? ""}
         loadedSuggestions={undefined}
-        prgl={undefined}
         sqlHandler={undefined}
       />
     </FlexCol>

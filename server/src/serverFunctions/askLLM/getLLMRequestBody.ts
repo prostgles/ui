@@ -1,6 +1,6 @@
 import { filterArr } from "@common/llmUtils";
+import { recordHrefKey, recordReferenceTool } from "@common/recordLinks";
 import {
-  includes,
   isDefined,
   omitKeys,
   tryCatchV2,
@@ -8,7 +8,15 @@ import {
 } from "prostgles-types";
 import type { LLMMessage } from "./askLLM";
 import type { FetchLLMResponseArgs } from "./fetchLLMResponse";
+import type { ToolResultMessage } from "./runApprovedTools/runApprovedTools";
+import { getToolResultText } from "./getToolResultText";
 import { getCompactedMessages } from "./getCompactedMessages";
+import { supportsChatCompletions } from "./setupLLMProviders";
+import {
+  getOpenAIResponsesInput,
+  getOpenAIResponsesOptions,
+  openAIEndpoints,
+} from "./openAIResponses";
 
 export const getLLMRequestBody = ({
   llm_provider,
@@ -18,6 +26,40 @@ export const getLLMRequestBody = ({
   llm_model,
   llm_chat,
 }: FetchLLMResponseArgs) => {
+  const optionLayers = [
+    llm_provider.extra_body,
+    llm_credential.extra_body,
+    llm_model.extra_body,
+    llm_chat.extra_body,
+  ];
+  const options = optionLayers.reduce<NonNullable<typeof llm_chat.extra_body>>(
+    (merged, layer) => {
+      if (llm_provider.id !== "OpenAI" || layer?.max_tokens === undefined)
+        return { ...merged, ...layer };
+      const { max_tokens, ...rest } = layer;
+      return { ...merged, max_completion_tokens: max_tokens, ...rest };
+    },
+    {},
+  );
+  const supportsTemperature =
+    llm_model.supported_parameters?.includes("temperature");
+  if (supportsTemperature === false) {
+    delete options.temperature;
+  } else if (supportsTemperature && llm_chat.agent_info?.type === "agent") {
+    options.temperature ??= 0;
+  }
+  /* Frequency and presence penalties are only supported by Chat Completions. */
+  const apiUrl =
+    (
+      llm_provider.id === "OpenAI" &&
+      llm_provider.api_url === openAIEndpoints.responses &&
+      (options.frequency_penalty || options.presence_penalty)
+    ) ?
+      openAIEndpoints.chatCompletions
+    : llm_provider.api_url;
+  const usesOpenAIResponses =
+    llm_provider.id === "OpenAI" &&
+    new URL(apiUrl).pathname.replace(/\/$/, "").endsWith("/responses");
   /**
    * Sending an empty array of tools or messages produces an error in openrouter: tool_choice may only be specified while providing tools
    */
@@ -27,8 +69,16 @@ export const getLLMRequestBody = ({
   const nonEmptyMessages = maybeEmptyMessages
     .map((m) => {
       const nonEmptyMessageContent = m.content
-        .filter((m) => m.type !== "text" || !("text" in m) || m.text.trim())
         .map((c) => {
+          if (c.type === "text" && "source" in c) {
+            return {
+              type: "text",
+              text: Buffer.from(
+                removeBase64Prefix(c.source.data),
+                "base64",
+              ).toString("utf8"),
+            } as const;
+          }
           if (c.type === "text-document") {
             return {
               type: "text",
@@ -36,9 +86,12 @@ export const getLLMRequestBody = ({
             } as const;
           }
           return c;
-        });
+        })
+        .filter((c) => c.type !== "text" || !("text" in c) || c.text.trim());
       return {
-        ...m,
+        role: m.role,
+        ...(usesOpenAIResponses &&
+          m.openAIOutput && { openAIOutput: m.openAIOutput }),
         content: nonEmptyMessageContent,
       };
     })
@@ -54,9 +107,11 @@ export const getLLMRequestBody = ({
     toolNames.add(tool.name);
   });
 
-  const { messagesAfterCompaction } = getCompactedMessages({
-    nonEmptyMessages,
-  });
+  const { messagesAfterCompaction, compactedToolUseIds } = getCompactedMessages(
+    {
+      nonEmptyMessages,
+    },
+  );
   const systemMessage = messagesAfterCompaction.filter(
     (m) => m.role === "system",
   );
@@ -64,17 +119,19 @@ export const getLLMRequestBody = ({
   if (otherSM.length) throw "Multiple prompts found";
   const { api_key } = llm_credential;
   const model = llm_model.name;
-  const provider = llm_provider.id as
-    | "OpenAI"
-    | "Anthropic"
-    | "Google"
-    | "Prostgles"
-    | "OpenRouter"
-    | "Ollama";
-  const messages =
-    includes(["OpenAI", "OpenRouter", "Prostgles", "Ollama"], provider) ?
-      messagesAfterCompaction
-    : messagesAfterCompaction.filter((m) => m.role !== "system");
+  const provider = llm_provider.id;
+  const messages = messagesAfterCompaction
+    .filter((m) => m.role !== "system" || supportsChatCompletions(provider))
+    .map((m) =>
+      provider === "Google" ? m : (
+        {
+          ...m,
+          content: m.content.map((part) =>
+            withRecordHref(part, compactedToolUseIds),
+          ),
+        }
+      ),
+    );
   const headers: RequestInit["headers"] =
     provider === "Anthropic" ?
       {
@@ -180,6 +237,11 @@ export const getLLMRequestBody = ({
                       name: funcName,
                       response: {
                         name: funcName,
+                        tool_call_id: toolResult.tool_use_id,
+                        [recordHrefKey]: getRecordHref(
+                          toolResult,
+                          compactedToolUseIds,
+                        ),
                         content: resultObject.data ?? {
                           parsingError: "Could not parse tool result as JSON",
                           toolResult: resultText,
@@ -209,7 +271,21 @@ export const getLLMRequestBody = ({
           ],
         }),
       }
-    : /**  "OpenAI"  */
+    : usesOpenAIResponses ?
+      {
+        model,
+        store: false,
+        include: ["reasoning.encrypted_content"],
+        input: messages.flatMap(getOpenAIResponsesInput),
+        tools: tools?.map((tool) => ({
+          type: "function",
+          name: tool.name,
+          description: tool.description,
+          parameters: omitKeys(tool.input_schema, ["$schema", "$id"]),
+          strict: false,
+        })),
+      }
+    : /** Chat Completions */
       {
         model,
         messages: messages
@@ -316,15 +392,20 @@ export const getLLMRequestBody = ({
     });
   });
 
-  const bodyWithExtras = {
-    ...body,
-    ...llm_provider.extra_body,
-    ...llm_credential.extra_body,
-    ...llm_model.extra_body,
-    ...llm_chat.extra_body,
-  };
+  const { reasoning, ...chatCompletionOptions } = options;
+  const extraBody =
+    usesOpenAIResponses ? getOpenAIResponsesOptions(options)
+    : provider === "OpenAI" ?
+      {
+        ...chatCompletionOptions,
+        reasoning_effort:
+          reasoning && "effort" in reasoning ? reasoning.effort : undefined,
+      }
+    : options;
   return {
-    body: JSON.stringify(bodyWithExtras),
+    apiUrl,
+    usesOpenAIResponses,
+    body: JSON.stringify({ ...body, ...extraBody }),
     headers: {
       ...headers,
       ...llm_provider.extra_headers,
@@ -343,6 +424,37 @@ const removeBase64Prefix = (data: string) => {
   return data;
 };
 
+const getRecordHref = (
+  { tool_use_id, tool_name, is_error }: ToolResultMessage,
+  compactedToolUseIds: ReadonlySet<string>,
+) => {
+  if (
+    is_error ||
+    !tool_use_id ||
+    compactedToolUseIds.has(tool_use_id) ||
+    tool_name !== recordReferenceTool
+  )
+    return;
+  return `#${tool_use_id}`;
+};
+
+const withRecordHref = (
+  part: LLMMessage[number],
+  compactedToolUseIds: ReadonlySet<string>,
+): LLMMessage[number] => {
+  if (part.type !== "tool_result") return part;
+  const href = getRecordHref(part, compactedToolUseIds);
+  if (!href) return part;
+  const reference = `${recordHrefKey}: ${href}`;
+  return {
+    ...part,
+    content:
+      typeof part.content === "string" ?
+        `${reference}\n${part.content}`
+      : [{ type: "text", text: reference }, ...part.content],
+  };
+};
+
 const getToolResults = (content: LLMMessage) => {
   const toolUseResults = filterArr(content, {
     type: "tool_result" as const,
@@ -350,18 +462,12 @@ const getToolResults = (content: LLMMessage) => {
 
   return toolUseResults.map((toolUseResult) => {
     const { content, ...otherProps } = toolUseResult;
-    const contentText =
-      typeof content === "string" ? content : (
-        filterArr(content, { type: "text" as const })
-          .map((c) => c.text)
-          .join("\n")
-      );
     return {
       ...otherProps,
       role: "tool",
       tool_call_id: toolUseResult.tool_use_id,
       content:
-        contentText ||
+        getToolResultText(content) ||
         "?? Internal issue in tool result parsing in prostgles ui",
     };
   });

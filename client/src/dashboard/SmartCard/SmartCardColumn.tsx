@@ -2,6 +2,7 @@ import React from "react";
 import { classOverride } from "@components/Flex";
 import { Label } from "@components/Label";
 import type { ParsedFieldConfig } from "./SmartCard";
+import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 
 type SmartCardColumnProps = {
   className?: string;
@@ -25,7 +26,7 @@ export const SmartCardColumn = ({
   return (
     <div
       className={classOverride(
-        "SmartCardCol flex-col o-auto ai-start text-1 ta-left ",
+        "SmartCardCol flex-col o-auto ai-start text-1 ta-left max-w-full ",
         className,
       )}
       style={{ maxHeight: "250px", ...style }}
@@ -42,7 +43,9 @@ export const SmartCardColumn = ({
         </Label>
       )}
       {valueNodeWrapped ?
-        <div className="font-16 text-0 o-auto">{valueNode}</div>
+        <ScrollFade className="font-16 text-0 o-auto max-w-full">
+          {valueNode}
+        </ScrollFade>
       : valueNode}
     </div>
   );

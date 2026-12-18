@@ -1,13 +1,17 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
+import { getFinishedAgentMessage } from "@common/llmUtils";
 import Btn from "@components/Btn";
+import { RecordReferencesProvider } from "@components/Chat/RecordReferenceAnchor";
 import { Chat } from "@components/Chat/Chat";
 import { FlexCol } from "@components/Flex";
 import Popup from "@components/Popup/Popup";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { useDebouncedCallback } from "src/hooks/useDebouncedCallback";
 import type { Prgl } from "../../../App";
 import type { LoadedSuggestions } from "../../Dashboard/dashboardUtils";
 import { AskLLMChatActionBar } from "../ChatActionBar/AskLLMChatActionBar";
+import { AskLLMChatActionBarMCPTools } from "../ChatActionBar/AskLLMChatActionBarMCPTools";
 import type { LLMSetupStateReady } from "../Setup/LLMSetupProvider";
 import { AskLLMChatHeader } from "./AskLLMChatHeader";
 import { useAskLLMChatSend } from "./useAskLLMChatSend";
@@ -30,6 +34,11 @@ export type AskLLMChatProps = Pick<
         type: "agent";
         id: number;
         parent_message_id: DBSSchema["llm_messages"]["id"];
+      }
+    | {
+        type: "agenticWorkflow";
+        id: number;
+        parent_agentic_workflow_run_id: DBSSchema["agentic_workflow_runs"]["id"];
       }
     | undefined;
 };
@@ -69,7 +78,7 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
     connection,
     activeChat,
   });
-  const isAdmin = user?.type === "admin";
+  const isAdmin = user?.type === USER_TYPES.ADMIN;
   const { chatIsLoading, onStopSending, sendMessage } = useAskLLMChatSend({
     askLLM,
     stopAskLLM,
@@ -77,16 +86,6 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
     activeChat,
     dbSchemaForPrompt,
   });
-  const [currentlyTypedMessage, setCurrentlyTypedMessage] = useState(
-    activeChat?.currently_typed_message,
-  );
-  useEffect(() => {
-    if (chatIsLoading) {
-      setCurrentlyTypedMessage("");
-    } else {
-      setCurrentlyTypedMessage(activeChat?.currently_typed_message);
-    }
-  }, [activeChat?.currently_typed_message, chatIsLoading]);
   const onCurrentlyTypedMessageChange = useDebouncedCallback(
     (currently_typed_message: string) => {
       if (!activeChatId || chatIsLoading) return;
@@ -98,7 +97,10 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
     [activeChatId, chatIsLoading, dbs.llm_chats],
   );
 
-  const agentChat = selectedChat?.type === "agent" ? activeChat : undefined;
+  const agentChat =
+    selectedChat?.type === "agent" || selectedChat?.type === "agenticWorkflow" ?
+      activeChat
+    : undefined;
 
   /* Prevents flickering when popup is opened */
   if (!messages) return;
@@ -162,28 +164,30 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
             width: "100%",
           }}
         >
-          <Chat
-            style={chatStyle}
-            messages={messages}
-            disabledInfo={activeChat.disabled_message ?? undefined}
-            maxWidth={CHAT_WIDTH}
-            onSend={sendMessage}
-            currentlyTypedMessage={currentlyTypedMessage}
-            onCurrentlyTypedMessageChange={onCurrentlyTypedMessageChange}
-            isLoading={chatIsLoading}
-            onStopSending={onStopSending}
-            actionBar={
-              isAdmin && (
-                <AskLLMChatActionBar
-                  activeChat={activeChat}
-                  setupState={setupState}
-                  prompt={prompt}
-                  dbSchemaForPrompt={dbSchemaForPrompt}
-                  llmMessages={llmMessages ?? []}
-                />
-              )
-            }
-          />
+          <RecordReferencesProvider key={activeChat.id} chatId={activeChat.id}>
+            <Chat
+              style={chatStyle}
+              messages={messages}
+              maxWidth={CHAT_WIDTH}
+              onSend={sendMessage}
+              disabledInfo={getFinishedAgentMessage(activeChat)}
+              currentlyTypedMessage={activeChat.currently_typed_message}
+              onCurrentlyTypedMessageChange={onCurrentlyTypedMessageChange}
+              isLoading={chatIsLoading}
+              onStopSending={onStopSending}
+              actionBar={
+                isAdmin ?
+                  <AskLLMChatActionBar
+                    activeChat={activeChat}
+                    setupState={setupState}
+                    prompt={prompt}
+                    dbSchemaForPrompt={dbSchemaForPrompt}
+                    llmMessages={llmMessages ?? []}
+                  />
+                : <AskLLMChatActionBarMCPTools activeChat={activeChat} />
+              }
+            />
+          </RecordReferencesProvider>
         </FlexCol>
       )}
 

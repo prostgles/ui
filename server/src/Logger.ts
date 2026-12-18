@@ -1,8 +1,28 @@
+import type { DBSchemaForInsert } from "@common/DBGeneratedSchema";
+import { envNames } from "@common/envNames";
+import type { TableConfig } from "prostgles-server";
 import type { EventInfo } from "prostgles-server/dist/Logging";
-import type { TableConfig } from "prostgles-server/dist/TableConfig/TableConfig";
 import { pickKeys } from "prostgles-types";
-import { type DBS } from ".";
+import type { DBS } from ".";
 import { getAuthSetupData } from "./authConfig/subscribeToAuthSetupChanges";
+import { cliErrorReporting } from "./cli/cliErrorReporting";
+import { createTestLogger } from "./testLogger";
+
+const testLogPath =
+  process.env[envNames.test] ? process.env[envNames.testLogPath] : undefined;
+export const testLogger =
+  testLogPath ? createTestLogger(testLogPath) : undefined;
+
+export const addLog = (event: EventInfo, connectionId: string | null) => {
+  testLogger?.add(event, connectionId);
+  if (event.type === "function" || event.type === "job") {
+    /* Both events signal failure, even for `throw undefined`.
+     * Keep raw errors out of the state DB because they can contain user data. */
+    cliErrorReporting?.capture(event.error, event.type, event.operationName);
+    return;
+  }
+  addDatabaseLog(event, connectionId);
+};
 
 export const loggerTableConfig: TableConfig<{ en: 1 }> = {
   logs: {
@@ -24,126 +44,62 @@ export const loggerTableConfig: TableConfig<{ en: 1 }> = {
   },
 };
 
-let loggerConfig:
-  | {
-      dbs: DBS;
-    }
-  | undefined;
+let loggerDBS: DBS | undefined;
 export const setLoggerDBS = (dbs: DBS) => {
-  loggerConfig = { dbs };
+  loggerDBS = dbs;
 };
 
-const shouldExclude = (e: EventInfo, isStateDb: boolean) => {
-  if (!getAuthSetupData().stateDatabaseConfig?.enable_logs) return true;
+const batchSize = 20;
+const logRecords: DBSchemaForInsert["logs"][] = [];
+
+const addDatabaseLog = (event: EventInfo, connectionId: string | null) => {
+  if (!getAuthSetupData().stateDatabaseConfig?.enable_logs) {
+    return;
+  }
   if (
-    isStateDb &&
-    e.type === "table" &&
-    ["logs", "windows"].includes(e.tableName)
+    connectionId === null &&
+    event.type === "table" &&
+    ["logs", "windows"].includes(event.tableName)
   ) {
-    return true;
+    return;
   }
-  return false;
-};
 
-const logRecords: {
-  e: EventInfo;
-  connection_id: string | null;
-  created: Date;
-}[] = [];
-const isPlaywright = process.env.PLAYWRIGHT_TEST === "true";
-
-export const addLog = (e: EventInfo, connection_id: string | null) => {
-  // if (
-  //   e.type === "syncOrSub" &&
-  //   e.command === "addTrigger" &&
-  //   (e.tableName === "connections" || e.tableName === "database_configs")
-  // ) {
-  //   // if (item?.columnInfo?.tracked_columns.port) {
-  //   //   console.error("Port", item);
-  //   // }
-  //   // console.log(e.tableName, item);
-  // }
-  // if (e.type === "syncOrSub" && e.command === "refreshTriggers") {
-  //   const items = Array.from(
-  //     structuredClone(e).triggers?.get("connections")?.values() ?? [],
-  //   );
-  //   const item = items.find(
-  //     ({ hash }) => hash === "daaf113dfd1f8e2deaaa3eb5af1d0f80",
-  //   );
-  //   if (item && !item.columnInfo?.tracked_columns.port) {
-  //     // eslint-disable-next-line no-debugger
-  //     debugger;
-  //   }
-  //   console.log(item);
-  // }
-  if (isPlaywright) {
-    console.log(
-      //@ts-ignore
-      e.command,
-      //@ts-ignore
-      e.table_name || e.tableName,
-      //@ts-ignore
-      e.filter || e.data?.filter || e.condition,
-      //@ts-ignore
-      e.channel_name,
-    );
-  }
-  if (shouldExclude(e, connection_id === null)) return;
-  logRecords.push({ e, connection_id, created: new Date() });
-  const batchSize = 20;
-  const { dbs } = loggerConfig ?? {};
-  if (dbs && logRecords.length > batchSize) {
-    const getSid = (e: EventInfo): string | null | undefined => {
-      if (e.type === "table" || e.type === "sync") {
-        const { clientReq } = e.localParams ?? {};
-        return (
-          clientReq?.socket ?
-            Array.from(clientReq.socket.__prglCache?.values() ?? [])[0]?.session
-              .sid
-          : clientReq?.httpReq ?
-            (clientReq.httpReq.cookies as Record<string, string>)["sid"]
-          : null
-        );
-      }
-      if (e.type === "connect") {
-        return e.sid;
-      }
-      if (e.type === "disconnect") {
-        return e.sid;
-      }
-      if (e.type === "method") {
-        return "not implemented";
-      }
-      return null;
-    };
-    const data =
+  const data =
+    (
+      event.type === "sync" &&
+      (event.command === "pushData" || event.command === "upsertData")
+    ) ?
+      pickKeys(event, ["connectedSocketIds", "rows"])
+    : event.type === "connect" || event.type === "disconnect" ?
+      pickKeys(event, ["connectedSocketIds"])
+    : event.type === "method" ? pickKeys(event, ["args"])
+    : undefined;
+  logRecords.push({
+    connection_id: connectionId,
+    created: new Date().toISOString(),
+    type: event.type,
+    command: "command" in event ? event.command : null,
+    table_name: "tableName" in event ? event.tableName : null,
+    sid:
       (
-        e.type === "sync" &&
-        (e.command === "pushData" || e.command === "upsertData")
+        event.type === "table" ||
+        event.type === "sync" ||
+        event.type === "connect" ||
+        event.type === "disconnect"
       ) ?
-        pickKeys(e, ["connectedSocketIds", "rows"])
-      : e.type === "connect" || e.type === "disconnect" ?
-        pickKeys(e, ["connectedSocketIds"])
-      : e.type === "method" ? pickKeys(e, ["args"])
-      : undefined;
-    const batch = logRecords.splice(0, batchSize);
-    void dbs.logs.insert(
-      batch.map(({ connection_id, created, e }) => ({
-        connection_id,
-        created,
-        type: e.type,
-        command: "command" in e ? e.command : null,
-        table_name: "tableName" in e ? e.tableName : null,
-        sid: getSid(e),
-        tx_info: e.type === "table" ? e.txInfo : null,
-        error: "error" in e ? e.error : null,
-        duration: "duration" in e ? e.duration : null,
-        has_error: "error" in e && e.error !== undefined ? true : false,
-        data,
-      })),
-      {},
-      //@ts-ignore
-      { noLog: true },
-    );
+        event.sid
+      : null,
+    tx_info: event.type === "table" ? event.txInfo : null,
+    error: "error" in event ? event.error : null,
+    duration: "duration" in event ? event.duration : null,
+    has_error: "error" in event && event.error !== undefined,
+    data,
+  });
+  if (loggerDBS && logRecords.length >= batchSize) {
+    void loggerDBS.logs
+      .insertMany(logRecords.splice(0, batchSize))
+      .catch((error: unknown) => {
+        console.error("Failed to save database logs", error);
+      });
   }
 };

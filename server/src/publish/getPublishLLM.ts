@@ -1,28 +1,28 @@
+import type { getAllowedLlmIds } from "../ConnectionManager/fetchUserAccessControlRules";
+import {
+  canManageBusinessAccess,
+  USER_TYPES,
+} from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
-import { refreshModels } from "@src/serverFunctions/askLLM/refreshModels";
 import type { Publish } from "prostgles-server/dist/PublishParser/PublishParser";
-import type { DBS } from "..";
-import { getBestLLMChatModel } from "../serverFunctions/askLLM/askLLM";
-import { fetchLLMResponse } from "../serverFunctions/askLLM/fetchLLMResponse";
 import { getPublishLlmChats } from "./getPublishLlmChats";
+import type { DBS } from "@src/index";
+import {
+  getAvailableMcpToolFilter,
+  isMcpToolAllowed,
+  getMcpToolAccessFilter,
+} from "@src/McpHub/getMcpToolAccessFilter";
+import { getMcpToolGrantFilter } from "@src/McpHub/getMcpToolGrantFilter";
 
 export const getPublishLLM = (
   user_id: string,
-  isAdmin: boolean,
-  accessRules: undefined | DBSSchema["access_control"][],
-  dbs: DBS,
+  userType: DBSSchema["users"]["type"],
+  { credentialIds, promptIds }: ReturnType<typeof getAllowedLlmIds>,
 ) => {
+  const isAdmin = userType === USER_TYPES.ADMIN;
   const forcedData = { user_id };
   const forcedFilter = { user_id };
-
-  const forcedFilterLLM = {
-    $existsJoined: {
-      access_control_allowed_llm: {
-        access_control_id: { $in: accessRules?.map((ac) => ac.id) ?? [] },
-      },
-    },
-  };
 
   const userOwnsRelatedChat = {
     $existsJoined: {
@@ -32,16 +32,38 @@ export const getPublishLLM = (
     },
   } as const;
 
+  const validateMcpChatGrant = async ({
+    row,
+    dbx,
+  }: {
+    row: DBSSchema["llm_chats_allowed_mcp_tools"];
+    dbx: DBS;
+  }) => {
+    const chat = await dbx.llm_chats.findOne(
+      { id: row.chat_id, user_id },
+      { select: { connection_id: 1 } },
+    );
+    if (!chat) {
+      throw new Error("Chat not found");
+    }
+    const access = await getMcpToolAccessFilter(dbx, { ...chat, userType });
+    if (!(await isMcpToolAllowed(dbx, access, row))) {
+      throw new Error(
+        "MCP tool and configuration are not allowed on this connection",
+      );
+    }
+  };
+
   const result = {
     llm_providers: isAdmin && {
       select: "*",
       insert: {
         fields: "*",
-        requiredNestedInserts: [
-          {
-            ftable: "llm_models",
-          },
-        ],
+        // requiredNestedInserts: [
+        //   {
+        //     ftable: "llm_models",
+        //   },
+        // ],
       },
       update: "*",
       delete: "*",
@@ -63,48 +85,13 @@ export const getPublishLLM = (
         },
     llm_credentials: {
       select: {
-        fields: isAdmin ? { api_key: 0 } : { id: 1, name: 1 },
-        forcedFilter: isAdmin ? undefined : forcedFilterLLM,
+        fields: isAdmin ? { api_key: 0 } : { id: 1, name: 1, provider_id: 1 },
+        forcedFilter: isAdmin ? undefined : { id: { $in: credentialIds } },
       },
       delete: isAdmin && "*",
       insert: isAdmin && {
-        fields: { name: 1, provider_id: 1, api_key: 1 },
+        fields: { id: 0, created: 0 },
         forcedData,
-        postValidate: async ({ row, dbx }) => {
-          const provider = await dbx.llm_providers.findOne({
-            id: row.provider_id,
-          });
-          if (!provider) throw "Provider not found";
-          const preferredModel = await getBestLLMChatModel(dbx, {
-            provider_id: row.provider_id,
-          });
-          await fetchLLMResponse({
-            llm_chat: {
-              extra_body: {},
-              extra_headers: {},
-              options: {},
-            },
-            llm_model: preferredModel,
-            llm_provider: provider,
-            llm_credential: row,
-            tools: [],
-            messages: [
-              {
-                role: "system",
-                content: [{ type: "text", text: "Be helpful" }],
-              },
-              {
-                role: "user",
-                content: [{ type: "text", text: "Hey" }],
-              },
-            ],
-            aborter: new AbortController(),
-          });
-
-          if (row.provider_id === "OpenRouter") {
-            void refreshModels(dbs);
-          }
-        },
       },
       update: isAdmin && {
         fields: { created: 0, provider_id: 0 },
@@ -115,7 +102,7 @@ export const getPublishLLM = (
         isAdmin ? "*" : (
           {
             fields: { id: 1, name: 1 },
-            forcedFilter: forcedFilterLLM,
+            forcedFilter: { id: { $in: promptIds } },
           }
         ),
       delete: isAdmin && "*",
@@ -129,7 +116,7 @@ export const getPublishLLM = (
         forcedData,
       },
     },
-    ...getPublishLlmChats(user_id, isAdmin),
+    ...getPublishLlmChats(user_id, userType),
     llm_messages: {
       select: {
         fields: "*",
@@ -148,10 +135,6 @@ export const getPublishLLM = (
     },
     mcp_tool_approval_requests: {
       select: {
-        fields: "*",
-        forcedFilter,
-      },
-      update: {
         fields: "*",
         forcedFilter,
       },
@@ -178,17 +161,23 @@ export const getPublishLLM = (
               $exists: {
                 users: {
                   id: user_id,
-                  type: "admin",
+                  type: USER_TYPES.ADMIN,
                 },
               },
             },
           },
         },
+    /* List tools across connections and check grants per chat connection. */
     mcp_server_tools:
       isAdmin ? "*" : (
         {
           select: {
             fields: "*",
+            forcedFilter: getAvailableMcpToolFilter(
+              canManageBusinessAccess(userType) ? null : (
+                getMcpToolGrantFilter(userType)
+              ),
+            ),
           },
         }
       ),
@@ -206,11 +195,13 @@ export const getPublishLLM = (
       insert: {
         fields: "*",
         checkFilter: userOwnsRelatedChat,
+        postValidate: isAdmin ? undefined : validateMcpChatGrant,
       },
       update: {
         fields: "*",
         forcedFilter: userOwnsRelatedChat,
         checkFilter: userOwnsRelatedChat,
+        postValidate: isAdmin ? undefined : validateMcpChatGrant,
       },
       delete: {
         filterFields: "*",

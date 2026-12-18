@@ -110,7 +110,9 @@ export const AddTimeChartFilter = ({
   }, [onEnd]);
 
   const activeRow = useMemo(() => {
-    if (!myActiveRow?.timeChart || !chartRef.canv || !chartRef.data) return;
+    if (myActiveRow?.type !== "timechart" || !chartRef.canv || !chartRef.data) {
+      return;
+    }
     const { min, max } = myActiveRow.timeChart;
     const leftPoint = chartRef.getPointXY({ date: min, value: 0 });
     const rightPoint = chartRef.getPointXY({ date: max, value: 0 });

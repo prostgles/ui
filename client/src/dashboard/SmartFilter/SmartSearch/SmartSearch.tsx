@@ -1,20 +1,22 @@
 import React from "react";
 import "./SmartSearch.css";
 
-import type { DetailedFilter } from "@common/filterUtils";
+import type { DetailedFilter, DetailedFilterBase } from "@common/filterUtils";
 import ErrorComponent from "@components/ErrorComponent";
-import type {
-  SearchListItem,
-  SearchListProps,
-} from "@components/SearchList/SearchList";
+import type { SearchListProps } from "@components/SearchList/SearchList";
 import { SearchList } from "@components/SearchList/SearchList";
 import type { AnyObject, ValidatedColumnInfo } from "prostgles-types";
 import { isObject } from "prostgles-types";
 import type { Prgl } from "src/App";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import RTComp from "../../RTComp";
-import type { ColumnConfig } from "../../W_Table/ColumnMenu/ColumnMenu";
+import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import { onSearchItems } from "./onSearchItems";
+import {
+  getSmartSearchColumns,
+  getTermSearchColumn,
+  type SmartSearchColumn,
+} from "./getSmartSearchColumns";
 
 export type SmartSearchOnChangeArgs = {
   filter: DetailedFilter[];
@@ -33,14 +35,18 @@ export type SmartSearchOnChangeArgs = {
 };
 
 type P = {
+  autoFocus?: boolean;
   id?: string;
   db: Prgl["db"];
   tableName: string;
   columns?: string[];
+  /** Search shown configured columns and their configured joins. */
+  columnConfigs?: ColumnConfig[];
   column?: string | ColumnConfig;
   selectedColumns?: ColumnConfig[];
   onChange?: (args?: SmartSearchOnChangeArgs) => void; //   source: "row" | "enter"
   defaultValue?: string;
+  defaultMatchCase?: boolean;
   detailedFilter?: DetailedFilter[];
   className?: string;
   style?: React.CSSProperties;
@@ -61,7 +67,11 @@ type P = {
     hideMatchCase?: boolean;
   };
 
-  onPressEnter?: (term: string, searchItems: SearchListItem[]) => void;
+  onPressEnter?: (
+    term: string,
+    existingFilters: DetailedFilter[],
+    options: Pick<DetailedFilterBase, "searchColumns" | "matchCase">,
+  ) => void;
 
   tables: DBSchemaTableWJoins[];
 
@@ -98,13 +108,14 @@ export class SmartSearch extends RTComp<P, S> {
 
   get filterableCols(): Pick<
     ValidatedColumnInfo,
-    "name" | "tsDataType" | "udt_name" | "is_pkey"
+    "name" | "label" | "tsDataType" | "udt_name" | "is_pkey"
   >[] {
     const { tableName, columns: cols, tables, column } = this.props;
     if (column && isObject(column) && column.computedConfig) {
       return [
         {
           name: column.name,
+          label: column.label || column.name,
           tsDataType: column.computedConfig.tsDataType,
           udt_name: column.computedConfig.udt_name,
           is_pkey: false,
@@ -122,8 +133,27 @@ export class SmartSearch extends RTComp<P, S> {
     );
   }
 
-  searchItems: SearchListItem[] = [];
   onSearchItems = onSearchItems.bind(this);
+
+  getSearchFilters = (searchAll: boolean) => {
+    const { detailedFilter = [] } = this.props;
+    return searchAll ?
+        detailedFilter.map((filter) => ({ ...filter, disabled: true }))
+      : detailedFilter;
+  };
+
+  get searchColumns(): SmartSearchColumn[] {
+    const { tableName, tables, columnConfigs } = this.props;
+    if (columnConfigs) {
+      return getSmartSearchColumns(tableName, tables, columnConfigs);
+    }
+    return this.filterableCols.map((info) => ({
+      name: info.name,
+      label: info.label || info.name,
+      tableName,
+      info,
+    }));
+  }
 
   get defaultValue() {
     const { defaultValue } = this.props;
@@ -163,21 +193,27 @@ export class SmartSearch extends RTComp<P, S> {
       inputStyle,
       noResultsComponent,
       noBorder,
+      columnConfigs,
     } = this.props;
 
     const { defaultValue } = this;
 
-    if (!this.filterableCols.length) {
+    if (!this.searchColumns.length) {
       return <div>No filterable columns</div>;
     }
 
     const rerenderProps = {
       key: (defaultValue ?? "") + searchKey,
-      dataSignature: JSON.stringify([detailedFilter, extraFilters]),
+      dataSignature: JSON.stringify([
+        detailedFilter,
+        extraFilters,
+        columnConfigs,
+      ]),
     };
     const searchNode = (
       <SearchList
         {...rerenderProps}
+        autoFocus={this.props.autoFocus}
         label={label}
         defaultValue={defaultValue}
         style={style}
@@ -188,16 +224,27 @@ export class SmartSearch extends RTComp<P, S> {
         className={`SmartSearch ${className}`}
         items={searchItems}
         variant={variant ?? "search"}
+        roundedItems={false}
         searchEmpty={searchEmpty}
+        canSearchAll={detailedFilter?.some((filter) => !filter.disabled)}
         onSearchItems={this.onSearchItems}
         inputStyle={inputStyle}
         noBorder={noBorder}
         placeholder={placeholder}
         onPressEnter={
           !onPressEnter ? undefined : (
-            (term) => onPressEnter(term, this.searchItems)
+            (term, searchAll, matchCase) =>
+              onPressEnter(term, this.getSearchFilters(searchAll), {
+                matchCase: matchCase || undefined,
+                searchColumns:
+                  columnConfigs &&
+                  this.searchColumns.map((column) =>
+                    getTermSearchColumn(column, term, matchCase),
+                  ),
+              })
           )
         }
+        defaultMatchCase={this.props.defaultMatchCase}
         matchCase={
           this.props.searchOptions?.hideMatchCase ? { hide: true } : undefined
         }

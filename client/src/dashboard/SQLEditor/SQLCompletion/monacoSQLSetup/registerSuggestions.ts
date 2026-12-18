@@ -1,5 +1,4 @@
 import type { SQLHandler } from "prostgles-types";
-import { format } from "sql-formatter";
 import { debounce } from "../../../Map/DeckGLWrapped";
 import type {
   editor,
@@ -15,7 +14,7 @@ import { getKeywordDocumentation } from "../../SQLEditorSuggestions";
 import type { CodeBlock } from "../completionUtils/getCodeBlock";
 import { getCurrentCodeBlock } from "../completionUtils/getCodeBlock";
 import { getStartingLetters, removeQuotes } from "../getJoinSuggestions";
-import { getMatch } from "../getMatch";
+import type { getMatch } from "../getMatch";
 import { registerHover } from "./registerHover";
 
 export const triggerCharacters = [
@@ -44,9 +43,7 @@ export type SQLMatchContext = {
 };
 export type GetKind = (type: SQLSuggestion["type"]) => number;
 export type SuggestionItem =
-  | languages.CompletionItem
-  | MonacoSuggestion
-  | ParsedSQLSuggestion;
+  languages.CompletionItem | MonacoSuggestion | ParsedSQLSuggestion;
 export type SQLMatcherResultType = {
   suggestions: SuggestionItem[];
 };
@@ -111,6 +108,7 @@ let sqlCompletionProvider: IDisposable | undefined;
 let sqlInlineCompletionProvider: IDisposable | undefined;
 let sqlFormattingProvider: IDisposable | undefined;
 type Args = {
+  getMatch: typeof getMatch;
   suggestions: SQLSuggestion[];
   settingSuggestions: SQLSuggestion[];
   sql?: SQLHandler;
@@ -125,9 +123,7 @@ const getRespectedSortText = (
     suggestions,
   }: {
     suggestions: (
-      | MonacoSuggestion
-      | languages.CompletionItem
-      | ParsedSQLSuggestion
+      MonacoSuggestion | languages.CompletionItem | ParsedSQLSuggestion
     )[];
   },
 ) => {
@@ -236,7 +232,7 @@ const getRespectedSortText = (
 export let KNDS = {} as Kind;
 
 export function registerSuggestions(args: Args) {
-  const { suggestions, settingSuggestions, sql, monaco, editor } = args;
+  const { suggestions, settingSuggestions, sql, monaco, getMatch } = args;
   const sqlSuggestions = suggestions;
   KNDS = monaco.languages.CompletionItemKind;
 
@@ -246,9 +242,7 @@ export function registerSuggestions(args: Args) {
     context: languages.CompletionContext,
   ): Promise<{
     suggestions: (
-      | MonacoSuggestion
-      | languages.CompletionItem
-      | ParsedSQLSuggestion
+      MonacoSuggestion | languages.CompletionItem | ParsedSQLSuggestion
     )[];
   }> => {
     /* TODO Add type checking within for func arg types && table cols && func return types*/
@@ -322,12 +316,14 @@ export function registerSuggestions(args: Args) {
   sqlFormattingProvider =
     monaco.languages.registerDocumentFormattingEditProvider(LANG, {
       displayName: LANG.toUpperCase(),
-      provideDocumentFormattingEdits: (model) => {
-        // const newText = await getFormattedSql(model);
-
+      provideDocumentFormattingEdits: async (model, _options, token) => {
+        const { formatDialect, postgresql } = await import("sql-formatter");
+        if (token.isCancellationRequested || model.isDisposed()) {
+          return [];
+        }
         const tabWidth = model.getOptions().indentSize || 2;
-        const newText = format(model.getValue(), {
-          language: "postgresql",
+        const newText = formatDialect(model.getValue(), {
+          dialect: postgresql,
           expressionWidth: 80,
           indentStyle: "standard",
           tabWidth,

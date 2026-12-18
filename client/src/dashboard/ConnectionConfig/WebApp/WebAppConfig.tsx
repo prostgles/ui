@@ -1,4 +1,4 @@
-import { getConnectionPaths } from "@common/utils";
+import { getWebAppTestsPath } from "@common/utils";
 import { WebAppFileBrowser } from "@components/CodeFileBrowser/WebAppFileBrowser";
 import { CompactTabs } from "@components/CompactTabs/CompactTabs";
 import ErrorComponent from "@components/ErrorComponent";
@@ -71,7 +71,7 @@ export const WebAppConfig = () => {
                     key={lastChanged}
                     className="f-1 w-full h-full"
                     title="Last test run"
-                    src={getConnectionPaths({ id: connectionId }).webAppTests}
+                    src={getWebAppTestsPath(connectionId)}
                   />
                 ),
               },

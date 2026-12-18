@@ -1,29 +1,16 @@
 import ErrorComponent from "@components/ErrorComponent";
 import Loading from "@components/Loader/Loading";
-import React, { useEffect, useState } from "react";
-import type { GeoJsonLayerProps } from "src/dashboard/Map/DeckGLMap";
+import React from "react";
 import type { W_MapProps } from "../W_Map";
 import { classOverride } from "@components/Flex";
 
 type P = {
   loadingLayers: boolean;
-  fetchedLayers: GeoJsonLayerProps[];
+  showMissingLocation: boolean;
   error: unknown;
-} & Pick<W_MapProps, "active_row" | "w">;
+} & Pick<W_MapProps, "w">;
 export const MapInfoSection = (props: P) => {
-  const { loadingLayers, w, active_row, fetchedLayers, error } = props;
-  const [show, setShow] = useState(false);
-  const { extentBehavior } = w.options;
-  /** Debounce show */
-  useEffect(() => {
-    const timeout = setTimeout(() => {
-      setShow(true);
-    }, 1000);
-    return () => {
-      setShow(false);
-      clearTimeout(timeout);
-    };
-  }, [props]);
+  const { loadingLayers, w, showMissingLocation, error } = props;
 
   if (error) {
     return (
@@ -41,14 +28,7 @@ export const MapInfoSection = (props: P) => {
     );
   }
 
-  if (!show) return null;
-  if (!loadingLayers && fetchedLayers.every((l) => !l.features.length)) {
-    const message =
-      active_row ?
-        extentBehavior === "autoZoomToData" ?
-          "No location data found for the selected row."
-        : "Data not within the current bounds. Set map extent behaviour to 'Follow data'"
-      : "No location data to display.";
+  if (!loadingLayers && showMissingLocation) {
     return (
       <Wrapper className="w-full h-full ">
         <div
@@ -58,7 +38,7 @@ export const MapInfoSection = (props: P) => {
             backdropFilter: "blur(4px)",
           }}
         >
-          {message}
+          No location data found for the selected row.
         </div>
       </Wrapper>
     );

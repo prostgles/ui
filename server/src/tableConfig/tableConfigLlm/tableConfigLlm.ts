@@ -1,4 +1,5 @@
-import type { TableConfig } from "prostgles-server/dist/TableConfig/TableConfig";
+import type { TableConfig } from "prostgles-server";
+import { llmModelKey } from "@common/llmUtils";
 import type { JSONB } from "prostgles-types";
 import { tableConfigAgenticWorkflow } from "../tableConfigAgenticWorkflow";
 import { tableConfigLlmChats } from "./tableConfigLlmChats";
@@ -117,6 +118,7 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
       id: `INTEGER PRIMARY KEY GENERATED ALWAYS AS IDENTITY`,
       name: `TEXT NOT NULL`,
       provider_id: `TEXT NOT NULL REFERENCES llm_providers(id) ON DELETE CASCADE`,
+      catalog_metadata: "JSONB",
       pricing_info: {
         info: {
           hint: "Prices are per 1M tokens",
@@ -127,19 +129,25 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
           output: "number",
           cachedInput: {
             type: "number",
-            description: "Prompt caching write",
+            description: "Cached input read",
             optional: true,
           },
           cachedOutput: {
             type: "number",
-            description: "Prompt caching read",
+            description: "Prompt cache write",
             optional: true,
           },
           threshold: {
             description:
               "Some providers charge more for tokens above a certain limit",
             optional: true,
-            type: { tokenLimit: "number", input: "number", output: "number" },
+            type: {
+              tokenLimit: "number",
+              input: "number",
+              output: "number",
+              cachedInput: { type: "number", optional: true },
+              cachedOutput: { type: "number", optional: true },
+            },
           },
         },
       },
@@ -204,7 +212,7 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
     indexes: {
       unique_model_name: {
         unique: true,
-        columns: "name, provider_id",
+        columns: llmModelKey.join(", "),
       },
     },
   },
@@ -289,6 +297,23 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
     },
   },
   ...tableConfigLlmChats,
+  /* Spending outlives the chat and, for public users, the session. */
+  llm_usage: {
+    columns: {
+      message_id: "BIGINT PRIMARY KEY",
+      user_id: "UUID REFERENCES users(id) ON DELETE SET NULL",
+      public_ip: "INET",
+      charged_at: "TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()",
+      cost_usd: "NUMERIC CHECK (cost_usd >= 0)",
+    },
+    indexes: {
+      llm_usage_user_time: { columns: "user_id, charged_at" },
+      llm_usage_public_ip_time: {
+        columns: "public_ip, charged_at",
+        where: "public_ip IS NOT NULL",
+      },
+    },
+  },
   llm_messages: {
     columns: {
       id: `int8 PRIMARY KEY GENERATED ALWAYS AS IDENTITY`,
@@ -327,19 +352,6 @@ export const tableConfigLLM: TableConfig<{ en: 1 }> = {
       unique_chat_tool: {
         unique: true,
         columns: "chat_id, server_function_id",
-      },
-    },
-  },
-  access_control_allowed_llm: {
-    columns: {
-      access_control_id: `INTEGER NOT NULL REFERENCES access_control(id)`,
-      llm_credential_id: `INTEGER NOT NULL REFERENCES llm_credentials(id)`,
-      llm_prompt_id: `INTEGER NOT NULL REFERENCES llm_prompts(id)`,
-    },
-    indexes: {
-      unique: {
-        unique: true,
-        columns: "access_control_id, llm_credential_id, llm_prompt_id",
       },
     },
   },

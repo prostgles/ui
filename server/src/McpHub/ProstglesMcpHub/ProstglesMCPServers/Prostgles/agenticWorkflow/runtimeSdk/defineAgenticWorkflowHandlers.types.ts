@@ -1,3 +1,12 @@
+import { pickKeys } from "prostgles-types";
+import { workflowEnvNames } from "./workflowEnvNames";
+import type {
+  DeleteParams,
+  InsertParams,
+  JSONB,
+  SelectParams,
+  UpdateParams,
+} from "prostgles-types";
 import type { DefineAgenticWorkflow } from "./defineAgenticWorkflow";
 
 export type ProxyDbCallData =
@@ -7,42 +16,48 @@ export type ProxyDbCallData =
       query_timeout?: number;
       query_params?: unknown[] | Record<string, unknown>;
     }
-  | {
+  | ({
       type: "db/find" | "db/count";
       tableName: string;
       filter?: any;
-      limit?: any;
-      select?: any;
-      orderBy?: any;
-      offset?: any;
-    }
-  | {
+    } & Omit<SelectParams, "abortSignal" | "returnType">)
+  | ({
       type: "db/insert" | "db/insertMany";
       tableName: string;
       data: any;
-      returning?: any;
-      onConflict?: any;
-    }
-  | {
+    } & Omit<InsertParams, "returnType">)
+  | ({
       type: "db/update";
       tableName: string;
       filter: any;
       data: any;
-      returning?: any;
-      onConflict?: any;
-    }
-  | {
+    } & Omit<UpdateParams, "returnType">)
+  | ({
       type: "db/delete";
       tableName: string;
       filter: any;
-      returning?: any;
-    };
+    } & Omit<DeleteParams, "returnType">);
 export type AgenticWorkflowDefinition = Parameters<DefineAgenticWorkflow>[0];
 export type ProxyCallDataDefinitions = {
   type: "definitions";
   definitions: Parameters<DefineAgenticWorkflow>[0];
   usedTables: string[];
 };
+export const workflowProgressSchema = {
+  type: { enum: ["progress"] },
+  percent: "number",
+  message: "string",
+} as const satisfies JSONB.ObjectType["type"];
+
+const workflowMessageSchema = <const Type extends string>(type: Type) =>
+  ({
+    type: { enum: [type] },
+    message: "string",
+  }) as const satisfies JSONB.ObjectType["type"];
+
+export const workflowLogSchema = workflowMessageSchema("log");
+export const workflowWarningSchema = workflowMessageSchema("warning");
+
 export type ProxyCallData =
   | ProxyCallDataDefinitions
   | {
@@ -56,17 +71,13 @@ export type ProxyCallData =
       serverName: string;
       input: Record<string, unknown> | undefined;
     }
-  | {
-      type: "progress";
-      percent: number;
-      message: string;
-    }
+  | JSONB.GetObjectType<typeof workflowProgressSchema>
+  | JSONB.GetObjectType<typeof workflowLogSchema>
+  | JSONB.GetObjectType<typeof workflowWarningSchema>
   | ProxyDbCallData;
 
-const { DOCKER_MCP_ENDPOINT, MODE, USER_INPUT, EXECUTION_MODE } = process.env;
-export const WORKFLOW_ENV_VARS = {
-  DOCKER_MCP_ENDPOINT,
-  MODE,
-  USER_INPUT,
-  EXECUTION_MODE,
-};
+export const WORKFLOW_ENV_VARS = pickKeys(
+  process.env,
+  Object.values(workflowEnvNames),
+  false,
+);

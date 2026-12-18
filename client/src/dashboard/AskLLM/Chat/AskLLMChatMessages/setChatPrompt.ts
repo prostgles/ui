@@ -35,33 +35,18 @@ export const setChatPrompt = async ({
   if (res?.length !== 1) {
     throw "Failed to update chat prompt";
   }
-  const getTools = (opts: DBSSchema["llm_prompts"]["options"]) => {
-    return Promise.all(
-      getEntries(opts?.mcp_server_tools ?? {}).map(
-        async ([server_name, toolList = {}]) => {
-          return dbs.mcp_server_tools.find({
-            server_name,
-            name: { $in: Object.keys(toolList) },
-          });
-        },
-      ),
-    );
-  };
 
   /** Disable previous tools */
   if (currentPrompt?.options?.mcp_server_tools && currentPrompt.id !== id) {
-    const currentTools = await getTools(currentPrompt.options);
-    if (currentTools.length) {
-      await dbs.llm_chats_allowed_mcp_tools.delete({
-        $or: currentTools.flat().map(
-          (t) =>
-            ({
-              chat_id: chatId,
-              tool_id: t.id,
-              server_name: t.server_name,
-            }) satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"],
-        ),
-      });
+    const previousTools = getEntries(
+      currentPrompt.options.mcp_server_tools,
+    ).map(([server_name, tools = {}]) => ({
+      chat_id: chatId,
+      server_name,
+      tool_name: { $in: Object.keys(tools) },
+    }));
+    if (previousTools.length) {
+      await dbs.llm_chats_allowed_mcp_tools.delete({ $or: previousTools });
     }
   }
 
@@ -90,11 +75,11 @@ export const setChatPrompt = async ({
             `Some tools not found for MCP server ${server_name}. Expected: ${toolList}, found: ${tools.map((t) => t.name).join(", ")}`,
           );
         }
-        return tools.flatMap(({ id, name }) => {
+        return tools.map(({ name }) => {
           return {
             chat_id: chatId,
             server_name,
-            tool_id: id,
+            tool_name: name,
             auto_approve: toolListObj[name] === "auto-approve",
           } satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"];
         });

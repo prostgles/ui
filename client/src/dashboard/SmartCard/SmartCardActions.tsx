@@ -1,19 +1,23 @@
-import { mdiPencil, mdiResize } from "@mdi/js";
+import { mdiClose, mdiPencil, mdiResize } from "@mdi/js";
 import { type AnyObject, type ValidatedColumnInfo } from "prostgles-types";
-import React, { useMemo, useState } from "react";
+import React, { useMemo } from "react";
 import Btn from "@components/Btn";
 import { FlexCol } from "@components/Flex";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
 import { SmartForm } from "../SmartForm/SmartForm";
 import type { SmartCardProps } from "./SmartCard";
+import { t } from "../../i18n/i18nUtils";
 
 export const SmartCardActions = <T extends AnyObject>(
   props: SmartCardProps<T> & {
     defaultData: AnyObject;
     cardColumns: ValidatedColumnInfo[];
+    inline: boolean;
   },
 ) => {
   const {
     getActions,
+    onClose,
     tableName,
     db,
     tables,
@@ -25,8 +29,9 @@ export const SmartCardActions = <T extends AnyObject>(
     defaultData,
     rowFilter,
     cardColumns,
+    inline,
   } = props;
-  const [editMode, setEditMode] = useState(false);
+  const openRowPopup = useOpenRowPopup();
 
   const localRowFilter = useMemo(() => {
     if (rowFilter) return rowFilter;
@@ -56,27 +61,33 @@ export const SmartCardActions = <T extends AnyObject>(
   };
 
   const showViewEditRow =
-    allowedActions.update || allowedActions.delete || allowedActions.view;
+    typeof tableName === "string" &&
+    (allowedActions.update || allowedActions.delete || allowedActions.view);
 
   const extraActions = getActions?.(defaultData);
-  if (!showViewEditRow && !extraActions) {
+  if (!showViewEditRow && !extraActions && !onClose) {
     return null;
   }
 
   return (
     <FlexCol
-      className="show-on-parent-hover rounded"
-      style={{
-        position: "absolute",
-        right: 0,
-        top: 0,
-        backdropFilter: "blur(4px)",
-      }}
+      className={inline ? "flex-row f-0 gap-0" : "show-on-parent-hover rounded"}
+      style={
+        inline ? undefined : (
+          {
+            position: "absolute",
+            right: 0,
+            top: 0,
+            backdropFilter: "blur(4px)",
+          }
+        )
+      }
     >
       {showViewEditRow && (
         <Btn
           className="f-0 "
           data-command="SmartCard.viewEditRow"
+          variant="icon"
           iconPath={
             allowedActions.update || allowedActions.delete ?
               mdiPencil
@@ -85,27 +96,34 @@ export const SmartCardActions = <T extends AnyObject>(
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
-            setEditMode(true);
+            openRowPopup((closeEditor) => (
+              <SmartForm
+                db={db}
+                sql={props.sql}
+                tables={tables}
+                methods={methods}
+                asPopup={true}
+                tableName={tableName}
+                onChange={onChange}
+                rowFilter={localRowFilter}
+                confirmUpdates={true}
+                enableInsert={enableInsert}
+                {...smartFormProps}
+                onClose={closeEditor}
+              />
+            ));
           }}
         />
       )}
       {extraActions}
-      {editMode && typeof tableName === "string" && (
-        <SmartForm
-          db={db}
-          sql={props.sql}
-          tables={tables}
-          methods={methods}
-          asPopup={true}
-          tableName={tableName}
-          onChange={onChange}
-          rowFilter={localRowFilter}
-          confirmUpdates={true}
-          enableInsert={enableInsert}
-          {...smartFormProps}
-          onClose={() => {
-            setEditMode(false);
-          }}
+      {onClose && (
+        <Btn
+          data-command="Popup.close"
+          data-close-popup={true}
+          variant="icon"
+          iconPath={mdiClose}
+          onClick={onClose}
+          title={t.common.Close}
         />
       )}
     </FlexCol>

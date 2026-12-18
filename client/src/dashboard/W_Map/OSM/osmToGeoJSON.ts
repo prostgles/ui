@@ -1,6 +1,5 @@
 import type { Feature, Geometry } from "geojson";
 import { MultiPolygon, Polygon } from "geojson";
-import { cloneDeep } from "lodash";
 import type { OSMNode, OSMRelation, OSMWay } from "./getOSMData";
 
 export const osmRelationToGeoJSON = (
@@ -87,7 +86,7 @@ export const osmRelationToGeoJSON = (
         if (used.has(i)) continue;
         const way = ways[i]!;
         if (ring.length === 0) {
-          ring = cloneDeep(way);
+          ring = way.slice();
           used.add(i);
           connected = true;
           break;

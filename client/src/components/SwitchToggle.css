@@ -7,10 +7,11 @@
   font-weight: 400;
   font-family: Arial;
   display: inline-flex;
-  width: 58px;
-  height: 38px;
+  height: var(--small-control-size);
+  aspect-ratio: 3 / 2;
+  align-items: center;
+  justify-content: center;
   overflow: hidden;
-  padding: 12px;
   box-sizing: border-box;
   position: relative;
   flex-shrink: 0;
@@ -41,7 +42,8 @@
   vertical-align: middle;
   -webkit-appearance: none;
   text-decoration: none;
-  padding: 9px;
+  height: 100%;
+  aspect-ratio: 1;
   border-radius: 50%;
   position: absolute;
   top: 0;
@@ -86,8 +88,10 @@
     0px 1px 1px 0px rgba(0, 0, 0, 0.14),
     0px 1px 3px 0px rgba(0, 0, 0, 0.12);
   background-color: currentColor;
-  width: 20px;
-  height: 20px;
+  width: 50%;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
   border-radius: 50%;
 }
 .Switch-thumb.loading {
@@ -101,8 +105,8 @@
   font-weight: 400;
   font-family: Arial;
   box-sizing: inherit;
-  height: 100%;
-  width: 100%;
+  height: 37.5%;
+  width: var(--small-control-size);
   border-radius: 7px;
   opacity: 0.38;
   z-index: -1;
@@ -132,5 +136,5 @@
 }
 
 .Switch-root.checked > .SwitchBase-root {
-  transform: translateX(20px);
+  transform: translateX(50%);
 }

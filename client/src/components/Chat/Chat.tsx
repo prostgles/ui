@@ -102,14 +102,18 @@ export const Chat = (props: ChatProps) => {
           }}
           data-command="Chat.messageList"
         >
-          {messages.map((message) => (
-            <ChatMessage key={message.id} message={message} />
+          {messages.map((message, index) => (
+            <ChatMessage
+              key={message.id}
+              message={message}
+              isLast={index === messages.length - 1}
+            />
           ))}
           {/* Spacer */}
           <div
             style={{
               width: "100%",
-              height: window.isMobile ? "2em" : "100px",
+              height: window.isLowWidthScreen ? "2em" : "100px",
               flex: "none",
             }}
           ></div>

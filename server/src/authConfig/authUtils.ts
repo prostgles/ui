@@ -1,4 +1,5 @@
 import { pbkdf2Sync } from "node:crypto";
+import { verify } from "otplib";
 import type { User } from "../ConnectionManager/ConnectionManager";
 
 const ITERATIONS = 1e5;
@@ -16,4 +17,15 @@ export const getPasswordHash = (
     "sha512",
   ).toString("hex");
   return pwdHash;
+};
+
+export const isTotpTokenValid = async (secret: string, token: string) => {
+  try {
+    const TOLERANCE_SECONDS = 5;
+    return (
+      await verify({ secret, token, epochTolerance: [TOLERANCE_SECONDS, 0] })
+    ).valid;
+  } catch {
+    return false;
+  }
 };
