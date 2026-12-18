@@ -21,7 +21,7 @@ type WorkflowInput<Loader extends WorkflowLoader> = NonNullable<
 export const workflowJobRunner = Symbol.for("@prostgles/app/workflowJobRunner");
 export type WorkflowJobRunner = { readonly [workflowJobRunner]: true };
 const workflowJobMarker: WorkflowJobRunner = { [workflowJobRunner]: true };
-type WorkflowJobUser = Extract<JobDefinition["runAs"], object>;
+export type WorkflowJobUser = Extract<JobDefinition["runAs"], object> | "owner";
 
 /** Bind to the database schema and typeof workflows. */
 export const createWorkflowJobDefiner =
@@ -77,6 +77,7 @@ export const createWorkflowJobDefiner =
             [workflowJobRunner]: run,
             signal: ctx.signal,
             autoApproveAllTools: workflow.autoApproveAllTools,
+            onLog: ctx.log,
             onWarning: ctx.warn,
             onProgress: (percent, message) =>
               ctx.progressWithMessage(percent, 100, message),

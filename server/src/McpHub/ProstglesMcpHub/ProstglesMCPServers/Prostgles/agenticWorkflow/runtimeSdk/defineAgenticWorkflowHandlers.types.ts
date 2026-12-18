@@ -49,10 +49,14 @@ export const workflowProgressSchema = {
   message: "string",
 } as const satisfies JSONB.ObjectType["type"];
 
-export const workflowWarningSchema = {
-  type: { enum: ["warning"] },
-  message: "string",
-} as const satisfies JSONB.ObjectType["type"];
+const workflowMessageSchema = <const Type extends string>(type: Type) =>
+  ({
+    type: { enum: [type] },
+    message: "string",
+  }) as const satisfies JSONB.ObjectType["type"];
+
+export const workflowLogSchema = workflowMessageSchema("log");
+export const workflowWarningSchema = workflowMessageSchema("warning");
 
 export type ProxyCallData =
   | ProxyCallDataDefinitions
@@ -68,6 +72,7 @@ export type ProxyCallData =
       input: Record<string, unknown> | undefined;
     }
   | JSONB.GetObjectType<typeof workflowProgressSchema>
+  | JSONB.GetObjectType<typeof workflowLogSchema>
   | JSONB.GetObjectType<typeof workflowWarningSchema>
   | ProxyDbCallData;
 

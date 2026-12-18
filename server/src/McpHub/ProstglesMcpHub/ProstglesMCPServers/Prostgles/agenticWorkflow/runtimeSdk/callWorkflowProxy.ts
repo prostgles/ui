@@ -24,7 +24,7 @@ export const callWorkflowProxy = async (args: ProxyCallData) => {
         args.input && shortenJsonData(args.input),
       ];
     }
-    if (args.type === "warning") {
+    if (args.type === "log" || args.type === "warning") {
       return [args.type, args.message];
     }
     if (args.type === "progress") {

@@ -8,8 +8,8 @@ import type { CreateContextParams } from "prostgles-server";
 import { getConfiguredWorkflow } from "./getConfiguredWorkflow";
 import {
   startAgenticWorkflow,
+  type WorkflowMessageHandler,
   type WorkflowProgressHandler,
-  type WorkflowWarningHandler,
 } from "./startAgenticWorkflow";
 
 export const getStartAgenticWorkflow = ({
@@ -34,7 +34,8 @@ export const getStartAgenticWorkflow = ({
       executionMode?: "series" | "parallel";
       autoApproveAllTools?: boolean;
       onProgress?: WorkflowProgressHandler;
-      onWarning?: WorkflowWarningHandler;
+      onLog?: WorkflowMessageHandler;
+      onWarning?: WorkflowMessageHandler;
       [workflowJobRunner]?: WorkflowJobRunner;
     } = {},
   ): Promise<{ runId: number }> => {
@@ -85,6 +86,7 @@ export const getStartAgenticWorkflow = ({
       autoApproveAllTools: options.autoApproveAllTools ?? false,
       signal: options.signal,
       onProgress: options.onProgress,
+      onLog: options.onLog,
       onWarning: options.onWarning,
       invocationId: invocation?.id,
       relatedRecords,

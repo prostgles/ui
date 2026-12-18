@@ -121,6 +121,9 @@ export const defineAgenticWorkflow: DefineAgenticWorkflow = async (
       definitions,
     ) as ArgsObject["orchestratorToolHandlers"],
     userInputValues,
+    log: async (message) => {
+      await callWorkflowProxy({ type: "log", message });
+    },
     warn: async (message) => {
       await callWorkflowProxy({ type: "warning", message });
     },

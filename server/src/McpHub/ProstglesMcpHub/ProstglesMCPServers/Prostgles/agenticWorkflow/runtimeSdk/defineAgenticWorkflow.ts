@@ -509,6 +509,8 @@ export type DefineAgenticWorkflow = <
     };
     userInputValues: ValueOfUserInput<UserInput>;
     setProgress: (progressPercent: number, message?: string) => Promise<void>;
+    /** Record a milestone in the workflow run and the current job, if any. */
+    log: (message: string) => Promise<void>;
     /** Log a non-fatal issue and show it on the current job, if any. */
     warn: (message: string) => Promise<void>;
   }) => Promise<void>,

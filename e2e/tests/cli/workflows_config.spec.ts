@@ -118,6 +118,7 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
     }),
     update: defineJob({
       trigger: { type: "row", table: "notices", on: [], jobIdColumn: "job_id" },
+      runAs: "owner",
       params: { title: { jsonbSchema: { type: "string" }, default: "" } },
       workflow: {
         key: "updateNotice",
@@ -136,6 +137,10 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
       workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
     }),
   } satisfies NoticeJobs;
+  expect(definitions.update.runAs).toBe("owner");
+  const ordinaryOwner = { ...definitions.ordinary, runAs: "owner" } as const;
+  /* @ts-expect-error Only workflow jobs may run as the config owner. */
+  void (ordinaryOwner satisfies NoticeJobs[string]);
   /* @ts-expect-error Scheduled workflows have no caller to inherit. */
   defineJob({
     trigger: { type: "schedule", cron: "0 8 * * *" },
@@ -152,6 +157,9 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   expect(
     control({ jobName: "preview", operation: "startOrRetry" }).jobControl,
   ).toMatchObject({ jobName: "preview" });
+  expect(
+    control({ jobName: "update", operation: "startOrRetry" }).jobControl,
+  ).toMatchObject({ jobName: "update", triggerRowArgName: "row" });
 });
 
 test("workflows inherit the job user and ordinary jobs cannot start workflows indirectly", async () => {
@@ -179,9 +187,10 @@ test("workflows inherit the job user and ordinary jobs cannot start workflows in
 export const workflow = defineAgenticWorkflow({
   name: "Heartbeat", containerConfiguration: { timeout: 60_000 },
   databaseAccessDefinitions: { mode: "custom", tablePermissions: { heartbeats: { insert: true } } },
-}, async ({ tableHandlers, setProgress, warn }) => {
+}, async ({ tableHandlers, setProgress, log, warn }) => {
   await tableHandlers.heartbeats.insert({ message: "Checked" });
   await setProgress(100, "Checked");
+  await log("Saved heartbeat");
   await warn("Check completed late");
 });
 `,
@@ -201,7 +210,7 @@ export const workflow = defineAgenticWorkflow({
   });
   try {
     /* The deployment assigns user IDs after the first config load. */
-    const { db, auth } = await deployment.connectStateAs("admin");
+    const { db, auth, sql } = await deployment.connectStateAs("admin");
     const userId = auth.user!.id;
     appendFileSync(
       join(configPath, "index.js"),
@@ -209,6 +218,9 @@ export const workflow = defineAgenticWorkflow({
 const defineJob = createWorkflowJobDefiner();
 const runAs = { userId: ${JSON.stringify(userId)} };
 const workflow = { key: "heartbeat", autoApproveAllTools: true, getInput: () => ({}) };
+const manualCheck = defineJob({
+  trigger: { type: "manual" }, retention: "forever", runAs: "owner", workflow,
+});
 let startHeartbeat;
 module.exports.functions = { admin: { userFilter: { type: "admin" }, functions: {
   startIndirectJob: { run: (_input, { context, jobs }) => {
@@ -216,6 +228,7 @@ module.exports.functions = { admin: { userFilter: { type: "admin" }, functions: 
     return jobs.start("indirect");
   } },
   startManualJob: { run: (_input, { jobs }) => jobs.start("manualCheck") },
+  startCallerJob: { run: (_input, { jobs }) => jobs.start("callerCheck") },
 } } };
 module.exports.jobs = { definitions: {
   indirect: {
@@ -225,53 +238,67 @@ module.exports.jobs = { definitions: {
   check: defineJob({
     trigger: { type: "schedule", cron: "* * * * *" }, retention: "forever", runAs, workflow,
   }),
-  manualCheck: defineJob({
-    trigger: { type: "manual" }, retention: "forever", runAs, workflow,
-  }),
+  manualCheck,
+  callerCheck: { ...manualCheck, runAs: "user" },
 } };`,
     );
     const { project } = await deployment.syncSchema();
     const other = await deployment.connectProjectAs("otherAdmin");
     const manualId = getStartedJobId(await other.methods!.startManualJob!());
+    const callerJobId = getStartedJobId(await other.methods!.startCallerJob!());
     const manualCallerId = other.auth.user!.id;
+    const ownerId = (
+      await db.agentic_workflows!.findOne({ source_key: "heartbeat" })
+    )?.user_id;
+    expect(ownerId).toBeTruthy();
+    expect(ownerId).not.toBe(manualCallerId);
     expect(
       await project.db.invocation_history!.findOne!({
         name: "startManualJob",
         event: "succeeded",
       }),
     ).toMatchObject({ initiated_by: manualCallerId, run_as: manualCallerId });
-    for (const [jobName, callerId] of [
-      ["check", null],
-      ["manualCheck", manualCallerId],
+    for (const [jobName, startedId, callerId, executionUserId] of [
+      ["check", undefined, null, userId],
+      ["manualCheck", manualId, manualCallerId, ownerId],
+      ["callerCheck", callerJobId, manualCallerId, manualCallerId],
     ] as const) {
       const findJob = () =>
         project.db.prostgles_jobs!.findOne!(
-          jobName === "check" ? { job_name: jobName } : { id: manualId },
+          startedId ? { id: startedId } : { job_name: jobName },
           { orderBy: { created_at: 1 } },
         );
       await expect.poll(findJob, { timeout: 60_000 }).toMatchObject({
         status: "succeeded",
         user_id: callerId,
         initiated_by: callerId,
-        run_as: userId,
+        run_as: executionUserId,
         progress_numeric: { done: 100, total: 100 },
         progress_message: "Checked",
+        logs: [expect.stringMatching(/Saved heartbeat$/)],
         warnings: ["Check completed late"],
       });
       const jobId = (await findJob())!.id;
+      /* Workflow run reads are restricted to the execution user. */
       expect(
-        await db.agentic_workflow_runs!.findOne({ invocation_id: jobId }),
-      ).toMatchObject({ user_id: userId, state: { status: "completed" } });
+        await sql!(
+          "SELECT user_id, state FROM agentic_workflow_runs WHERE invocation_id = $1",
+          [jobId],
+          { returnType: "rows" },
+        ),
+      ).toMatchObject([
+        { user_id: executionUserId, state: { status: "completed" } },
+      ]);
       expect(
         await project.db.audit_history!.findOne!({
           execution_context: { "@>": { job: { id: jobId } } },
         }),
       ).toMatchObject({
         table_name: "heartbeats",
-        actor: { id: userId },
+        actor: { id: executionUserId },
         execution_context: {
           initiatedBy: callerId,
-          invocations: [{ functionName: jobName, runAs: userId }],
+          invocations: [{ functionName: jobName, runAs: executionUserId }],
         },
       });
     }

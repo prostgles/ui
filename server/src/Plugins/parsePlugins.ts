@@ -3,6 +3,7 @@ import { getAlertsPlugin } from "@src/Alerts/getAlertsPlugin";
 import { getAlertTableNames } from "@src/Alerts/getAlertTables";
 import { getEmailOutboxPlugin } from "@src/Emails/getEmailOutboxPlugin";
 import { getFilesPlugin } from "@src/FileStorage/getFilesPlugin";
+import { getConfigOwner } from "@src/ConnectionManager/getConfigOwner";
 import type { ProstglesContext, SchemaConfig } from "@src/schemaConfig";
 import type { JobDisplay } from "@common/managedTableSchema";
 import type e from "express";
@@ -15,7 +16,10 @@ import type { FileTableConfig } from "prostgles-server/dist/ProstglesTypes";
 import { asName, isDefined } from "prostgles-types";
 import type { DatabaseConfigs, DBS } from "..";
 import type { ConnectionManager } from "../ConnectionManager/ConnectionManager";
-import type { ConnectionHotReloadProperties } from "../ConnectionManager/getHotReloadConfigs";
+import type {
+  ConnectionHotReloadProperties,
+  HotReloadConfigOptions,
+} from "../ConnectionManager/getHotReloadConfigs";
 import { getJobsPlugin } from "./jobsPlugin";
 import { mergeDefinitions } from "./mergeDefinitions";
 import type { PluginDefinition } from "./Plugins";
@@ -34,7 +38,7 @@ type ParsedPlugins = {
   fileTable: FileTableConfig | undefined;
   tableConfig: TableConfig | undefined;
   tableHooks: TableHooks<void, ProstglesContext> | undefined;
-  jobs: SchemaConfig["jobs"];
+  jobs: SchemaConfig["jobs"] & HotReloadConfigOptions["jobs"];
   jobDisplays: Record<string, JobDisplay> | undefined;
 };
 
@@ -86,18 +90,27 @@ export const parsePlugins = async (
     plugins,
     hasLocalUsersTable,
   });
-  if (jobsPlugin) plugins.unshift(jobsPlugin);
-
-  for (const [jobName, { workflowKey }] of Object.entries(
-    jobsPlugin?.jobs.definitions ?? {},
-  )) {
-    if (
-      workflowKey !== undefined &&
-      !Object.hasOwn(userOptions.workflows ?? {}, workflowKey)
-    ) {
-      throw new Error(
-        `Job "${jobName}" references unknown workflow "${workflowKey}"`,
-      );
+  let jobs: ParsedPlugins["jobs"];
+  if (jobsPlugin) {
+    plugins.unshift(jobsPlugin);
+    jobs = { ...jobsPlugin.jobs, definitions: {} };
+    let ownerId: string | undefined;
+    for (const [jobName, job] of Object.entries(jobsPlugin.jobs.definitions)) {
+      if (job.workflowKey === undefined) {
+        jobs.definitions[jobName] = job;
+        continue;
+      }
+      if (!Object.hasOwn(userOptions.workflows ?? {}, job.workflowKey)) {
+        throw new Error(
+          `Job "${jobName}" references unknown workflow "${job.workflowKey}"`,
+        );
+      }
+      let { runAs } = job;
+      if (runAs === "owner") {
+        ownerId ??= (await getConfigOwner(args.dbs)).id;
+        runAs = { userId: ownerId };
+      }
+      jobs.definitions[jobName] = { ...job, runAs };
     }
   }
 
@@ -201,7 +214,7 @@ export const parsePlugins = async (
       ...plugins.map((plugin) => plugin.tableHooks),
       userOptions.tableHooks,
     ),
-    jobs: jobsPlugin?.jobs,
+    jobs,
     jobDisplays: jobsPlugin?.displays,
   };
 };

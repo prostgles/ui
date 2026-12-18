@@ -1,4 +1,4 @@
-import { MANAGED_USER_TYPES, USER_TYPES } from "@common/authTypesAndConstants";
+import { MANAGED_USER_TYPES } from "@common/authTypesAndConstants";
 import type { McpToolGrant } from "@common/mcp/mcpToolAccess";
 import type { DBS } from "..";
 import type { TableSchema } from "prostgles-types";
@@ -9,6 +9,7 @@ import { statePrgl } from "../init/startProstgles";
 import { getConfiguredWorkflow } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getConfiguredWorkflow";
 import { logTimedStep } from "../utils/logTimedStep";
 import { syncConfiguredLlmCredentials } from "./syncConfiguredLlmCredentials";
+import { getConfigOwner } from "./getConfigOwner";
 
 /** Persist configured resources and return workflow sync for the ready connection. */
 export const syncSchemaConfigResources = async ({
@@ -63,11 +64,7 @@ export const syncSchemaConfigResources = async ({
         rule.dbsPermissions?.viewPublishedWorkspaces?.workspaceNames ?? [],
     ),
   );
-  const admin = await dbs.users.findOne(
-    { type: USER_TYPES.ADMIN, status: "active" },
-    { orderBy: { created: 1 } },
-  );
-  if (!admin) throw new Error("An admin must own configured resources");
+  const admin = await getConfigOwner(dbs);
   if (!statePrgl) throw new Error("State database is not ready");
   const { getClientDbForTransaction } = await statePrgl.getClientDBHandlers(
     { userId: admin.id },

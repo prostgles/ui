@@ -1,4 +1,5 @@
 import type { JobDisplay } from "@common/managedTableSchema";
+import type { OmitDistributive } from "@common/utils";
 import {
   createJobDefiner as createServerJobDefiner,
   type JobContext,
@@ -10,7 +11,10 @@ import {
   type ScheduleTrigger,
 } from "prostgles-server";
 import type { DBSchema } from "prostgles-types";
-import type { WorkflowJobRunner } from "./createWorkflowJobDefiner";
+import type {
+  WorkflowJobRunner,
+  WorkflowJobUser,
+} from "./createWorkflowJobDefiner";
 
 /** CLI jobs use the server definer with an optional UI display override. */
 export const createJobDefiner = createServerJobDefiner as <
@@ -68,7 +72,11 @@ export type AppJobsOptions<S, Context> = Omit<
         | (AppJob<S, JobContextWithoutWorkflows<Context>> & {
             workflowKey?: never;
           })
-        | (AppJob<S, Context> & { workflowKey: string; run: WorkflowJobRunner })
+        | (OmitDistributive<AppJob<S, Context>, "runAs"> & {
+            workflowKey: string;
+            run: WorkflowJobRunner;
+            runAs: "user" | WorkflowJobUser;
+          })
       )
   >;
 };

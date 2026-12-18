@@ -22,14 +22,15 @@ import {
   type ProxyCallData,
   type ProxyCallDataDefinitions,
   type WORKFLOW_ENV_VARS,
+  workflowLogSchema,
   workflowProgressSchema,
   workflowWarningSchema,
 } from "../runtimeSdk/defineAgenticWorkflowHandlers.types";
 import type { TableSchemaOpts } from "../runtimeSetup/getDefineAgenticWorkflowTsWithDbAndMcpTypes";
 import { getOrchestrationContainerFiles } from "../runtimeSetup/getOrchestrationContainerFiles";
 import type {
+  WorkflowMessageHandler,
   WorkflowProgressHandler,
-  WorkflowWarningHandler,
 } from "../startAgenticWorkflow";
 import { getVolumesFromUserInput } from "./getVolumesFromUserInput";
 
@@ -64,7 +65,8 @@ export const startAgenticWorkflowContainer = async (
         type: "full";
         workflowRun: DBSSchema["agentic_workflow_runs"];
         onProgress: WorkflowProgressHandler | undefined;
-        onWarning: WorkflowWarningHandler | undefined;
+        onLog: WorkflowMessageHandler | undefined;
+        onWarning: WorkflowMessageHandler | undefined;
         messageId: DBSSchema["llm_messages"]["id"] | undefined;
         workflow: DBSSchema["agentic_workflows"];
         orchestratorChat: DBSSchema["llm_chats"];
@@ -118,7 +120,10 @@ export const startAgenticWorkflowContainer = async (
   };
 
   const workflowUpdateRoute = <
-    Schema extends typeof workflowProgressSchema | typeof workflowWarningSchema,
+    Schema extends
+      | typeof workflowProgressSchema
+      | typeof workflowLogSchema
+      | typeof workflowWarningSchema,
   >(
     schema: Schema,
     handle: (
@@ -209,6 +214,9 @@ export const startAgenticWorkflowContainer = async (
           method: "POST",
           handler: mainHandler,
         },
+        ...workflowUpdateRoute(workflowLogSchema, ({ onLog }, { message }) =>
+          onLog?.(message),
+        ),
         ...workflowUpdateRoute(
           workflowWarningSchema,
           ({ onWarning }, { message }) => onWarning?.(message),
