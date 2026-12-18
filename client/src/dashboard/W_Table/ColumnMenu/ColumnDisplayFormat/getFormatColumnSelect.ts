@@ -7,15 +7,13 @@ import type {
   ComputedColumnConfig,
   ColumnConfigWithInfo,
 } from "@common/ColumnConfig/ColumnConfig";
-import {
-  getFunctionActionSelect,
-  getTableFunctionActionSelect,
-} from "@common/functionOptions";
+import { getActionStateSelect } from "@common/functionOptions";
 import { resolveActionColumns } from "@common/resolveActionColumns";
 import {
   jobTargetColumns,
   type ClientTableOptions,
 } from "@common/managedTableSchema";
+import { getTableActionSelect } from "../../../ActionPopup/getTableActionSelect";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { FILE_TABLE_SELECT } from "@components/MediaViewer/managedTableUtils";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
@@ -124,7 +122,7 @@ export const getFormatColumnSelect = ({
     ) {
       Object.assign(
         select,
-        getTableFunctionActionSelect(methods, table, tables, allowJoins),
+        getTableActionSelect(methods, table, tables, allowJoins),
       );
     }
     actions.forEach((action, index) => {
@@ -132,12 +130,7 @@ export const getFormatColumnSelect = ({
       const stateKey = "actions" in params ? `${dataKey}_${index}` : dataKey;
       Object.assign(
         select,
-        getFunctionActionSelect(
-          methods[action.methodName],
-          stateKey,
-          tables,
-          allowJoins,
-        ),
+        getActionStateSelect(methods[action.methodName], stateKey),
       );
       const expression = getActionCaseSelect(action);
       if (expression) select[getActionValueKey(stateKey)] = expression;

@@ -2249,9 +2249,6 @@ test("Table tests", async ({ page }) => {
           initialViewState: {
             [view.id]: { longitude, latitude, zoom: 14, pitch: 45 },
           },
-          layers: deck.props.layers.map((layer) =>
-            layer && "clone" in layer ? layer.clone({ pickable: true }) : layer,
-          ),
         });
       });
       await expect
@@ -2328,10 +2325,22 @@ test("Table tests", async ({ page }) => {
                   const deck = mapCanvas._deckgl;
                   const viewport = deck?.getViewports()[0];
                   if (!deck || !viewport) return undefined;
-                  const basemapState = deck.props.layers.find(
+                  const basemap = deck.props.layers.find(
                     (layer): layer is MVTLayer =>
                       !!layer && "id" in layer && layer.id === "basemap-vector",
-                  )?.state;
+                  );
+                  /* A dashboard refresh can replace the basemap between zooms. */
+                  if (basemap && !basemap.props.pickable) {
+                    deck.setProps({
+                      layers: deck.props.layers.map((layer) =>
+                        layer === basemap ?
+                          basemap.clone({ pickable: true })
+                        : layer,
+                      ),
+                    });
+                    return undefined;
+                  }
+                  const basemapState = basemap?.state;
                   const tile = basemapState?.tileset?.selectedTiles?.find(
                     (tile) =>
                       tile.isLoaded &&

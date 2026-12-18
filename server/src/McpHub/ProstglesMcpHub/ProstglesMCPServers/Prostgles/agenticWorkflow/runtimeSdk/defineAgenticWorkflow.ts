@@ -509,6 +509,8 @@ export type DefineAgenticWorkflow = <
     };
     userInputValues: ValueOfUserInput<UserInput>;
     setProgress: (progressPercent: number, message?: string) => Promise<void>;
+    /** Log a non-fatal issue and show it on the current job, if any. */
+    warn: (message: string) => Promise<void>;
   }) => Promise<void>,
 ) => WorkflowExecution<
   ValueOfUserInput<UserInput, { defaultValue: NonNullable<unknown> | null }>

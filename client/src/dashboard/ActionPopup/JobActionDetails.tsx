@@ -1,4 +1,4 @@
-import { getJobStatusSelect } from "@common/jobAction";
+import { getJobStatusSelect, jobDetailsUnavailable } from "@common/jobAction";
 import {
   DEFAULT_JOB_ICON,
   jobQueuedAgoColumn,
@@ -74,6 +74,7 @@ export const JobActionDetails = ({
         jobQueuedAgoColumn.name,
         jobTargetColumns.key,
         "status" satisfies keyof SummaryRow,
+        "warnings" satisfies keyof SummaryRow,
         ...jobProgressColumns,
       ],
       columnConfig: [
@@ -88,20 +89,12 @@ export const JobActionDetails = ({
   const { expandedFields, cardMode, footer } = useCardDetails(
     jobId || workflowKey ? getExpandedFields : undefined,
   );
-  const handler = prgl.db[tableName];
+  const statusSelect = getJobStatusSelect(table, jobSummaryColumns);
+  const handler = statusSelect && prgl.db[tableName];
   const fields = expandedFields ?? [];
   const select = {
     ...getSelectForFieldConfigs(fields, table?.columns),
-    ...getJobStatusSelect(table),
-    ...Object.fromEntries(
-      jobSummaryColumns
-        .filter((name) =>
-          table?.columns.some(
-            (column) => column.name === name && column.select,
-          ),
-        )
-        .map((name) => [name, 1]),
-    ),
+    ...statusSelect,
   };
   const { data, error, isLoading } = useSubscribeOrFind(
     handler,
@@ -114,7 +107,7 @@ export const JobActionDetails = ({
   const message =
     !jobId ? emptyMessage
     : loadingJob ? "Loading job details"
-    : "Job details unavailable";
+    : jobDetailsUnavailable;
   const details = (
     <section
       aria-label="Job details"
@@ -139,6 +132,21 @@ export const JobActionDetails = ({
       >
         {children}
         {job && <JobRunSummary job={job} />}
+        {!!job?.warnings?.length && (
+          <ul
+            aria-label="Job warnings"
+            className="text-warning m-0"
+            style={{
+              maxHeight: "12em",
+              overflow: "auto",
+              overflowWrap: "anywhere",
+            }}
+          >
+            {job.warnings.map((message, index) => (
+              <li key={index}>{message}</li>
+            ))}
+          </ul>
+        )}
         {expandedFields && (
           <SavedAgenticWorkflowsAndContainers filter={{ jobId, workflowKey }} />
         )}

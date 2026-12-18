@@ -1,6 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
+import { getDataKey } from "../utils/Testing";
 import { expect, test } from "./fixtures";
 import {
   deleteAllWorkspaces,
@@ -718,6 +719,14 @@ test("Workspace switching preserves the dashboard", async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.reload();
       await setOrAddWorkspace(page, "Second workspace");
+      if (width === 650) {
+        /* The SQL query added earlier can be the only visible view. */
+        await page.getByRole("button", { name: "Switch view" }).click();
+        await page
+          .getByRole("listbox")
+          .locator(getDataKey(secondWindow.id))
+          .click();
+      }
       await expect(secondView).toBeVisible();
       for (const submitMethod of ["Enter", "Create"]) {
         const workspaceName = `Created with ${submitMethod} at ${width}px`;

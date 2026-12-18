@@ -4,9 +4,11 @@ import type { DBSSchema } from "@common/publishUtils";
 import { startAgenticWorkflowSchema } from "@common/mcp/startAgenticWorkflowSchema";
 import type { DBS } from "@src/index";
 import {
+  getJSONBObjectSchemaValidationError,
   getJSONBSchemaValidationError,
   getKeys,
   getSerialisableError,
+  type JSONB,
   pickKeys,
 } from "prostgles-types";
 import type {
@@ -15,15 +17,20 @@ import type {
   McpProxyRequestContext,
 } from "../../../../../DockerSandbox/dockerMCPServerProxy/dockerContainerAuthRegistry";
 import { runContainerWithProxyAccess } from "../../../../../DockerSandbox/runContainerWithProxyAccess";
-import type {
-  AgenticWorkflowDefinition,
-  ProxyCallData,
-  ProxyCallDataDefinitions,
-  WORKFLOW_ENV_VARS,
+import {
+  type AgenticWorkflowDefinition,
+  type ProxyCallData,
+  type ProxyCallDataDefinitions,
+  type WORKFLOW_ENV_VARS,
+  workflowProgressSchema,
+  workflowWarningSchema,
 } from "../runtimeSdk/defineAgenticWorkflowHandlers.types";
 import type { TableSchemaOpts } from "../runtimeSetup/getDefineAgenticWorkflowTsWithDbAndMcpTypes";
 import { getOrchestrationContainerFiles } from "../runtimeSetup/getOrchestrationContainerFiles";
-import type { WorkflowProgressHandler } from "../startAgenticWorkflow";
+import type {
+  WorkflowProgressHandler,
+  WorkflowWarningHandler,
+} from "../startAgenticWorkflow";
 import { getVolumesFromUserInput } from "./getVolumesFromUserInput";
 
 export const startAgenticWorkflowContainer = async (
@@ -57,6 +64,7 @@ export const startAgenticWorkflowContainer = async (
         type: "full";
         workflowRun: DBSSchema["agentic_workflow_runs"];
         onProgress: WorkflowProgressHandler | undefined;
+        onWarning: WorkflowWarningHandler | undefined;
         messageId: DBSSchema["llm_messages"]["id"] | undefined;
         workflow: DBSSchema["agentic_workflows"];
         orchestratorChat: DBSSchema["llm_chats"];
@@ -108,6 +116,37 @@ export const startAgenticWorkflowContainer = async (
         res.status(500).json(getSerialisableError(error));
       });
   };
+
+  const workflowUpdateRoute = <
+    Schema extends typeof workflowProgressSchema | typeof workflowWarningSchema,
+  >(
+    schema: Schema,
+    handle: (
+      fullMode: Extract<typeof mode, { type: "full" }>,
+      data: JSONB.GetObjectType<Schema>,
+    ) => Promise<void> | undefined,
+  ) => {
+    const handler: DockerMCPServerProxyHandler = async (_ctx, req, res) => {
+      if (mode.type !== "full") {
+        res.status(400).json({ error: "Invalid request for current mode" });
+        return;
+      }
+      const { data, error } = getJSONBObjectSchemaValidationError(
+        schema,
+        req.body,
+      );
+      if (error !== undefined) {
+        throw new Error("Invalid request data: " + error);
+      }
+      abortSignal.throwIfAborted();
+      await handle(mode, data);
+      res.json({ success: true });
+    };
+    return {
+      [`/${schema.type.enum[0]}`]: { method: "POST" as const, handler },
+    };
+  };
+
   const result = await runContainerWithProxyAccess(
     dbs,
     {
@@ -170,51 +209,23 @@ export const startAgenticWorkflowContainer = async (
           method: "POST",
           handler: mainHandler,
         },
-        ["/progress"]: {
-          method: "POST",
-          handler: async (_ctx, req, res) => {
-            if (mode.type !== "full") {
-              res
-                .status(400)
-                .json({ error: "Invalid request for current mode" });
-              return;
-            }
-            const { data, error } = getJSONBSchemaValidationError(
-              {
-                type: {
-                  type: { enum: ["progress"] },
-                  percent: "number",
-                  message: { type: "string" },
-                },
-              } as const,
-              req.body,
-            );
-
-            data satisfies
-              Extract<ProxyCallData, { type: "progress" }> | undefined;
-
-            if (error !== undefined) {
-              throw new Error("Invalid request data: " + error);
-            }
-
-            if (data.percent < 0 || data.percent > 100) {
+        ...workflowUpdateRoute(
+          workflowWarningSchema,
+          ({ onWarning }, { message }) => onWarning?.(message),
+        ),
+        ...workflowUpdateRoute(
+          workflowProgressSchema,
+          async ({ workflowRun, onProgress }, { percent, message }) => {
+            if (percent < 0 || percent > 100) {
               throw new Error("Workflow progress must be between 0 and 100");
             }
-            abortSignal.throwIfAborted();
             await dbs.agentic_workflow_runs.update(
-              { id: mode.workflowRun.id },
-              {
-                state: {
-                  $merge: [
-                    { progressPercent: data.percent, message: data.message },
-                  ],
-                },
-              },
+              { id: workflowRun.id },
+              { state: { $merge: [{ progressPercent: percent, message }] } },
             );
-            await mode.onProgress?.(data.percent, data.message);
-            res.json({ success: true });
+            await onProgress?.(percent, message);
           },
-        },
+        ),
       },
     },
     {

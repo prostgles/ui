@@ -21,7 +21,10 @@ export const getPasswordHash = (
 
 export const isTotpTokenValid = async (secret: string, token: string) => {
   try {
-    return (await verify({ secret, token })).valid;
+    const TOLERANCE_SECONDS = 5;
+    return (
+      await verify({ secret, token, epochTolerance: [TOLERANCE_SECONDS, 0] })
+    ).valid;
   } catch {
     return false;
   }

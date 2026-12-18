@@ -1,9 +1,7 @@
 import {
-  getActionFunctions,
   getKeys,
   type AnyObject,
   type ClientServerFunction,
-  type DBSchemaTable,
   type JSONB,
 } from "prostgles-types";
 import {
@@ -11,7 +9,7 @@ import {
   getActionCaseSelect,
   type ActionButtonState,
 } from "./actionColumn";
-import { getJobActionSelect, jobActionSchema } from "./jobAction";
+import { jobActionSchema } from "./jobAction";
 
 export const functionOutputFields = {
   markdownContent: "string",
@@ -105,39 +103,16 @@ export const getFunctionLabel = (method: ClientServerFunction | undefined) => {
 export const getFunctionActionValueKey = (key: string) =>
   `${key}__function_state`;
 
-export const getFunctionActionSelect = (
+export const getActionStateSelect = (
   method: ClientServerFunction | undefined,
   key: string,
-  tables: DBSchemaTable[],
-  allowJoins: boolean,
 ): AnyObject => {
   const action = getFunctionOptions(method)?.action;
   const expression = getActionCaseSelect(
     action?.job ? { ...action, defaultValue: {} } : (action ?? {}),
   );
-  return {
-    ...(allowJoins && getJobActionSelect(action?.job, tables)),
-    ...(expression ? { [getFunctionActionValueKey(key)]: expression } : {}),
-  };
+  return expression ? { [getFunctionActionValueKey(key)]: expression } : {};
 };
-
-export const getTableFunctionActionSelect = (
-  methods: Record<string, ClientServerFunction>,
-  table: Parameters<typeof getActionFunctions>[1],
-  tables: DBSchemaTable[],
-  allowJoins = true,
-): AnyObject =>
-  Object.assign(
-    {},
-    ...getActionFunctions(methods, table).map(({ methodName }) =>
-      getFunctionActionSelect(
-        methods[methodName],
-        methodName,
-        tables,
-        allowJoins,
-      ),
-    ),
-  );
 
 export const getFunctionActionValue = (
   method: ClientServerFunction | undefined,

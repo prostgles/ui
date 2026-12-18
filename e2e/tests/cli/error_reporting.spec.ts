@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { promisify } from "node:util";
+import { promisify, stripVTControlCharacters } from "node:util";
 import { gzipSync } from "node:zlib";
 import { envNames } from "../../../common/envNames";
 import { browserErrorSources } from "../../../common/sanitizeErrorEvent";
@@ -200,7 +200,9 @@ export const run = (): never => {
           data: gzipSync(privateBody),
         });
         expect(compressed.status()).toBe(415);
-        const logs = readFileSync(deployment.logPath, "utf8");
+        const logs = stripVTControlCharacters(
+          readFileSync(deployment.logPath, "utf8"),
+        );
         expect(logs).toContain("Rejected browser error report 413");
         expect(logs).toContain("Rejected browser error report 415");
         expect(logs).not.toContain(privateBody);

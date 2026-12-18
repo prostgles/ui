@@ -87,7 +87,6 @@ export const getJobsPlugin = ({
       hasLocalUsersTable ?
         {
           [tableName]: {
-            columns: { user_id: "UUID" },
             constraints: {
               [getJobUserForeignKeyName(tableName)]:
                 `FOREIGN KEY (user_id) REFERENCES users(id)${jobs?.userForeignKey ? " NOT VALID" : ""}`,
@@ -133,6 +132,7 @@ const getJobsTableOptions = (
     "attempts",
     "created_at",
     "duration",
+    "warnings",
     "error",
     "output",
   ] satisfies (keyof JobRecord | "duration" | typeof jobTitleColumn)[],
@@ -147,6 +147,7 @@ const getJobsTableOptions = (
       "attempts",
       "created_at",
       "duration",
+      "warnings",
       "error",
       "output",
       "progress_message",
@@ -160,6 +161,11 @@ const getJobsTableOptions = (
           jobTargetColumns.table,
           "params",
           "user_id",
+          {
+            key: "logs" satisfies keyof JobRecord,
+            labelPlacement: "hidden",
+            columnSpan: 2,
+          },
         ],
       },
     ],
@@ -244,6 +250,8 @@ const getJobsTableOptions = (
         args: { $duration: { otherColumn: "started_at" } },
       },
     },
+    logs: { label: "Job logs", renderAs: { type: "Logs" } },
+    warnings: { label: "Warnings", width: 260 },
     error: {
       label: "Error",
       width: 320,

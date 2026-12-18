@@ -48,6 +48,7 @@ export type WorkflowProgressHandler = (
   percent: number,
   message: string,
 ) => Promise<void>;
+export type WorkflowWarningHandler = (message: string) => Promise<void>;
 
 export const startAgenticWorkflow = async ({
   workflow,
@@ -61,6 +62,7 @@ export const startAgenticWorkflow = async ({
   autoApproveAllTools,
   signal,
   onProgress,
+  onWarning,
   invocationId,
   relatedRecords,
   jobRunId,
@@ -76,6 +78,7 @@ export const startAgenticWorkflow = async ({
   connection_id: string;
   signal?: AbortSignal;
   onProgress?: WorkflowProgressHandler;
+  onWarning?: WorkflowWarningHandler;
   invocationId?: string;
   jobRunId: string | undefined;
   relatedRecords?: DBSSchema["agentic_workflow_runs"]["related_records"];
@@ -167,6 +170,7 @@ export const startAgenticWorkflow = async ({
       {
         type: "full",
         onProgress,
+        onWarning,
         userInputValue: workflowRun.user_input_value,
         workflowRun,
         workflow,

@@ -3,7 +3,7 @@ import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import { ProgressBar } from "@components/ProgressBar";
-import { mdiCancel, mdiCheckCircleOutline } from "@mdi/js";
+import { mdiAlertOutline, mdiCancel, mdiCheckCircleOutline } from "@mdi/js";
 import {
   isObject,
   validateJSONBObjectAgainstSchema,
@@ -18,6 +18,7 @@ export const jobProgressColumns = [
 
 export const jobSummaryColumns = [
   ...jobProgressColumns,
+  "warnings",
   "error",
   "output",
 ] as const satisfies readonly (keyof JobRecord)[];
@@ -94,8 +95,8 @@ const getSummary = (job: SummaryRow) => {
     const complete =
       progress && progress.total > 0 && progress.done === progress.total;
     return {
-      icon: mdiCheckCircleOutline,
-      color: "text-green",
+      icon: job.warnings?.length ? mdiAlertOutline : mdiCheckCircleOutline,
+      color: job.warnings?.length ? "text-warning" : "text-green",
       title: summary?.title || (complete && message) || "Complete",
       description: summary?.description,
     };

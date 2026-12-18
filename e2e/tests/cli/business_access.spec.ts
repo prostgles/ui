@@ -118,6 +118,22 @@ test("MCP grants restrict regular users to the selected tool and configuration",
       llm_prompt_id: prompt.id,
       model: model.id,
     };
+    await test.step("assigning the default configuration preserves explicit auto-approval", async () => {
+      const adminChat = await admin.db.llm_chats!.insert(
+        { ...newChat, user_id },
+        { returning: { id: 1 } },
+      );
+      const adminTools = admin.db.llm_chats_allowed_mcp_tools!;
+      const adminGrant = { ...grant, chat_id: adminChat.id };
+      await adminTools.insert({
+        ...adminGrant,
+        server_config_id: null,
+        auto_approve: true,
+      });
+      expect(await adminTools.findOne(adminGrant)).toMatchObject({
+        auto_approve: true,
+      });
+    });
     const readerId = reader.auth.user?.id;
     const ownerId = owner.auth.user?.id;
     if (!readerId || !ownerId) {

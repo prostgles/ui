@@ -3,6 +3,7 @@ import { workflowEnvNames } from "./workflowEnvNames";
 import type {
   DeleteParams,
   InsertParams,
+  JSONB,
   SelectParams,
   UpdateParams,
 } from "prostgles-types";
@@ -42,6 +43,17 @@ export type ProxyCallDataDefinitions = {
   definitions: Parameters<DefineAgenticWorkflow>[0];
   usedTables: string[];
 };
+export const workflowProgressSchema = {
+  type: { enum: ["progress"] },
+  percent: "number",
+  message: "string",
+} as const satisfies JSONB.ObjectType["type"];
+
+export const workflowWarningSchema = {
+  type: { enum: ["warning"] },
+  message: "string",
+} as const satisfies JSONB.ObjectType["type"];
+
 export type ProxyCallData =
   | ProxyCallDataDefinitions
   | {
@@ -55,11 +67,8 @@ export type ProxyCallData =
       serverName: string;
       input: Record<string, unknown> | undefined;
     }
-  | {
-      type: "progress";
-      percent: number;
-      message: string;
-    }
+  | JSONB.GetObjectType<typeof workflowProgressSchema>
+  | JSONB.GetObjectType<typeof workflowWarningSchema>
   | ProxyDbCallData;
 
 export const WORKFLOW_ENV_VARS = pickKeys(

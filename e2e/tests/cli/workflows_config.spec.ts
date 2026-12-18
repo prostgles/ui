@@ -16,11 +16,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import ts from "../../../server/node_modules/typescript";
 import { isObject } from "prostgles-types";
-import type { JobRecord } from "../../../server/node_modules/prostgles-server";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import {
   createConfigTestProject,
@@ -132,10 +131,17 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
     }),
     scheduled: defineJob({
       trigger: { type: "schedule", cron: "0 8 * * *" },
+      runAs: { userId: randomUUID() },
       retention: "forever",
       workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
     }),
   } satisfies NoticeJobs;
+  /* @ts-expect-error Scheduled workflows have no caller to inherit. */
+  defineJob({
+    trigger: { type: "schedule", cron: "0 8 * * *" },
+    retention: "forever",
+    workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
+  });
   const handwritten = { ...definitions.ordinary, workflowKey: "updateNotice" };
   /* @ts-expect-error A workflow key alone cannot register an ordinary handler as a workflow job. */
   void (handwritten satisfies NoticeJobs[string]);
@@ -148,10 +154,19 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   ).toMatchObject({ jobName: "preview" });
 });
 
-test("declared scheduled workflows run as their owner and ordinary jobs cannot start workflows indirectly", async () => {
+test("workflows inherit the job user and ordinary jobs cannot start workflows indirectly", async () => {
   test.setTimeout(180_000);
   const config = {
     id: "scheduled-workflow-test",
+    databaseConfig: { sync_users: true },
+    audit: {
+      tableName: "audit_history",
+      invocationsTableName: "invocation_history",
+      tables: { heartbeats: 1 },
+    },
+    tableConfig: {
+      heartbeats: { columns: { id: "serial PRIMARY KEY", message: "text" } },
+    },
   } satisfies SchemaConfig;
   const configPath = createConfigTestProject(
     config,
@@ -161,68 +176,112 @@ test("declared scheduled workflows run as their owner and ordinary jobs cannot s
     configPath,
     "heartbeat",
     `import { defineAgenticWorkflow } from "#prostgles/workflow";
-export const workflow = defineAgenticWorkflow({ name: "Heartbeat", containerConfiguration: { timeout: 60_000 } },
-  async ({ setProgress }) => { await setProgress(100, "Checked"); });
+export const workflow = defineAgenticWorkflow({
+  name: "Heartbeat", containerConfiguration: { timeout: 60_000 },
+  databaseAccessDefinitions: { mode: "custom", tablePermissions: { heartbeats: { insert: true } } },
+}, async ({ tableHandlers, setProgress, warn }) => {
+  await tableHandlers.heartbeats.insert({ message: "Checked" });
+  await setProgress(100, "Checked");
+  await warn("Check completed late");
+});
 `,
   );
   const sdk = resolve(
     __dirname,
     "../../../server/dist/server/src/schemaConfig",
   );
-  appendFileSync(
-    join(configPath, "index.js"),
-    `const { createWorkflowJobDefiner } = require(${JSON.stringify(sdk)});
+  const deployment = await createTestDeployment({
+    configId: config.id,
+    configPath,
+    users: [
+      { key: "admin", type: "admin" },
+      { key: "otherAdmin", type: "admin" },
+    ],
+    logPath: test.info().outputPath("deployment.log"),
+  });
+  try {
+    /* The deployment assigns user IDs after the first config load. */
+    const { db, auth } = await deployment.connectStateAs("admin");
+    const userId = auth.user!.id;
+    appendFileSync(
+      join(configPath, "index.js"),
+      `const { createWorkflowJobDefiner } = require(${JSON.stringify(sdk)});
+const defineJob = createWorkflowJobDefiner();
+const runAs = { userId: ${JSON.stringify(userId)} };
+const workflow = { key: "heartbeat", autoApproveAllTools: true, getInput: () => ({}) };
 let startHeartbeat;
 module.exports.functions = { admin: { userFilter: { type: "admin" }, functions: {
   startIndirectJob: { run: (_input, { context, jobs }) => {
     startHeartbeat = () => context.startAgenticWorkflow("heartbeat", {});
     return jobs.start("indirect");
   } },
+  startManualJob: { run: (_input, { jobs }) => jobs.start("manualCheck") },
 } } };
 module.exports.jobs = { definitions: {
   indirect: {
     trigger: { type: "manual" }, retention: "forever", runAs: "user",
     run: () => startHeartbeat(),
   },
-  check: createWorkflowJobDefiner()({
-    trigger: { type: "schedule", cron: "* * * * *" }, retention: "forever",
-    workflow: { key: "heartbeat", getInput: () => ({}) },
+  check: defineJob({
+    trigger: { type: "schedule", cron: "* * * * *" }, retention: "forever", runAs, workflow,
+  }),
+  manualCheck: defineJob({
+    trigger: { type: "manual" }, retention: "forever", runAs, workflow,
   }),
 } };`,
-  );
-  const deployment = await createTestDeployment({
-    configId: config.id,
-    configPath,
-    logPath: test.info().outputPath("deployment.log"),
-    seed: async ({ stateDatabase, projectDatabase }) => {
-      const firstJob = async () => {
-        const { rows } = await projectDatabase.query<JobRecord>(
-          "SELECT * FROM prostgles_jobs WHERE job_name = 'check' ORDER BY created_at LIMIT 1",
+    );
+    const { project } = await deployment.syncSchema();
+    const other = await deployment.connectProjectAs("otherAdmin");
+    const manualId = getStartedJobId(await other.methods!.startManualJob!());
+    const manualCallerId = other.auth.user!.id;
+    expect(
+      await project.db.invocation_history!.findOne!({
+        name: "startManualJob",
+        event: "succeeded",
+      }),
+    ).toMatchObject({ initiated_by: manualCallerId, run_as: manualCallerId });
+    for (const [jobName, callerId] of [
+      ["check", null],
+      ["manualCheck", manualCallerId],
+    ] as const) {
+      const findJob = () =>
+        project.db.prostgles_jobs!.findOne!(
+          jobName === "check" ? { job_name: jobName } : { id: manualId },
+          { orderBy: { created_at: 1 } },
         );
-        return rows[0];
-      };
-      await expect.poll(firstJob, { timeout: 60_000 }).toMatchObject({
+      await expect.poll(findJob, { timeout: 60_000 }).toMatchObject({
         status: "succeeded",
-        user_id: null,
+        user_id: callerId,
+        initiated_by: callerId,
+        run_as: userId,
         progress_numeric: { done: 100, total: 100 },
         progress_message: "Checked",
+        warnings: ["Check completed late"],
       });
-      const { rows } = await stateDatabase.query(
-        `SELECT r.user_id = w.user_id AS owner
-         FROM agentic_workflow_runs r JOIN agentic_workflows w ON w.id = r.workflow_id
-         WHERE r.invocation_id = $1 AND w.source_key = 'heartbeat'`,
-        [(await firstJob())?.id],
-      );
-      expect(rows).toEqual([{ owner: true }]);
-    },
-  });
-  try {
-    const project = await deployment.connectProjectAs("admin");
+      const jobId = (await findJob())!.id;
+      expect(
+        await db.agentic_workflow_runs!.findOne({ invocation_id: jobId }),
+      ).toMatchObject({ user_id: userId, state: { status: "completed" } });
+      expect(
+        await project.db.audit_history!.findOne!({
+          execution_context: { "@>": { job: { id: jobId } } },
+        }),
+      ).toMatchObject({
+        table_name: "heartbeats",
+        actor: { id: userId },
+        execution_context: {
+          initiatedBy: callerId,
+          invocations: [{ functionName: jobName, runAs: userId }],
+        },
+      });
+    }
     await project.methods!.startIndirectJob!();
     await expect
       .poll(() => project.db.prostgles_jobs!.findOne!({ job_name: "indirect" }))
       .toMatchObject({
         status: "failed",
+        initiated_by: project.auth.user!.id,
+        run_as: project.auth.user!.id,
         error: {
           message:
             'Job "indirect" can only start workflow "heartbeat" from its createWorkflowJobDefiner handler',
@@ -1034,9 +1093,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     const started = await project.methods!.previewNotice!({
       operation: "startOrRetry",
     });
-    if (!isObject(started) || typeof started.jobId !== "string")
-      throw new Error("Expected previewNotice to return the job ID");
-    const previewId = started.jobId;
+    const previewId = getStartedJobId(started);
     await expect
       .poll(() => project.db.prostgles_jobs!.findOne!({ id: previewId }), {
         timeout: 60_000,
@@ -1258,6 +1315,13 @@ export const workflow = defineAgenticWorkflow({
     await deployment.dispose();
   }
 });
+
+const getStartedJobId = (result: unknown) => {
+  if (!isObject(result) || typeof result.jobId !== "string") {
+    throw new Error("Expected the job start result to include a job ID");
+  }
+  return result.jobId;
+};
 
 const workflowModelName = "workflow-test-model";
 const workflowSource = `import { defineAgenticWorkflow } from "#prostgles/workflow";

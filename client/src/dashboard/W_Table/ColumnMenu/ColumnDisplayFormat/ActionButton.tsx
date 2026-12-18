@@ -30,7 +30,15 @@ export const ActionButton = (
   const values = state?.values ?? functionOptions?.action.defaultValue ?? {};
   const text = state?.text ?? (functionOptions?.title || values.text || "Run");
   const compactJob = tableAction?.compactJob;
-  const icon = values.icon || (compactJob ? "CheckCircleOutline" : undefined);
+  const warningCount = state?.values.warningCount;
+  const title =
+    warningCount ?
+      `${text} · ${warningCount} warning${warningCount === 1 ? "" : "s"}`
+    : text;
+  const icon =
+    warningCount ? "AlertOutline" : (
+      values.icon || (compactJob ? "CheckCircleOutline" : undefined)
+    );
   const isIconOnly =
     !!compactJob ||
     (!!icon &&
@@ -56,8 +64,8 @@ export const ActionButton = (
           color={values.color ?? "action"}
           variant={values.variant ?? (compactJob ? "text" : "filled")}
           loading={values.isLoading ? "allow-clicking" : false}
-          title={text}
-          aria-label={isIconOnly ? text : undefined}
+          title={title}
+          aria-label={isIconOnly || warningCount ? title : undefined}
           iconNode={icon ? <SvgIcon icon={icon} size="button" /> : undefined}
           disabledInfo={state ? state.buttonDisabledInfo : values.disabledInfo}
           onClickPromiseMode="noTickIcon"
@@ -90,7 +98,11 @@ export const ActionButton = (
             }
           }}
         >
-          {isIconOnly ?
+          {warningCount ?
+            isIconOnly ?
+              warningCount
+            : `${text} (${warningCount})`
+          : isIconOnly ?
             undefined
           : tableAction ?
             (state?.values.text ?? (values.icon ? undefined : text))

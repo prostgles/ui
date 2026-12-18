@@ -121,6 +121,9 @@ export const defineAgenticWorkflow: DefineAgenticWorkflow = async (
       definitions,
     ) as ArgsObject["orchestratorToolHandlers"],
     userInputValues,
+    warn: async (message) => {
+      await callWorkflowProxy({ type: "warning", message });
+    },
     setProgress: async (percent, message = "") => {
       try {
         await callWorkflowProxy({ type: "progress", percent, message });

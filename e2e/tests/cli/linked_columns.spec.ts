@@ -502,7 +502,7 @@ test.beforeAll(async () => {
           },
         }),
       } },
-      refresh: { userFilter: {}, functions: {
+      shared: { userFilter: {}, functions: {
         queueRefresh: defineFunction({
           display: {
             title: "Queue refresh",
@@ -576,7 +576,7 @@ test.beforeAll(async () => {
       },
     });
     for (const [name, operation] of [["startTargetJob", "startOrRetry"], ["rerunTargetJob", "rerun"], ["cancelTargetJob", "cancel"]]) {
-      module.exports.functions.admins.functions[name] = defineJobControl({
+      module.exports.functions.shared.functions[name] = defineJobControl({
         jobName: "processTarget",
         description: ${JSON.stringify(targetJobDescription)},
         operation,
@@ -7165,6 +7165,54 @@ test("table header manual job controls show live details and follow each returne
   }
 });
 
+test("members without job read access can start an unlinked row only once", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const project = await deployment.connectProjectAs("admin");
+  const original = await state.db.windows!.findOne(usersWindowFilter);
+  assert.ok(original);
+  const { id } = await project.db.job_targets!.insert!(
+    { title: "Restricted target", blocked: false },
+    { returning: { id: 1 } },
+  );
+  try {
+    await state.db.windows!.update(
+      { id: original.id },
+      {
+        table_name: "job_targets",
+        columns: [
+          { name: "title", show: true },
+          { name: "job_id", show: true },
+        ],
+      },
+    );
+    await page
+      .context()
+      .addCookies(deployment.storageStateAs("member").cookies);
+    await page.goto(deployment.dashboardUrl);
+    const row = page.getByRole("row").filter({ hasText: "Restricted target" });
+    await row.getByRole("button", { name: "Start target" }).click();
+    const popup = page.getByTestId("ActionPopup");
+    const start = popup.getByRole("button", { name: "Start", exact: true });
+    await start.click();
+    await expect(popup).toContainText("Job details unavailable");
+    await expect(start).toHaveCount(0);
+    await expect(
+      popup.getByRole("button", { name: /^(Retry|Cancel|Rerun)$/ }),
+    ).toHaveCount(0);
+  } finally {
+    await page.goto("about:blank");
+    await state.db.windows!.update(
+      { id: original.id },
+      { table_name: original.table_name, columns: original.columns },
+    );
+    await project.db.job_targets!.delete!({ id });
+    project.disconnect();
+    state.disconnect();
+  }
+});
+
 test("a returned row job follows retries and never offers controls for a replaced run", async ({
   page,
 }) => {
@@ -7251,14 +7299,14 @@ test("unconfigured job columns show status and group job controls before other a
       input: { row: { type: "RowLookup", table: "job_targets" } },
       run: async ({ row }) => row.id,
     };
-    module.exports.functions.admins.functions.startTargetJob =
+    module.exports.functions.shared.functions.startTargetJob =
       defineJobControl({
         jobName: "processTarget",
         display: { action: ${JSON.stringify(jobAction)} },
         operation: ["cancel", "rerun", "startOrRetry"],
       });
-    delete module.exports.functions.admins.functions.rerunTargetJob;
-    delete module.exports.functions.admins.functions.cancelTargetJob;
+    delete module.exports.functions.shared.functions.rerunTargetJob;
+    delete module.exports.functions.shared.functions.cancelTargetJob;
   `;
   const target = await project.db.job_targets!.insert!(
     {

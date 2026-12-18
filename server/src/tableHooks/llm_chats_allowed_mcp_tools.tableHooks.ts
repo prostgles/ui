@@ -66,6 +66,8 @@ export const llmChatsAllowedMcpToolsTableHooks: TableHooks<DBGeneratedSchema> =
       afterAll: [
         {
           commands: { insert: 1, update: 1 },
+          /* Assigning the default config below must not reset explicit auto-approval. */
+          preventRecursion: true,
           changedFields: ["server_name", "server_config_id", "tool_name"],
           validate: async (args) => {
             const { dbx, rows, localParams } = args;

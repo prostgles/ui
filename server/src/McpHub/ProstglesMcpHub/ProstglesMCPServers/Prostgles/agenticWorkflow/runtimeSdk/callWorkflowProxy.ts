@@ -24,10 +24,13 @@ export const callWorkflowProxy = async (args: ProxyCallData) => {
         args.input && shortenJsonData(args.input),
       ];
     }
+    if (args.type === "warning") {
+      return [args.type, args.message];
+    }
     if (args.type === "progress") {
       const { percent, message } = args;
       return [
-        "progress",
+        args.type,
         typeof percent === "number" ? percent.toFixed(1) + "%" : percent,
         message,
       ];
@@ -45,17 +48,15 @@ export const callWorkflowProxy = async (args: ProxyCallData) => {
 
   const { type, ...argsWithoutType } = args;
   const route =
-    args.type === "tool" ?
-      [args.serverName, args.toolName].join("/")
-    : args.type;
+    type === "tool" ? [args.serverName, args.toolName].join("/") : type;
   const result = await fetch(`${mcpEndpoint}/${route}`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(
-      args.type.startsWith("db/") ? argsWithoutType
-      : args.type === "tool" ? args.input
+      type.startsWith("db/") ? argsWithoutType
+      : type === "tool" ? args.input
       : args,
     ),
   });

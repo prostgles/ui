@@ -1600,6 +1600,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       0,
     );
     await db.file_annotations!.delete!({ id: resolved.id });
+    await expect(highlights).toHaveCount(0);
 
     // Docling can remove a real drawing-code hyphen at a PDF line break.
     const drawingText =
@@ -2741,7 +2742,7 @@ test("CLI extraction jobs run once, preserve annotation text, limit concurrency 
             id: "integer PRIMARY KEY",
             released: "boolean DEFAULT false",
             result: "integer DEFAULT 0",
-            job_id: "UUID",
+            job_id: "UUID REFERENCES app_jobs(id)",
           },
         },
         file_hook_calls: {
@@ -2771,7 +2772,11 @@ module.exports.jobs = {
   definitions: {
     check: {
       trigger: { type: "row", table: "job_checks", on: ["insert"], jobIdColumn: "job_id" },
-      run: async ({ row, dbo }) => { await dbo.job_checks.update({ id: row.id }, { result: 1 }); },
+      run: async ({ row, dbo, warn }) => {
+        await warn("Check the file type");
+        await warn("Check the file name");
+        await dbo.job_checks.update({ id: row.id }, { result: 1 });
+      },
     },
   },
 };
@@ -2878,6 +2883,7 @@ module.exports.onMount = ({ dbo, context }) => {
           "attempts",
           "created_at",
           "duration",
+          "warnings",
           "error",
           "output",
           "progress_message",
@@ -2898,6 +2904,7 @@ module.exports.onMount = ({ dbo, context }) => {
         "target_row_pkey",
         "status",
         "duration",
+        "warnings",
         "error",
         "output",
       ]),
@@ -3045,6 +3052,17 @@ module.exports.onMount = ({ dbo, context }) => {
     await page.clock.install();
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
     await page.goto(deployment.dashboardUrl);
+    /* Successful jobs with warnings remain inspectable through their row action. */
+    await openTable(page, "job_checks", true);
+    const warnedCheck = page.getByRole("button", {
+      name: "Run check · 2 warnings",
+    });
+    await expect(warnedCheck).toHaveClass(/btn-color-warn/);
+    await warnedCheck.click();
+    await expect(
+      page.getByRole("list", { name: "Job warnings" }).getByRole("listitem"),
+    ).toHaveText(["Check the file type", "Check the file name"]);
+    await page.getByTestId("ActionPopup").getByTestId("Popup.close").click();
     await openTable(page, "files", true);
     const state = await deployment.connectStateAs("admin");
     try {

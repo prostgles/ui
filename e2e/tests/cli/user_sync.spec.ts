@@ -547,7 +547,7 @@ test("CLI user sync reconciles profiles and access without copying credentials",
         client.tableSchema
           ?.find((table) => table.name === config.jobs.tableName)
           ?.columns.find((column) => column.name === "user_id");
-      expect(jobUserColumn(unsyncedAdmin)?.udt_name).toBe("text");
+      expect(jobUserColumn(unsyncedAdmin)?.udt_name).toBe("uuid");
       expect(jobUserColumn(unsyncedAdmin)?.references ?? []).toHaveLength(0);
       const memberId = (await findProjectUser("member")).id;
       const job = await projectDatabase.one<{ id: string }>(
@@ -585,7 +585,7 @@ test("CLI user sync reconciles profiles and access without copying credentials",
           "SELECT user_id, pg_typeof(user_id)::text AS type FROM sync_jobs WHERE id = $1",
           [job.id],
         ),
-      ).toEqual({ user_id: missingUserId, type: "text" });
+      ).toEqual({ user_id: missingUserId, type: "uuid" });
       await reloadConfig(true, "NOT VALID");
       expect(
         await projectDatabase.one(

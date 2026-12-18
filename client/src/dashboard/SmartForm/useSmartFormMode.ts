@@ -1,5 +1,4 @@
 import { getSmartGroupFilter, type DetailedFilter } from "@common/filterUtils";
-import { getTableFunctionActionSelect } from "@common/functionOptions";
 import {
   useAsyncEffectQueue,
   useEffectDeep,
@@ -9,6 +8,7 @@ import {
 } from "prostgles-client";
 import { type AnyObject, omitKeys } from "prostgles-types";
 import { useEffect, useMemo, useState } from "react";
+import { getTableActionSelect } from "../ActionPopup/getTableActionSelect";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
 import type { SmartFormProps } from "./SmartForm";
 
@@ -152,12 +152,8 @@ export const useSmartFormMode = (
         currentRowInfo?.tableName === tableName ?
           currentRowInfo.row
         : undefined;
-      const functionActionSelect = getTableFunctionActionSelect(
-        methods,
-        table,
-        tables,
-      );
-      const select: AnyObject = { "*": 1, ...functionActionSelect };
+      const tableActionSelect = getTableActionSelect(methods, table, tables);
+      const select: AnyObject = { "*": 1, ...tableActionSelect };
       if (getActionFunctions(methods, table).length)
         select[ROW_ACTIONS_COLUMN] = 1;
 
@@ -178,7 +174,7 @@ export const useSmartFormMode = (
               const nonInsertableColumns = table.columns
                 .filter((c) => !c.insert || c.is_pkey)
                 .map((c) => c.name)
-                .concat(Object.keys(functionActionSelect), ROW_ACTIONS_COLUMN);
+                .concat(Object.keys(tableActionSelect), ROW_ACTIONS_COLUMN);
               const currentRowClone =
                 nonInsertableColumns.length ?
                   omitKeys({ ...currentRow }, nonInsertableColumns)

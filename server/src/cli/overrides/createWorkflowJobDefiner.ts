@@ -21,6 +21,7 @@ type WorkflowInput<Loader extends WorkflowLoader> = NonNullable<
 export const workflowJobRunner = Symbol.for("@prostgles/app/workflowJobRunner");
 export type WorkflowJobRunner = { readonly [workflowJobRunner]: true };
 const workflowJobMarker: WorkflowJobRunner = { [workflowJobRunner]: true };
+type WorkflowJobUser = Extract<JobDefinition["runAs"], object>;
 
 /** Bind to the database schema and typeof workflows. */
 export const createWorkflowJobDefiner =
@@ -34,8 +35,11 @@ export const createWorkflowJobDefiner =
     >,
   >({
     workflow,
+    runAs = "user",
     ...job
   }: Omit<JobDefinition, "trigger" | "retention" | "params" | "run" | "runAs"> &
+    (Trigger extends { type: "schedule" } ? { runAs: WorkflowJobUser }
+    : { runAs?: "user" | WorkflowJobUser }) &
     (Trigger extends { type: "row" } ? { retention?: never }
     : Pick<JobDefinition<void, undefined>, "retention">) & {
       trigger: Trigger;
@@ -56,8 +60,6 @@ export const createWorkflowJobDefiner =
           >;
       };
     }) => {
-    const runAs: JobDefinition["runAs"] =
-      job.trigger.type === "schedule" ? "system" : "user";
     const workflowKey = workflow.key;
     const run = Object.assign(
       async (
@@ -75,6 +77,7 @@ export const createWorkflowJobDefiner =
             [workflowJobRunner]: run,
             signal: ctx.signal,
             autoApproveAllTools: workflow.autoApproveAllTools,
+            onWarning: ctx.warn,
             onProgress: (percent, message) =>
               ctx.progressWithMessage(percent, 100, message),
           },

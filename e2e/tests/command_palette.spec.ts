@@ -168,6 +168,8 @@ test("Unified search switches commands, views and data", async ({ page }) => {
           ),
         )
         .toBeGreaterThan(0);
+      await expect(searchInput).toBeInViewport({ ratio: 1 });
+      await expect(footer).toBeInViewport({ ratio: 1 });
       const searchBounds = await searchInput.boundingBox();
       const footerBounds = await footer.boundingBox();
       const resultsBounds = await results.boundingBox();

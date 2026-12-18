@@ -1,7 +1,4 @@
-import {
-  getFunctionActionValue,
-  getTableFunctionActionSelect,
-} from "@common/functionOptions";
+import { getFunctionActionValue } from "@common/functionOptions";
 import { jobTargetColumns } from "@common/managedTableSchema";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { ROW_ACTIONS_COLUMN, useFetch } from "prostgles-client";
@@ -10,6 +7,7 @@ import { useCallback } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 import type { getFunctionOutput } from "./getFunctionOutput";
 import { getJobActionFunctions } from "./getJobActionFunctions";
+import { getTableActionSelect } from "./getTableActionSelect";
 
 const controlColumns = [
   "job_name",
@@ -73,7 +71,7 @@ export const useReturnedJobControl = (
           {
             [jobIdColumn]: 1,
             [ROW_ACTIONS_COLUMN]: 1,
-            ...getTableFunctionActionSelect(matches, table, tables),
+            ...getTableActionSelect(matches, table, tables),
           }
         : {},
       limit: 1,

@@ -1,5 +1,9 @@
 import { getFunctionOptions } from "@common/functionOptions";
-import { getJobStatusSelect, type JobActionRow } from "@common/jobAction";
+import {
+  getJobStatusSelect,
+  jobDetailsUnavailable,
+  type JobActionRow,
+} from "@common/jobAction";
 import { Select, type FullOption } from "@components/Select/Select";
 import { mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
@@ -33,12 +37,13 @@ export const useManualJobRun = (
   );
   const table =
     binding && tables.find(({ name }) => name === binding.jobsTableName);
-  const handler = table && db[table.name];
+  const statusSelect = getJobStatusSelect(table);
+  const handler = table && statusSelect && db[table.name];
   const filter = { job_name: binding?.jobName, target_table: null };
   const select = {
     id: 1,
     created_at: 1,
-    ...getJobStatusSelect(table),
+    ...statusSelect,
   } satisfies ColumnSelect<JobRecord>;
   const { data, error, isLoading } = useSubscribeOrFind(
     handler,
@@ -92,7 +97,7 @@ export const useManualJobRun = (
     !!latest || (canStart && !!missingSelectedRun && !loadingHistory);
   const emptyMessage =
     waitingForRun ? "Loading job details"
-    : !handler?.find || error || missingSelectedRun ? "Job details unavailable"
+    : !handler?.find || error || missingSelectedRun ? jobDetailsUnavailable
     : undefined;
   return {
     getFixedArgs: (control: ClientServerFunction) => {

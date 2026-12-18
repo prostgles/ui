@@ -33,57 +33,49 @@ export const jobActionSchema = {
 type JobAction = JSONB.GetObjectType<typeof jobActionSchema> &
   JobControlBinding;
 export type JobActionRow = Pick<JobRecord, "status"> &
-  Partial<Pick<JobRecord, "cancel_requested">>;
+  Partial<Pick<JobRecord, "cancel_requested" | "warnings">>;
 
-export type JobActionValue = ActionButtonState & { isRetry?: true };
+export type JobActionValue = ActionButtonState & {
+  isRetry?: true;
+  warningCount?: number;
+};
 
-export const getJobActionSelect = (
-  job: JobAction | undefined,
-  tables: DBSchemaTable[],
-): AnyObject =>
-  job?.triggerRowArgName ?
-    {
-      [getJobActionValueKey(job)]: {
-        $leftJoin: [
-          {
-            table: job.jobsTableName,
-            on: [{ [job.rowJobIdColumn]: "id" }],
-          },
-        ],
-        select: {
-          ...getJobStatusSelect(
-            tables.find(({ name }) => name === job.jobsTableName),
-          ),
-          progress_message: 1,
-        },
-      },
+export const jobDetailsUnavailable = "Job details unavailable";
+
+export const getJobStatusSelect = (
+  table: DBSchemaTable | undefined,
+  additionalColumns: readonly (keyof JobRecord)[] = [],
+) => {
+  const columns: Partial<Record<keyof JobRecord, 1>> = {};
+  for (const key of [
+    "status",
+    "cancel_requested",
+    ...additionalColumns,
+  ] as const satisfies (keyof JobRecord)[]) {
+    if (table?.columns.some(({ name, select }) => name === key && select)) {
+      columns[key] = 1;
     }
-  : {};
-
-export const getJobStatusSelect = (table: DBSchemaTable | undefined) =>
-  ({
-    status: 1,
-    ...(table?.columns.some(
-      ({ name, select }) => name === "cancel_requested" && select,
-    ) && {
-      cancel_requested: 1 as const,
-    }),
-  }) as const;
+  }
+  return columns.status ? columns : undefined;
+};
 
 export const getJobActionValue = (
   options: JobAction | undefined,
-  row: AnyObject,
+  { row, queryRow }: { row: AnyObject | undefined; queryRow: AnyObject },
   operation?: JobControlOperation,
   confirmationText?: string,
-): JobActionValue =>
-  getJobRunActionValue(
-    options,
-    options?.triggerRowArgName ?
-      row[getJobActionValueKey(options)]?.[0]
-    : undefined,
-    operation,
-    confirmationText,
-  );
+): JobActionValue => {
+  if (!options?.triggerRowArgName) {
+    return {};
+  }
+  const job: JobActionRow | undefined =
+    queryRow[getJobActionValueKey(options)]?.[0];
+  /* Only a null job ID confirms that the row has no run. */
+  if (!job && row?.[options.rowJobIdColumn] !== null) {
+    return { disabledInfo: jobDetailsUnavailable };
+  }
+  return getJobRunActionValue(options, job, operation, confirmationText);
+};
 
 export const getJobRunActionValue = (
   options: JobAction | undefined,
@@ -121,11 +113,14 @@ export const getJobRunActionValue = (
       isLoading: false,
       ...(!options.operations.startOrRetry && { disabledInfo }),
     };
+  const warningCount = job.warnings?.length;
   if (job.status === "pending" || job.status === "running") {
     return {
       text:
         options.runningText ??
         (job.status === "pending" ? "Queued" : "Running"),
+      color: warningCount ? "warn" : undefined,
+      warningCount,
       isLoading: true,
       disabledInfo,
     };
@@ -133,7 +128,8 @@ export const getJobRunActionValue = (
   if (job.status === "succeeded") {
     return {
       text: options.succeededText ?? "Complete",
-      color: "green",
+      color: warningCount ? "warn" : "green",
+      warningCount,
       cardPlacement: "header",
       isLoading: false,
       disabledInfo,
@@ -192,7 +188,7 @@ export const getSingleJobOperation = (job: JobControlBinding | undefined) => {
 };
 
 /* Every control for the same job link shares one lookup, across action columns. */
-const getJobActionValueKey = ({
+export const getJobActionValueKey = ({
   jobsTableName,
   rowJobIdColumn,
 }: JobControlBinding) =>

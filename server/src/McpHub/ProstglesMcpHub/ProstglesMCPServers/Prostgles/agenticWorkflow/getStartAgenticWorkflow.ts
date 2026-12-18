@@ -1,15 +1,15 @@
-import { getConnectionUser } from "@src/ConnectionManager/getConnectionUser";
 import {
   workflowJobRunner,
   type WorkflowJobRunner,
 } from "@src/cli/overrides/createWorkflowJobDefiner";
 import type { Connections, DBS } from "@src/index";
 import type { SchemaConfig } from "@src/schemaConfig";
-import type { ExecutionContext } from "prostgles-server";
+import type { CreateContextParams } from "prostgles-server";
 import { getConfiguredWorkflow } from "./getConfiguredWorkflow";
 import {
   startAgenticWorkflow,
   type WorkflowProgressHandler,
+  type WorkflowWarningHandler,
 } from "./startAgenticWorkflow";
 
 export const getStartAgenticWorkflow = ({
@@ -18,11 +18,10 @@ export const getStartAgenticWorkflow = ({
   jobs,
   getExecution,
   connectionReady,
-}: {
+}: Pick<CreateContextParams<void>, "getExecution"> & {
   dbs: DBS;
   connection: Connections;
   jobs: SchemaConfig["jobs"];
-  getExecution: () => ExecutionContext | undefined;
   connectionReady: Promise<unknown>;
 }) => {
   /* Share validation for concurrent starts of the same registered source. */
@@ -35,11 +34,12 @@ export const getStartAgenticWorkflow = ({
       executionMode?: "series" | "parallel";
       autoApproveAllTools?: boolean;
       onProgress?: WorkflowProgressHandler;
+      onWarning?: WorkflowWarningHandler;
       [workflowJobRunner]?: WorkflowJobRunner;
     } = {},
   ): Promise<{ runId: number }> => {
     const execution = getExecution();
-    let userId = execution?.user?.id;
+    const userId = execution?.user?.id;
     if (execution?.job) {
       const job = jobs?.definitions[execution.job.name];
       if (job?.workflowKey !== name || job.run !== options[workflowJobRunner]) {
@@ -49,22 +49,12 @@ export const getStartAgenticWorkflow = ({
       }
       /* The runner can claim queued jobs before workflow registration finishes. */
       await connectionReady;
-      if (job.trigger.type === "schedule") {
-        const owner = await dbs.users.findOne({
-          $existsJoined: {
-            agentic_workflows: {
-              connection_id: connection.id,
-              source_key: name,
-            },
-          },
-        });
-        userId = (await getConnectionUser(dbs, connection, owner))?.id;
-      }
     }
-    if (!execution || !userId)
+    if (!execution || !userId) {
       throw new Error(
         "Workflow execution requires a user with access to the connection",
       );
+    }
     options.signal?.throwIfAborted();
     const pending =
       loading.get(name) ??
@@ -95,6 +85,7 @@ export const getStartAgenticWorkflow = ({
       autoApproveAllTools: options.autoApproveAllTools ?? false,
       signal: options.signal,
       onProgress: options.onProgress,
+      onWarning: options.onWarning,
       invocationId: invocation?.id,
       relatedRecords,
       jobRunId: execution.runId,

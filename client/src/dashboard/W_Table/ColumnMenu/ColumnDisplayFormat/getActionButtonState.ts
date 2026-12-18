@@ -64,13 +64,17 @@ export const getActionButtonState = ({
   const functionOptions = getFunctionOptions(method);
   const jobOptions = functionOptions?.action.job;
   const actionText = executionValues.text ?? jobOptions?.jobName;
-  const jobExecutionValues = getJobActionValue(jobOptions, queryRow);
+  const jobRecord = { row, queryRow };
+  const jobExecutionValues = getJobActionValue(jobOptions, jobRecord);
   const { cardPlacement: defaultJobPlacement, ...jobStatusValues } =
-    getJobActionValue(jobOptions, queryRow, "startOrRetry");
+    getJobActionValue(jobOptions, jobRecord, "startOrRetry");
   const values = {
     ...executionValues,
     ...jobStatusValues,
-    color: executionValues.color ?? jobStatusValues.color,
+    color:
+      jobStatusValues.warningCount ?
+        jobStatusValues.color
+      : (executionValues.color ?? jobStatusValues.color),
     text: actionText,
     disabledInfo:
       jobExecutionValues.disabledInfo || executionValues.disabledInfo,

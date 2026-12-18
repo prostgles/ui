@@ -115,7 +115,7 @@ export type ProstglesContext<
   resetSharedWorkspaces: () => Promise<{ id: string; name: string }[]>;
   /** Run an agent as the caller using the existing Prostgles LLM configuration. */
   startAgent: ReturnType<typeof getStartAgent>;
-  /** Run a registered workflow in Docker as the caller, or as its owner for a scheduled workflow job. Resolves after completion. */
+  /** Run a registered workflow in Docker as the current execution user. Resolves after completion. */
   startAgenticWorkflow: ReturnType<typeof getStartAgenticWorkflow>;
 };
 

@@ -96,7 +96,7 @@ export const ActionPopup = ({
     record ?
       getJobActionValue(
         functionOptions?.action.job,
-        record.queryRow,
+        record,
         operation,
         record.buttonStyle.confirmationText,
       )
@@ -276,7 +276,7 @@ export const ActionPopup = ({
           : getFunctionActionValue(controlMethod, queryRow, methodName);
         const control = getJobActionValue(
           getFunctionOptions(controlMethod)?.action.job,
-          queryRow,
+          record,
           controlOperation,
           values.confirmationText,
         );
