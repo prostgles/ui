@@ -18,11 +18,15 @@ export const createJobControlFunctionDefiner =
       >(jobs),
     );
 
-/* Controls use the trigger and params before the host resolves runAs. */
-type ControlJobs<S, Context, Definitions> = Extract<
-  { [Name in keyof Definitions]: OmitDistributive<Definitions[Name], "runAs"> },
-  JobsConfig<S, Context>
->;
+/* Check each job before the host resolves runAs, keeping the job keys intact in the emitted declaration. */
+type ControlJobs<S, Context, Definitions> = {
+  [Name in keyof Definitions]: OmitDistributive<
+    Definitions[Name],
+    "runAs"
+  > extends infer Job extends JobsConfig<S, Context>[string] ?
+    Job
+  : never;
+};
 
 const withDisplay =
   <Args, Definition>(define: (args: Args) => Definition) =>

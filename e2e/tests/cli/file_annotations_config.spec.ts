@@ -3101,20 +3101,22 @@ module.exports.onMount = ({ dbo, context }) => {
     await expect(
       jobCard.getByText("Extract file text", { exact: true }),
     ).toHaveCount(1);
-    const queuedAge = jobCard.locator(".SmartCardCol").filter({
-      has: page.getByText("Queued", { exact: true }),
-    });
+    const getJobField = (label: string) =>
+      jobCard.locator(".SmartCardCol", {
+        has: page.getByText(label, { exact: true }),
+      });
+    const queuedAge = getJobField("Queued");
+    const durationStopwatch = getJobField("Duration").locator(".Stopwatch");
     /* The detailed card honors the configured timestamp and second precision. */
     await expect(queuedAge.locator("time")).toBeVisible();
     await expect(queuedAge).toContainText(/48min \d+s ago/);
     await expect(jobCard.getByText("Started", { exact: true })).toBeVisible();
-    await expect(jobCard.getByText("Duration", { exact: true })).toBeVisible();
-    const runningStopwatch = jobCard.locator(".Stopwatch");
-    await expect(runningStopwatch).toHaveText(/\d+\.\ds$/);
-    await expect(runningStopwatch).not.toContainText("48m");
-    const runningDuration = await runningStopwatch.innerText();
+    await expect(durationStopwatch).toBeVisible();
+    await expect(durationStopwatch).toHaveText(/\d+\.\ds$/);
+    await expect(durationStopwatch).not.toContainText("48m");
+    const runningDuration = await durationStopwatch.innerText();
     await page.clock.fastForward(2_000);
-    await expect(runningStopwatch).not.toHaveText(runningDuration);
+    await expect(durationStopwatch).not.toHaveText(runningDuration);
     await expect(
       jobDetails.getByRole("button", { name: "View JSON", exact: true }),
     ).toHaveCount(0);
@@ -3200,23 +3202,16 @@ module.exports.onMount = ({ dbo, context }) => {
       .click();
     await expect(jobDetails.getByRole("status")).toHaveText("Complete");
     await runDetails.click();
-    await expect(
-      page
-        .getByRole("region", { name: "Job details" })
-        .getByText("Duration", { exact: true }),
-    ).toBeVisible();
-    const finishedStopwatch = page
-      .getByRole("region", { name: "Job details" })
-      .locator(".Stopwatch");
+    await expect(durationStopwatch).toBeVisible();
     await expect(
       jobDetails.getByText("Finished", { exact: true }),
     ).toBeVisible();
-    await expect(finishedStopwatch).toHaveText(/\d+\.\ds$/);
-    const finishedDuration = await finishedStopwatch.innerText();
+    await expect(durationStopwatch).toHaveText(/\d+\.\ds$/);
+    const finishedDuration = await durationStopwatch.innerText();
     await expect(queuedAge).toContainText(/\d+s ago/);
     await page.clock.fastForward(10_000);
     await expect(queuedAge).toContainText("1min");
-    await expect(finishedStopwatch).toHaveText(finishedDuration);
+    await expect(durationStopwatch).toHaveText(finishedDuration);
     await page
       .getByRole("region", { name: "Job details" })
       .getByRole("button", { name: "View JSON", exact: true })

@@ -27,11 +27,6 @@
   overflow-wrap: anywhere;
 }
 
-.JobActionDetails .JobProgress {
-  color: var(--indigo);
-  flex-shrink: 0;
-}
-
 .JobActionDetails .ProgressBarOuter,
 .JobActionDetails .ProgressBarInner {
   box-shadow: none;

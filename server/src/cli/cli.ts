@@ -104,7 +104,7 @@ const validateEnvironmentSetup = async (
     );
   }
 
-  const { getCliDatabaseConfig } = await import("./getCliDatabaseConfig");
+  const { getCliDatabaseConfig } = await import("./getCliDatabaseConfig.js");
   getCliDatabaseConfig(environment);
 };
 
@@ -147,7 +147,7 @@ const run = async (
     await validateEnvironmentSetup(configPath, environment);
   }
   const { compileSchemaConfigProject } =
-    await import("../ConnectionManager/compileSchemaConfigProject");
+    await import("../ConnectionManager/compileSchemaConfigProject.js");
   mkdirSync(path.join(configPath, generatedFolderName), { recursive: true });
   await compileSchemaConfigProject(configPath);
   const shutdown = new AbortController();
@@ -186,7 +186,7 @@ const run = async (
       "Using temporary databases. Data is deleted when this command stops.",
     );
   } else {
-    const { ensureCliDatabases } = await import("./ensureCliDatabases");
+    const { ensureCliDatabases } = await import("./ensureCliDatabases.js");
     await ensureCliDatabases(environment);
   }
   finishDatabaseSetup();

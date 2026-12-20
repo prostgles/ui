@@ -13,7 +13,7 @@ export let cliErrorReporting:
   | undefined;
 
 export const initCliErrorReporting = async (dsn: string) => {
-  const { registerErrorTunnel } = await import("./registerErrorTunnel");
+  const { registerErrorTunnel } = await import("./registerErrorTunnel.js");
   const { destination, capture, flush } = await createReporter(dsn);
   cliErrorReporting = {
     registerTunnel: (app) => registerErrorTunnel(app, destination),

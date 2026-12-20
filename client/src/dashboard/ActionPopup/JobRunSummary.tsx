@@ -3,6 +3,7 @@ import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import { ProgressBar } from "@components/ProgressBar";
+import { Stopwatch } from "@components/Stopwatch";
 import { mdiAlertOutline, mdiCancel, mdiCheckCircleOutline } from "@mdi/js";
 import {
   isObject,
@@ -18,6 +19,7 @@ export const jobProgressColumns = [
 
 export const jobSummaryColumns = [
   ...jobProgressColumns,
+  "started_at",
   "warnings",
   "error",
   "output",
@@ -50,23 +52,39 @@ export const JobRunSummary = ({ job }: { job: SummaryRow }) => {
         {active ?
           <span className="text-1 skeleton">{title}</span>
         : <strong>{title}</strong>}
-        {percentage !== undefined && (
-          <strong className="ml-auto JobProgress">{percentage}%</strong>
+        {status === "running" && job.started_at && (
+          <div
+            role="timer"
+            title="Elapsed time"
+            className="ml-auto f-0 text-1 text-sm"
+          >
+            <Stopwatch
+              style={{ fontVariantNumeric: "tabular-nums" }}
+              startTime={new Date(job.started_at)}
+              endTime={undefined}
+              showTenths={false}
+            />
+          </div>
         )}
       </FlexRow>
       {description && <div className="text-1">{description}</div>}
       {active && (
-        <ProgressBar
-          color="indigo"
-          height={6}
-          className="gap-0"
-          role="progressbar"
-          aria-label="Job progress"
-          aria-valuenow={progress?.done}
-          aria-valuemax={progress?.total}
-          value={percentage ?? -1}
-          totalValue={100}
-        />
+        <FlexRow className="gap-p75">
+          <ProgressBar
+            color="indigo"
+            height={6}
+            className="gap-0 f-1"
+            role="progressbar"
+            aria-label="Job progress"
+            aria-valuenow={progress?.done}
+            aria-valuemax={progress?.total}
+            value={percentage ?? -1}
+            totalValue={100}
+          />
+          {percentage !== undefined && (
+            <span className="f-0 text-1 text-sm">{percentage}%</span>
+          )}
+        </FlexRow>
       )}
     </FlexCol>
   );

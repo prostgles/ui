@@ -7,7 +7,7 @@ const startCliServer = async () => {
     process.setSourceMapsEnabled(true);
     await initCliErrorReporting(dsn);
   }
-  await import("./index");
+  await import("./index.js");
 };
 
 void startCliServer().catch((error: unknown) => {

@@ -215,7 +215,7 @@ export const start = async (params: {
   electronConfig.devCredentials = params.devCredentials;
   electronConfig.focusWindow = params.focusWindow;
   electronConfig.openPath = params.openPath;
-  const { startServer } = await import("./index");
+  const { startServer } = await import("./index.js");
   const startResult = await startServer(async ({ port: actualPort }) => {
     // const [token] = prostglesTokens;
     // if (token) {

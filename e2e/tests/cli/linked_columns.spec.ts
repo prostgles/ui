@@ -7953,6 +7953,8 @@ test("job action buttons retain their names across states and keep controls in t
       "aria-valuenow",
       "1",
     );
+    const elapsedTime = jobStatus.getByTitle("Elapsed time");
+    await expect(elapsedTime).toBeVisible();
     /* Expanding the job keeps the same header, progress and controls in a single card. */
     const runDetails = popupFooter.getByRole("button", {
       name: "More details",
@@ -8025,6 +8027,7 @@ test("job action buttons retain their names across states and keep controls in t
       .poll(async () => (await linkedJob())!.status)
       .toBe("cancelled");
     await expect(jobStatus).toHaveAccessibleName("cancelled");
+    await expect(elapsedTime).toHaveCount(0);
     await expect(runDetails).toHaveAttribute("aria-expanded", "true");
     await runDetails.click();
     await expect(jobStatus).toHaveAccessibleName("cancelled");
