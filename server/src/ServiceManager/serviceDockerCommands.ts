@@ -65,6 +65,7 @@ export const runServiceContainer = async ({
     : undefined,
     volumePrefix,
   } = getServiceDockerResources(serviceName);
+  const servicesCgroup = process.env[envNames.servicesCgroup];
   const volumeArgs: string[] = [];
   for (const [volumeName, destination] of Object.entries(
     service.volumes ?? {},
@@ -86,6 +87,7 @@ export const runServiceContainer = async ({
       ...labelArgs,
       "--name",
       containerName,
+      ...(servicesCgroup ? ["--cgroup-parent", servicesCgroup] : []),
       ...(gpus !== "none" ?
         [
           "--gpus",

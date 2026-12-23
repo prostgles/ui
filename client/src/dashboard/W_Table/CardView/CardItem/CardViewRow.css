@@ -8,15 +8,6 @@
   box-shadow: none;
 }
 
-.CardHeader {
-  padding: var(--card-item-padding);
-  padding-bottom: 0.5em;
-}
-
-.CardBody {
-  padding: 0 var(--card-item-padding) var(--card-item-padding);
-}
-
 @container (min-width: 30em) {
   .CardView_content:has(> .CardBody--actions-only) {
     flex-direction: row;
@@ -26,12 +17,12 @@
   .CardView_content:has(> .CardBody--actions-only) > .CardHeader {
     flex: 1;
     width: auto;
-    padding-bottom: var(--card-item-padding);
+    padding-bottom: 1.25em;
   }
 
-  .CardBody--actions-only {
+  .CardView_Item .CardBody--actions-only {
     flex: 0 1 auto;
     max-width: 70%;
-    padding-top: var(--card-item-padding);
+    padding-top: 1.25em;
   }
 }

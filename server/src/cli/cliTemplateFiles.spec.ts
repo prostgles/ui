@@ -35,6 +35,7 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   assert.ok(compose.includes("broker-control:/run/prostgles-broker:ro"));
   /* Kloud copies these three generated files into the deployment directory. */
   const deploymentPath = mkdtempSync(join(targetPath, "deployment-"));
+  const servicesCgroup = "prostgles-custom-services.slice";
   for (const file of [
     cliFileNames.dockerfile,
     cliFileNames.compose,
@@ -53,6 +54,7 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
         [envNames.adminPassword]: "test",
         [envNames.dockerDbPassword]: "test",
         [envNames.instanceId]: "custom-instance",
+        [envNames.servicesCgroup]: servicesCgroup,
         [envNames.workflowInputRoot]: targetPath,
       },
     },
@@ -73,8 +75,10 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
         { cwd: targetPath, encoding: "utf8", env: { ...process.env, ...env } },
       ),
     );
-  assert.partialDeepStrictEqual(getTrackerConfig(), {
+  const defaultConfig = getTrackerConfig({ [envNames.servicesCgroup]: "" });
+  assert.partialDeepStrictEqual(defaultConfig, {
     services: {
+      broker: { environment: { [envNames.servicesCgroup]: "" } },
       glitchtip: {
         environment: {
           GLITCHTIP_URL: "http://localhost:8000",
@@ -125,7 +129,12 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
           [envNames.brokerSocket]: "/run/prostgles-broker/control.sock",
         },
       },
-      broker: { environment: workflowInputEnvironment },
+      broker: {
+        environment: {
+          ...workflowInputEnvironment,
+          [envNames.servicesCgroup]: servicesCgroup,
+        },
+      },
     },
     volumes: {
       "workflow-inputs": {

@@ -2876,21 +2876,16 @@ module.exports.onMount = ({ dbo, context }) => {
       referenceDisplay: { columns: [{ name: "status" }] },
       card: {
         headerColumn: "job_title",
-        subHeaderColumn: "status",
-        summaryFields: [
-          "target_row_pkey",
-          "progress_numeric",
-          "attempts",
-          "created_at",
-          "duration",
-          "warnings",
-          "error",
-          "output",
-          "progress_message",
-        ],
+        subHeaderColumn: "target_row_pkey",
+        summaryFields: ["job_summary"],
         layoutSections: [
           {
             items: expect.arrayContaining([
+              "attempts",
+              "created_at",
+              "duration",
+              "error_json",
+              "output",
               "id",
               "params",
               "started_at",

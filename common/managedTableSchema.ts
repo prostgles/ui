@@ -6,11 +6,32 @@ import type { DBSSchema } from "./publishUtils";
 import type { RequiredKeepUndefined } from "./utils";
 
 export const DEFAULT_JOB_ICON = "BriefcaseClockOutline";
+export const jobIdColumn = "id" satisfies keyof JobRecord;
 export const jobTitleColumn = "job_title";
 export const jobTargetColumns = {
   table: "target_table",
   key: "target_row_pkey",
 } as const satisfies Record<string, keyof JobRecord>;
+export const jobProgressColumns = [
+  "progress_message",
+  "progress_numeric",
+] as const satisfies readonly (keyof JobRecord)[];
+export const jobSummaryColumn = {
+  name: "job_summary",
+  sourceColumn: "status" satisfies keyof JobRecord,
+  selectColumns: [
+    ...jobProgressColumns,
+    "cancel_requested",
+    "started_at",
+    "warnings",
+    "error",
+    "output",
+  ] satisfies (keyof JobRecord)[],
+} as const;
+export type JobProgressVariant = "compact" | "summary";
+export type JobSummaryFields = Partial<
+  Pick<JobRecord, (typeof jobSummaryColumn.selectColumns)[number]>
+>;
 export const jobQueuedAgoColumn = {
   name: "queued_ago",
   sourceColumn: "created_at" satisfies keyof JobRecord,
@@ -79,11 +100,16 @@ export type TableOptions = RequiredKeepUndefined<
 };
 
 export type ClientTableOptions = Omit<TableOptions, "columns"> & {
-  columnConfigs?: Record<string, Omit<ColumnConfig, "name">>;
+  columnConfigs?: Record<
+    string,
+    Omit<ColumnConfig, "name"> & { defaultRenderAs?: InternalColumnFormat }
+  >;
 };
 
 export type InternalColumnFormat = {
   type: "Internal";
+  fullWidth?: boolean;
+  selectColumns?: readonly string[];
   params:
     | { component: "File"; dataKey: string }
     | {
@@ -93,7 +119,7 @@ export type InternalColumnFormat = {
       }
     | { component: "Alert"; field: AlertFieldName }
     | { component: "AuditExecutionName" }
-    | { component: "JobProgress" }
+    | { component: "JobProgress"; variant: JobProgressVariant }
     | { component: "JobTarget" }
     | ({ component: "ActionColumns"; dataKey: string } & ActionColumnsParams);
 };

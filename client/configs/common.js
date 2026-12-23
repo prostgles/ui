@@ -129,7 +129,7 @@ module.exports = {
   },
   resolve: {
     extensions: [".ts", ".tsx", ".js", ".jsx"],
-    plugins: [new TsconfigPathsPlugin({/* options: see below */})],
+    plugins: [new TsconfigPathsPlugin()],
   },
   context: resolve(__dirname, "../src"),
   module: {

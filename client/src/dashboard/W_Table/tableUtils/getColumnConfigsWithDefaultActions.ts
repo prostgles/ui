@@ -1,13 +1,15 @@
 import type { ActionColumnsParams } from "@common/actionColumn";
 import type { ActionColumnValue } from "@common/createActionColumn";
 import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
-import { getFunctionOptions } from "@common/functionOptions";
+import { getFunctionOptions, isJobTableAction } from "@common/functionOptions";
 import {
   getActionFunctions,
   isDefined,
   type ServerFunctionHandler,
 } from "prostgles-types";
 import type { DBSchemaTableWithOptions } from "../../Dashboard/getTables";
+
+export const ACTION_BUTTON_WIDTH = 200;
 
 export const getColumnConfigsWithDefaultActions = (
   table: DBSchemaTableWithOptions,
@@ -80,6 +82,10 @@ export const getColumnConfigsWithDefaultActions = (
   if (!actions.length) {
     return { columnConfigs, card: table.card };
   }
+  /* Only one operation applies to the job and status of each row. */
+  const jobControls = actions.filter((action) =>
+    isJobTableAction(action, methods),
+  );
   const reservedNames = new Set([
     ...table.columns.map(({ name }) => name),
     ...Object.keys(columnConfigs ?? {}),
@@ -101,6 +107,10 @@ export const getColumnConfigsWithDefaultActions = (
       [name]: {
         label: "Actions",
         show: true,
+        ...(jobControls.length > 0 && {
+          width:
+            (actions.length - jobControls.length + 1) * ACTION_BUTTON_WIDTH,
+        }),
         format: { type: "ActionColumns", params: { actions } },
       },
     },

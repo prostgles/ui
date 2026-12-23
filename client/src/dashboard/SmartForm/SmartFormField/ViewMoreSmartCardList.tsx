@@ -7,20 +7,25 @@ import Btn from "@components/Btn";
 import { InfoRow } from "@components/InfoRow";
 import Popup from "@components/Popup/Popup";
 import { mdiSearchWeb } from "@mdi/js";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { AnyObject } from "prostgles-types";
 import React, { useMemo, useState } from "react";
+import type { PrglCore } from "../../../App";
 import type { DBSchemaTableWJoins } from "../../Dashboard/dashboardUtils";
-import { SmartCardList } from "../../SmartCardList/SmartCardList";
+import {
+  SmartCardList,
+  type SmartCardListProps,
+} from "../../SmartCardList/SmartCardList";
 import { useJoinedSectionFieldConfigs } from "../JoinedRecords/useJoinedSectionFieldConfigs";
-import type { SmartFormFieldLinkedDataProps } from "./SmartFormFieldLinkedData";
 import { usePromise } from "prostgles-client";
 import Loading from "@components/Loader/Loading";
 import { getTableCardFieldConfigs } from "./getTableCardFieldConfigs";
 
 export type ViewMoreSmartCardListProps = Pick<
-  SmartFormFieldLinkedDataProps,
-  "db" | "methods" | "tables" | "sql"
+  SmartCardListProps,
+  "filter" | "realtime"
 > & {
+  prgl?: PrglCore;
   ftable: DBSchemaTableWJoins;
   searchFilter: (DetailedFilter | GroupedDetailedFilter)[] | undefined;
   getActions:
@@ -33,17 +38,18 @@ export type ViewMoreSmartCardListProps = Pick<
   }) => React.ReactNode;
 };
 export const ViewMoreSmartCardList = ({
-  db,
-  methods,
+  prgl,
   ftable,
-  tables,
+  filter,
+  realtime,
   searchFilter,
   getActions,
   rootTableName,
   popupTitle,
   renderButton,
-  sql,
 }: ViewMoreSmartCardListProps) => {
+  const project = usePrgl();
+  const { db, sql, tables, methods } = prgl ?? project;
   const [anchorEl, setAnchorEl] = useState<HTMLElement>();
   const [headerControlsTarget, setHeaderControlsTarget] =
     useState<HTMLDivElement | null>(null);
@@ -107,6 +113,8 @@ export const ViewMoreSmartCardList = ({
               tables={tables}
               tableName={ftable.name}
               excludeNulls={true}
+              filter={filter}
+              realtime={realtime}
               searchFilter={minimisedSearchFilter}
               getActions={
                 getActions ?

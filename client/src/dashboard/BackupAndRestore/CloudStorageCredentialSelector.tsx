@@ -6,6 +6,7 @@ import { Select } from "@components/Select/Select";
 import { mdiInformationOutline, mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useEffect, useMemo } from "react";
+import type { PrglCore } from "../../App";
 import { CodeEditor } from "../CodeEditor/CodeEditor";
 import { SmartForm } from "../SmartForm/SmartForm";
 import { ViewMoreSmartCardList } from "../SmartForm/SmartFormField/ViewMoreSmartCardList";
@@ -27,6 +28,12 @@ export function CloudStorageCredentialSelector({
   style,
 }: P) {
   const { dbs, dbsTables, dbsMethodSchema, dbsSql } = usePrgl();
+  const stateDb = {
+    db: dbs,
+    sql: dbsSql,
+    tables: dbsTables,
+    methods: dbsMethodSchema,
+  } satisfies PrglCore;
   const { data: credentials } = dbs.credentials.useSubscribe(
     {},
     { select: { id: 1, name: 1, type: 1, key_id: 1 } },
@@ -66,11 +73,8 @@ export function CloudStorageCredentialSelector({
       />
       {credentialsTable && Boolean(credentials?.length) && (
         <ViewMoreSmartCardList
-          db={dbs}
-          sql={dbsSql}
-          methods={dbsMethodSchema}
+          prgl={stateDb}
           ftable={credentialsTable}
-          tables={dbsTables}
           getActions={undefined}
           searchFilter={[]}
         />
@@ -91,13 +95,10 @@ export function CloudStorageCredentialSelector({
         contentStyle={{ padding: 0 }}
         render={(popupClose) => (
           <SmartForm
+            {...stateDb}
             label=""
             contentClassname="p-1"
-            methods={dbsMethodSchema}
-            db={dbs}
-            sql={dbsSql}
             tableName="credentials"
-            tables={dbsTables}
             showJoinedTables={false}
             onClose={popupClose}
           />

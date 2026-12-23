@@ -1,10 +1,15 @@
-import { getActionStateSelect } from "@common/functionOptions";
+import { getActionCaseSelect } from "@common/actionColumn";
+import {
+  getFunctionActionValueKey,
+  getFunctionOptions,
+} from "@common/functionOptions";
 import { getJobActionValueKey, getJobStatusSelect } from "@common/jobAction";
+import { jobIdColumn } from "@common/managedTableSchema";
 import {
   defineJoin,
   getActionFunctions,
   type AnyObject,
-  type JobRecord,
+  type ClientServerFunction,
   type ParsedJoinPath,
   type ServerFunctionHandler,
 } from "prostgles-types";
@@ -20,7 +25,10 @@ export const getTableActionSelect = (
   const select: AnyObject = {};
   for (const { methodName } of getActionFunctions(methods, table)) {
     const method = methods[methodName];
-    Object.assign(select, getActionStateSelect(method, methodName));
+    Object.assign(
+      select,
+      getActionStateSelect(method, methodName, table, tables),
+    );
     const job = method?.jobControl;
     if (!allowJoins || !job?.triggerRowArgName) {
       continue;
@@ -32,7 +40,7 @@ export const getTableActionSelect = (
 
     const jobsPath = {
       table: job.jobsTableName,
-      on: [{ [job.rowJobIdColumn]: "id" satisfies keyof JobRecord }],
+      on: [{ [job.rowJobIdColumn]: jobIdColumn }],
     } satisfies ParsedJoinPath;
 
     const jobSelect = getJobStatusSelect(
@@ -44,4 +52,45 @@ export const getTableActionSelect = (
     }
   }
   return select;
+};
+
+export const getActionStateSelect = (
+  method: ClientServerFunction | undefined,
+  key: string,
+  table: DBSchemaTableWJoins,
+  tables: DBSchemaTableWJoins[],
+): AnyObject => {
+  const options = getFunctionOptions(method);
+  const action = options?.action;
+  if (!action?.conditions?.length) {
+    return {};
+  }
+  const target = options?.jobTableAction?.target;
+  if (target) {
+    const targetTable = tables.find(({ name }) => name === target.table);
+    if (!targetTable || !getJoinOption(tables, table.name, target)) {
+      return {};
+    }
+    const canFilter = (condition: Record<string, unknown>): boolean => {
+      const group = condition.$and ?? condition.$or;
+      if (Array.isArray(group)) {
+        return group.every(canFilter);
+      }
+      return (
+        !condition.fieldName ||
+        targetTable.columns.some(
+          (column) => column.name === condition.fieldName && column.filter,
+        )
+      );
+    };
+    if (!action.conditions.every(({ filter }) => canFilter(filter))) {
+      return {};
+    }
+  }
+  const expression = getActionCaseSelect({
+    ...action,
+    joinPath: target && [target],
+    defaultValue: action.job ? {} : action.defaultValue,
+  });
+  return expression ? { [getFunctionActionValueKey(key)]: expression } : {};
 };

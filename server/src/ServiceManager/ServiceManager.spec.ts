@@ -1,6 +1,8 @@
+import { envNames } from "@common/envNames";
 import { strict } from "assert";
 import { openAsBlob } from "fs";
 import { describe, test } from "node:test";
+import { dockerInspect } from "./dockerInspect";
 import { ServiceManager } from "./ServiceManager";
 import {
   prostglesServices,
@@ -124,9 +126,14 @@ void describe("Service manager tests", async () => {
     }
   });
 
-  await test("Starts services sharing a preferred port, restarts cached services and reports shutdown failures", async (testContext) => {
+  await test("Starts services sharing a cgroup and preferred port, restarts cached services and reports shutdown failures", async (testContext) => {
     const serviceName = `restart-test-${process.pid}`;
     const siblingName = `port-conflict-test-${process.pid}`;
+    const servicesCgroup = `prostgles-test-${process.pid}.slice`;
+    testContext.mock.property(process, "env", {
+      ...process.env,
+      [envNames.servicesCgroup]: servicesCgroup,
+    });
     const service = {
       icon: "",
       label: "Restart test",
@@ -184,6 +191,12 @@ void describe("Service manager tests", async () => {
       ]);
     strict.equal(concurrentService, initialService);
     warningBeforeConflict.mock.restore();
+    for (const name of [serviceName, siblingName]) {
+      const { containerName } = getServiceDockerResources(name);
+      const container = await dockerInspect(containerName);
+      strict.equal(container?.HostConfig?.CgroupParent, servicesCgroup);
+      strict.equal(container.HostConfig.Memory, 0);
+    }
     strict.equal(await initialService.endpoints["/health"](undefined), "ready");
     strict.equal(await siblingService.endpoints["/health"](undefined), "ready");
     const preferredPortResponse = await fetch(

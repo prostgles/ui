@@ -21,7 +21,6 @@ import { API_ENDPOINTS, SPOOF_TEST_VALUE } from "@common/utils";
 import { tout } from "@src/utils/tout";
 import { spawn } from "child_process";
 import type { NextFunction, Request, Response } from "express";
-import path from "path";
 import type {
   DBHandlerServer,
   DBHandlerServerRestricted,
@@ -35,8 +34,9 @@ import {
 } from "prostgles-types";
 import { getAuthSetupData } from "./authConfig/subscribeToAuthSetupChanges";
 import { ConnectionManager } from "./ConnectionManager/ConnectionManager";
-import { DIRECTORIES, getElectronConfig } from "./electronConfig";
+import { getElectronConfig } from "./electronConfig";
 import { initExpressAndIOServers } from "./init/initExpressAndIOServers";
+import { sendClientIndex } from "./init/sendClientIndex";
 import { setDBSRoutesForElectron } from "./init/setDBSRoutesForElectron";
 import type {
   InitExtra,
@@ -53,7 +53,7 @@ import { testLogger } from "./Logger";
 
 const { app, http, io } = initExpressAndIOServers();
 
-const isTestingElectron = require.main?.filename.endsWith("testElectron.js");
+const isTestingElectron = RUNTIME_MODE === "electron-test";
 const electronConfig = getElectronConfig();
 const PORT =
   electronConfig && !isTestingElectron ? 0 : (
@@ -161,7 +161,7 @@ const serveIndexIfNoCredentialsOrInitError = async (
   } = getProstglesState();
   if (state !== "ok" || (isElectron && !electronCredsProvided)) {
     if (req.method === "GET" && !req.path.startsWith(API_ENDPOINTS.DBS)) {
-      res.sendFile(path.resolve(DIRECTORIES.CLIENT_BUILD, "index.html"));
+      sendClientIndex(res);
       return;
     }
   }

@@ -5,6 +5,7 @@ import {
 } from "@common/actionColumn";
 import {
   getFunctionActionValue,
+  getFunctionActionValueKey,
   getFunctionOptions,
 } from "@common/functionOptions";
 import { resolveActionFunction } from "@common/resolveActionFunction";
@@ -50,6 +51,14 @@ export const getActionButtonState = ({
   )
     return;
   if (!matchesLookup && !stored) return;
+  const functionOptions = getFunctionOptions(method);
+  if (
+    functionOptions?.jobTableAction &&
+    functionOptions.action.conditions?.length &&
+    !queryRow[getFunctionActionValueKey(stateKey)]
+  ) {
+    return;
+  }
   const stateValue = queryRow[getActionValueKey(stateKey)] as
     string | undefined;
   const executionValues = {
@@ -61,7 +70,6 @@ export const getActionButtonState = ({
       ...(stateValue ? (JSON.parse(stateValue) as ActionButtonState) : {}),
     }),
   };
-  const functionOptions = getFunctionOptions(method);
   const jobOptions = functionOptions?.action.job;
   const actionText = executionValues.text ?? jobOptions?.jobName;
   const jobRecord = { row, queryRow };

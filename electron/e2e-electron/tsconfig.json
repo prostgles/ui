@@ -3,6 +3,7 @@
     "target": "ESNext",
     "module": "commonjs",
     "moduleResolution": "Node",
+    "skipLibCheck": true,
     "sourceMap": true,
     "outDir": "../tests-out",
     "strict": true

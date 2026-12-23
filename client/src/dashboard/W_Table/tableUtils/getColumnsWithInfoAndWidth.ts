@@ -6,6 +6,7 @@ import {
   type ColumnConfigWithInfo,
 } from "@common/ColumnConfig/ColumnConfig";
 import { getColumnsWithInfo } from "./getColumnsWithInfo";
+import { ACTION_BUTTON_WIDTH } from "./getColumnConfigsWithDefaultActions";
 import { getColWidth } from "./getColWidth";
 import { getColumnActions } from "../ColumnMenu/ColumnDisplayFormat/getFormatColumnSelect";
 import { hasCardFieldLists } from "@common/ColumnConfig/cardLayout";
@@ -55,7 +56,9 @@ export const getColumnsWithInfoAndWidth = (
           ...column,
           width:
             columnsWithInfo[index]?.width ??
-            (actions?.length ? actions.length * 200 : column.width),
+            (actions?.length ?
+              actions.length * ACTION_BUTTON_WIDTH
+            : column.width),
         };
       });
 

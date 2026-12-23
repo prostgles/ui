@@ -25,16 +25,17 @@ import type {
 } from "../schemaConfig";
 import { UNIQUE_DB_COLS } from "../tableConfig/tableConfigDatabaseConfig";
 import { getConnectionHttpServer } from "./getConnectionHttpServer";
-import { getConnectionServerFunctions } from "./getConnectionServerFunctions";
+import {
+  getConnectionFunctionConfig,
+  getConnectionServerFunctions,
+} from "./getConnectionServerFunctions";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
-import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
 import { getSchemaConfig, resolveDatabaseConfig } from "./getSchemaConfig";
 import {
   initConnectionManager,
   type CONNECTION_HOT_RELOAD_COLUMNS,
 } from "./initConnectionManager";
 import { parsePlugins } from "../Plugins/parsePlugins";
-import { mergeDefinitions } from "../Plugins/mergeDefinitions";
 import { startConnection } from "./startConnection";
 import { setSyncUserSub } from "./setSyncUserSub";
 import { statePrgl } from "../init/startProstgles";
@@ -337,17 +338,14 @@ export class ConnectionManager {
       ]);
     await connection.prgl.update(
       {
-        functions: mergeDefinitions(
+        publish,
+        ...getConnectionFunctionConfig({
           connectionFunctions,
           functions,
-          "Function group",
-        ),
-        publish,
-        modifyClientFunctionSchema: modifyClientFunctionSchema(
-          configuredConnection.function_options,
-          jobDisplays,
+          functionOptions: configuredConnection.function_options,
           jobs,
-        ),
+          jobDisplays,
+        }),
       },
       true,
     );

@@ -5,7 +5,7 @@ import { Section } from "@components/Section";
 import { SvgIcon } from "@components/SvgIcon";
 import { type AnyObject } from "prostgles-types";
 import React, { useEffect } from "react";
-import type { Prgl } from "../../../App";
+import type { PrglCore } from "../../../App";
 import type { FieldConfig } from "../../SmartCard/SmartCard";
 import type { SmartFormProps } from "../SmartForm";
 import { ViewMoreSmartCardList } from "../SmartFormField/ViewMoreSmartCardList";
@@ -14,10 +14,7 @@ import { JoinedRecordsAddRow } from "./JoinedRecordsAddRow";
 import { JoinedRecordsSection } from "./JoinedRecordsSection";
 import { useJoinedRecordsSections } from "./useJoinedRecordsSections";
 
-export type JoinedRecordsProps = Pick<
-  Prgl,
-  "db" | "tables" | "methods" | "sql"
-> &
+export type JoinedRecordsProps = PrglCore &
   Pick<SmartFormProps, "onSuccess" | "parentForm"> & {
     className?: string;
     style?: React.CSSProperties;
@@ -52,15 +49,11 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
     isInsert,
   } = sectionData;
   const {
-    db,
-    tables,
-    methods,
     style,
     className = "",
     modeType: action,
     activeTabKey,
     onTabChange,
-    sql,
   } = props;
 
   /** Open errored section */
@@ -120,13 +113,10 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
                 <FlexRow className="show-on-trigger-hover ml-auto gap-0">
                   {!isInsert && (
                     <ViewMoreSmartCardList
-                      db={db}
-                      methods={methods}
+                      prgl={props}
                       ftable={table}
-                      sql={sql}
                       searchFilter={section.detailedJoinFilter}
                       getActions={undefined}
-                      tables={tables}
                       rootTableName={table.name}
                     />
                   )}

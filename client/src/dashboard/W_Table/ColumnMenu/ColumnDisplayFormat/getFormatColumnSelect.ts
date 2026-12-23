@@ -7,13 +7,16 @@ import type {
   ComputedColumnConfig,
   ColumnConfigWithInfo,
 } from "@common/ColumnConfig/ColumnConfig";
-import { getActionStateSelect } from "@common/functionOptions";
+import { isJobTableAction } from "@common/functionOptions";
 import { resolveActionColumns } from "@common/resolveActionColumns";
 import {
-  jobTargetColumns,
+  jobIdColumn,
   type ClientTableOptions,
 } from "@common/managedTableSchema";
-import { getTableActionSelect } from "../../../ActionPopup/getTableActionSelect";
+import {
+  getActionStateSelect,
+  getTableActionSelect,
+} from "../../../ActionPopup/getTableActionSelect";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { FILE_TABLE_SELECT } from "@components/MediaViewer/managedTableUtils";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
@@ -110,8 +113,15 @@ export const getFormatColumnSelect = ({
       methods,
       table,
     );
+    const onlyJobControls =
+      actions.length > 0 &&
+      selectableColumns.includes(jobIdColumn) &&
+      actions.every((action) => isJobTableAction(action, methods));
     const select: AnyObject = {
-      [dataKey]: { $jsonb_build_object: selectableColumns },
+      [dataKey]: {
+        $jsonb_build_object:
+          onlyJobControls ? [jobIdColumn] : selectableColumns,
+      },
       [ROW_ACTIONS_COLUMN]: 1,
     };
     if (
@@ -130,7 +140,12 @@ export const getFormatColumnSelect = ({
       const stateKey = "actions" in params ? `${dataKey}_${index}` : dataKey;
       Object.assign(
         select,
-        getActionStateSelect(methods[action.methodName], stateKey),
+        getActionStateSelect(
+          methods[action.methodName],
+          stateKey,
+          table,
+          tables,
+        ),
       );
       const expression = getActionCaseSelect(action);
       if (expression) select[getActionValueKey(stateKey)] = expression;
@@ -197,10 +212,12 @@ export const getFormatColumnSelect = ({
   }
 
   const { params } = format;
-  if (params.component === "JobTarget") {
-    return selectableColumns.includes(jobTargetColumns.table) ?
-        { [jobTargetColumns.table]: 1 }
-      : {};
+  if (format.selectColumns) {
+    return Object.fromEntries(
+      format.selectColumns
+        .filter((name) => selectableColumns.includes(name))
+        .map((name) => [name, 1]),
+    );
   }
   if (!allowJoins) {
     return {};

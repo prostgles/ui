@@ -1220,7 +1220,9 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     await expect(jobReference).toHaveText("Process notice");
     await jobReference.click();
     const jobCard = page.locator(".DetailedCardPopup");
-    await expect(jobCard).toContainText("succeeded");
+    await expect(jobCard.getByRole("status", { name: "succeeded" })).toHaveText(
+      "Saved",
+    );
     await expect(jobCard).toContainText(jobId.slice(0, 8));
     await page.getByTestId("Popup.close").last().click();
 

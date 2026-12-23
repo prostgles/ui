@@ -3,11 +3,10 @@ import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import { API_ENDPOINTS, ROUTES } from "@common/utils";
 import { getBackupManager } from "@src/init/prostglesOnReady";
 import type { Express } from "express";
-import path from "path";
 import type { AuthConfig } from "prostgles-server/dist/Auth/AuthTypes";
 import type { DBHandlerServer } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
 import type { DB } from "prostgles-server/dist/Prostgles";
-import { DIRECTORIES } from "../electronConfig";
+import { sendClientIndex } from "../init/sendClientIndex";
 import type { DBS } from "../index";
 import { getEmailAuthProvider } from "./emailProvider/getEmailAuthProvider";
 import { getLogin } from "./getLogin";
@@ -120,7 +119,7 @@ export const getAuth = async (
         } else if (req.query.transport === "polling") {
           req.next?.();
         } else {
-          res.sendFile(path.resolve(DIRECTORIES.CLIENT_BUILD, "index.html"));
+          sendClientIndex(res);
         }
       },
       cookieOptions: { ...authCookieOpts, ...database_config.cookie_options },

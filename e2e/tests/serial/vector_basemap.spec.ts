@@ -135,8 +135,11 @@ const observePragueMap = ({
       const [viewport] = deck.getViewports();
       if (!viewport) return;
       const zoom = Math.round(viewport.zoom);
-      if (wheelTime === undefined ? state.overview || zoom !== 13 : zoom !== 14)
+      if (
+        wheelTime === undefined ? state.overview || zoom !== 13 : zoom !== 14
+      ) {
         return;
+      }
       gl.readPixels(
         Math.floor((canvas.width - sampleSize) / 2),
         Math.floor((canvas.height - sampleSize) / 2),

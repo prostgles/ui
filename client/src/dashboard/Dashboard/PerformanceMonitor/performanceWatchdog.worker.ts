@@ -37,7 +37,9 @@ setInterval(() => {
   lastTick = now;
   if (!visible) return;
   /* A suspended worker cannot distinguish device sleep from a blocked page. */
-  if (workerDelay >= STALL_MS && pingStarted !== undefined) pingStarted = now;
+  if (workerDelay >= STALL_MS && pingStarted !== undefined) {
+    pingStarted = now;
+  }
   if (pingStarted === undefined) {
     pingStarted = now;
     reported = false;

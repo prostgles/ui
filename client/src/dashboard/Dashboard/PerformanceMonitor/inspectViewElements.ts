@@ -8,7 +8,9 @@ export const inspectViewElements = (roots: Map<string, HTMLElement>) => {
   const deadline = performance.now() + 12;
   let total = 0;
   for (const [viewId, root] of roots) {
-    if (total >= 12_000 || performance.now() >= deadline) break;
+    if (total >= 12_000 || performance.now() >= deadline) {
+      break;
+    }
     const columns = new Map<string, number>();
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT, {
       acceptNode: (node) =>

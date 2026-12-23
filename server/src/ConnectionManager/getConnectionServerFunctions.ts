@@ -10,6 +10,10 @@ import {
 import { defineJoin, type ServerFunctionGroup } from "prostgles-server";
 import { getKeys } from "prostgles-types";
 import type { DBS } from "..";
+import { getJobTableActions } from "../Plugins/getJobTableActions";
+import { mergeDefinitions } from "../Plugins/mergeDefinitions";
+import type { parsePlugins } from "../Plugins/parsePlugins";
+import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
 import { getEvaledExports } from "./connectionManagerUtils";
 import type { ConnectionHotReloadProperties } from "./getHotReloadConfigs";
 
@@ -136,3 +140,29 @@ export const getConnectionServerFunctions = async ({
       })),
   };
 };
+
+export const getConnectionFunctionConfig = ({
+  connectionFunctions,
+  functions,
+  functionOptions,
+  jobs,
+  jobDisplays,
+}: Pick<
+  Awaited<ReturnType<typeof parsePlugins>>,
+  "functions" | "jobs" | "jobDisplays"
+> & {
+  connectionFunctions: ConnectionFunctions;
+  functionOptions: ConnectionHotReloadProperties["function_options"];
+}) => ({
+  functions: getJobTableActions({
+    jobs,
+    functions:
+      mergeDefinitions(connectionFunctions, functions, "Function group") ?? {},
+    functionOptions,
+  }),
+  modifyClientFunctionSchema: modifyClientFunctionSchema(
+    functionOptions,
+    jobDisplays,
+    jobs,
+  ),
+});

@@ -30,8 +30,23 @@ export const jobActionSchema = {
   retryText: { type: "string", optional: true },
 } as const;
 
-type JobAction = JSONB.GetObjectType<typeof jobActionSchema> &
-  JobControlBinding;
+type JobLabels = JSONB.GetObjectType<typeof jobActionSchema>;
+type JobAction = JobLabels & JobControlBinding;
+
+export const getJobControlLabel = (
+  operation: JobControlOperation,
+  labels: JobLabels | undefined,
+  confirmationText?: string,
+) => {
+  if (operation === "cancel") {
+    return labels?.runningText ?? "Cancel";
+  }
+  if (operation === "rerun") {
+    return labels?.succeededText ?? confirmationText ?? "Rerun";
+  }
+  return labels?.retryText ?? "Retry";
+};
+
 export type JobActionRow = Pick<JobRecord, "status"> &
   Partial<Pick<JobRecord, "cancel_requested" | "warnings">>;
 
@@ -96,10 +111,7 @@ export const getJobRunActionValue = (
 
   if (operation === "cancel" || operation === "rerun") {
     return {
-      text:
-        operation === "cancel" ?
-          (options.runningText ?? "Cancel")
-        : (options.succeededText ?? confirmationText ?? "Rerun"),
+      text: getJobControlLabel(operation, options, confirmationText),
       isLoading:
         operation === "cancel" &&
         !!job?.cancel_requested &&
@@ -137,7 +149,7 @@ export const getJobRunActionValue = (
   }
   return {
     isRetry: true,
-    text: options.retryText ?? "Retry",
+    text: getJobControlLabel("startOrRetry", options),
     color: "warn",
     isLoading: false,
     disabledInfo,

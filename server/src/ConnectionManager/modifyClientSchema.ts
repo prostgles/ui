@@ -363,7 +363,7 @@ const getAuditTableOptions = (
 
 const getColumnConfig = (
   options: NonNullable<NonNullable<TableOptions["columns"]>[string]>,
-): Omit<ColumnConfig, "name"> => {
+): NonNullable<ClientTableOptions["columnConfigs"]>[string] => {
   const { renderAs, computedConfig, nested, ...config } = options;
   return {
     ...config,

@@ -1,36 +1,55 @@
 import { expect, type ElectronApplication, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import type { GeneratedFunctionSchema } from "../../common/DBGeneratedSchema";
+import type { TableHandler } from "prostgles-types";
+import type {
+  DBGeneratedSchema,
+  GeneratedFunctionSchema,
+} from "../../common/DBGeneratedSchema";
 
 export const testLocalFileOpening = async (
   page: Page,
   electronApp: ElectronApplication,
 ) => {
-  const connectionId = new URL(page.url()).pathname.split("/")[2]!;
-  await page.evaluate(async (connectionId) => {
-    const { dbsMethods } = window as unknown as {
+  await page.getByTestId("dashboard.goToConnConfig").waitFor();
+  const connectionId = await page.evaluate(async () => {
+    const { dbs, dbsMethods } = window as unknown as {
+      dbs: { connections: TableHandler<DBGeneratedSchema, "connections"> };
       dbsMethods: Pick<GeneratedFunctionSchema, "setFileStorage">;
     };
+    const connection = await dbs.connections.findOne({
+      url_path: location.pathname.split("/")[2],
+    });
+    if (!connection) {
+      throw new Error(`No connection for ${location.pathname}`);
+    }
     await dbsMethods.setFileStorage({
-      connId: connectionId,
+      connId: connection.id,
       tableConfig: { fileTable: "files", storageType: { type: "local" } },
     });
-  }, connectionId);
+    return connection.id;
+  });
   const filePath = await electronApp.evaluate(
     async ({ shell }, { connectionId, runtimePath, data }) => {
-      const { connectionManager } = require(runtimePath);
+      const loadModule: (path: string) => ServerRuntime = process
+        .getBuiltinModule("module")
+        .createRequire(runtimePath);
+      const { connectionManager } = loadModule(runtimePath);
       const { prgl } =
         connectionManager.getConnectionStartedInstance(connectionId);
+      if (!prgl.db.files.insert) {
+        throw new Error("Local file storage did not enable file inserts");
+      }
       const file = await prgl.db.files.insert(
         { data: Buffer.from(data, "base64"), original_name: "source.odt" },
         { returning: "*" },
       );
       const openedFilePaths: string[] = [];
-      (globalThis as NativeFileTestState).originalOpenPath = shell.openPath;
-      shell.openPath = async (filePath) => {
+      (globalThis as NativeFileTestState).originalOpenPath =
+        shell.openPath.bind(shell);
+      shell.openPath = (filePath) => {
         openedFilePaths.push(filePath);
-        return "";
+        return Promise.resolve("");
       };
       (globalThis as NativeFileTestState).openedFilePaths = openedFilePaths;
       return file.local_file_path as string;
@@ -68,12 +87,13 @@ export const testLocalFileOpening = async (
       .toEqual([filePath]);
     expect(downloads).toEqual([]);
     await electronApp.evaluate(({ shell }) => {
-      shell.openPath = async () => "No default application found";
+      shell.openPath = () => Promise.resolve("No default application found");
     });
     await fileButton.click();
     await expect(page.getByTestId("ErrorComponent")).toContainText(
       "No default application found",
     );
+    await page.getByRole("dialog").getByRole("button", { name: "OK" }).click();
   } finally {
     await electronApp.evaluate(({ shell }) => {
       shell.openPath = (globalThis as NativeFileTestState).originalOpenPath;
@@ -81,6 +101,7 @@ export const testLocalFileOpening = async (
   }
 };
 
+type ServerRuntime = typeof import("../ui/server/dist/server/src/index");
 type NativeFileTestState = typeof globalThis & {
   openedFilePaths: string[];
   originalOpenPath: (filePath: string) => Promise<string>;

@@ -12,14 +12,16 @@ import type { Connections, DBS, DatabaseConfigs } from "../index";
 import type { ConnectionManager } from "./ConnectionManager";
 import { getRestApiConfig } from "./connectionManagerUtils";
 import { getConnectionAuth } from "./getConnectionAuth";
-import { getConnectionServerFunctions } from "./getConnectionServerFunctions";
+import {
+  getConnectionFunctionConfig,
+  getConnectionServerFunctions,
+} from "./getConnectionServerFunctions";
 import { getConnectionSocketPath } from "./getConnectionSocketPath";
 import {
   resolveDatabaseConfig,
   validateUserSyncConfig,
 } from "./getSchemaConfig";
 import type { CONNECTION_HOT_RELOAD_COLUMNS } from "./initConnectionManager";
-import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
 import { modifyClientSchema } from "./modifyClientSchema";
 import { getAuditActorTableConfig } from "./getAuditActorTableConfig";
 import { applyUserSyncTableConfig } from "./applyUserSyncTableConfig";
@@ -141,12 +143,6 @@ export const getHotReloadConfigs = async ({
     dbs,
     connection,
   });
-  for (const groupName of Object.keys(functions ?? {})) {
-    if (connectionFunctions[groupName])
-      throw new Error(
-        `Function group "${groupName}" conflicts with a plugin definition`,
-      );
-  }
 
   return {
     config: {
@@ -170,12 +166,13 @@ export const getHotReloadConfigs = async ({
         !IS_PROD && db_watch_schema && config_sync?.type === "cli" ?
           join(config_sync.configPath, srcFolderName, "index.ts")
         : undefined,
-      functions: { ...connectionFunctions, ...functions },
-      modifyClientFunctionSchema: modifyClientFunctionSchema(
-        configuredConnection.function_options,
-        jobDisplays,
+      ...getConnectionFunctionConfig({
+        connectionFunctions,
+        functions,
+        functionOptions: configuredConnection.function_options,
         jobs,
-      ),
+        jobDisplays,
+      }),
       modifyClientSchema: (table, tableConfig, userData, auditConfig) =>
         modifyClientSchema({
           connection: configuredConnection,

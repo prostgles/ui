@@ -36,7 +36,7 @@ export const NestedColumnRenderRecords = ({
   barchartVals: RenderColumnProps["barchartVals"];
   recordLabel: React.ReactNode;
 }) => {
-  const { db, methods, sql } = usePrgl();
+  const { db } = usePrgl();
   const popupTitle = getLinkedRecordsTitle(column, table);
   const previewLimit = column.nested.limit ?? rows.length;
   const isAggregate = shownColumns.some(
@@ -127,10 +127,6 @@ export const NestedColumnRenderRecords = ({
         linkedRecordsFilter &&
         db[table.name]?.find && (
           <ViewMoreSmartCardList
-            db={db}
-            methods={methods}
-            sql={sql}
-            tables={tables}
             ftable={table}
             getActions={undefined}
             rootTableName={rootTableName}

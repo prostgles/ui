@@ -36,6 +36,8 @@ export const getCardLayoutFieldConfigs = (
     ...bodyColumns.map(({ column, hideLabel, style, cardSection }) => ({
       name: column.name,
       columnConfig: column,
+      renderMode:
+        column.defaultRenderAs?.fullWidth ? ("full" as const) : undefined,
       label: hideLabel ? "" : column.label,
       style,
       cardSection,

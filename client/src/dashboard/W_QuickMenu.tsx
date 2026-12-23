@@ -21,6 +21,7 @@ import Popup from "@components/Popup/Popup";
 import { Select } from "@components/Select/Select";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { t } from "../i18n/i18nUtils";
+import { RunningJobsButton } from "./ActionPopup/RunningJobsButton";
 import { TableHeaderActions } from "./ActionPopup/TableHeaderActions";
 import type { DBS } from "./Dashboard/DBS";
 import { getLinkColorV2 } from "./W_Map/fetchData/getMapLayerQueries";
@@ -138,6 +139,7 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
             tableName={w.table_name}
           />
         )}
+        {w.type === "table" && <RunningJobsButton tableName={w.table_name} />}
         {w.type === "table" && props.onInsertRow && (
           <Btn
             title={t.W_Table["Insert row"]}

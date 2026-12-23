@@ -1,4 +1,5 @@
 import { envNames } from "../../common/envNames";
+import { API_ENDPOINTS } from "../../common/utils";
 import {
   _electron as electron,
   ElectronApplication,
@@ -121,9 +122,21 @@ test("renders the first page", async () => {
   await page.getByTestId("NewConnectionForm.MoreOptionsToggle").click();
   const postgresPort = process.env[envNames.postgresPort];
   if (postgresPort) {
-    await page.getByLabel("port", { exact: true }).fill(postgresPort);
+    /* Never submit setup to the default database if the selected port was rejected. */
+    await page.route(`**${API_ENDPOINTS.DBS}`, async (route) => {
+      const request = route.request();
+      if (request.method() === "POST") {
+        expect(request.postDataJSON()).toMatchObject({
+          connection: { db_port: Number(postgresPort) },
+        });
+      }
+      await route.continue();
+    });
+    const port = page.getByLabel("Port", { exact: true });
+    await port.fill(postgresPort);
+    await expect(port).toHaveValue(postgresPort);
   }
-  const doneBtn = await page.getByTestId("ElectronSetup.Done");
+  const doneBtn = page.getByTestId("ElectronSetup.Done");
   await expect(doneBtn).toBeVisible();
   await screenshot();
   await doneBtn.click();
@@ -161,10 +174,6 @@ test("renders the first page", async () => {
   await page.getByTestId("dashboard.goToConnections").click();
   await createDatabase("crypto", page, true);
   await testLocalFileOpening(page, electronApp);
-  await screenshot();
-  await page.waitForTimeout(5e3);
-  await screenshot();
-  await page.waitForTimeout(5e3);
   await screenshot();
   await page.getByTestId("dashboard.goToConnConfig").click();
   await screenshot();

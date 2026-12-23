@@ -874,14 +874,6 @@ test.describe("Main test", () => {
       `,
     );
 
-    // TOOD: Check ws api as well
-    // await page.getByTestId("APIDetailsWs.Examples").click();
-    // await page.locator(getDataKey("Vanilla JS")).click();
-    // const [download] = await Promise.all([
-    //   page.waitForEvent("download"),
-    //   page.getByText("Download code sample", { exact: true }).click(),
-    // ]);
-    // await download.saveAs(filePath);
     await page.getByTestId("Popup.close").click();
 
     /** Enable Web app */
@@ -3376,8 +3368,7 @@ test.describe("Main test", () => {
     await expect(page.getByText(fileName)).toHaveCount(1);
   });
 
-  test("API tests", async ({ page: p }) => {
-    const page = p;
+  test("Vanilla JS API sample lists tables", async ({ page, browserName }) => {
     await login(page, USERS.test_user);
 
     await openConnection(page, TEST_DB_NAME);
@@ -3391,10 +3382,46 @@ test.describe("Main test", () => {
       .click();
     await page.getByRole("button", { name: "Generate", exact: true }).click();
     await page.getByTestId("Popup.close").click();
-    await page.getByRole("button", { name: "Examples", exact: true }).click();
-    await page
-      .getByRole("button", { name: "Download code sample", exact: true })
-      .click();
+    await page.getByTestId("APIDetailsWs.Examples").click();
+    const downloadSample = async () => {
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        page
+          .getByRole("button", { name: "Download code sample", exact: true })
+          .click(),
+      ]);
+      return download;
+    };
+    await downloadSample();
+    await page.getByText("Vanilla JS", { exact: true }).click();
+    const htmlSample = await downloadSample();
+
+    /* Run the downloaded HTML with the installed bundle so the test works offline. */
+    await page.route("https://unpkg.com/**", (route) => {
+      const browserEntry = "dist/index.umd.js";
+      expect(new URL(route.request().url()).pathname).toBe(
+        `/prostgles-client@latest/${browserEntry}`,
+      );
+      return route.fulfill({
+        path: resolve(
+          __dirname,
+          "../../client/node_modules/prostgles-client",
+          browserEntry,
+        ),
+      });
+    });
+    /* Chromium checks local network access when a routed document opens a WebSocket. */
+    if (browserName === "chromium") {
+      await page.context().grantPermissions(["local-network-access"], {
+        origin: new URL(page.url()).origin,
+      });
+    }
+    const samplePath = await htmlSample.path();
+    await page.route("**/index.html", (route) =>
+      route.fulfill({ path: samplePath, contentType: "text/html" }),
+    );
+    await page.goto("/index.html");
+    await expect(page.locator("body")).toContainText("my_table");
   });
 
   test("Admin can create and drop connections", async ({ page: p }) => {

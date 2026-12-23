@@ -18,10 +18,6 @@
   justify-content: flex-start;
 }
 
-.DetailedCardPopup .SmartCardContent {
-  padding-inline: 1em;
-}
-
 .DetailedCardPopup .SmartCardSections {
   /* Let the fields contribute to the popup's intrinsic width. */
   container-type: normal;

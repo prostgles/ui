@@ -5,6 +5,12 @@ import { createActionColumn } from "../../../server/dist/server/src/schemaConfig
 import type { ColumnConfig } from "../../../common/ColumnConfig/ColumnConfig";
 import type { FunctionOptions } from "../../../common/functionOptions";
 import {
+  jobQueuedAgoColumn,
+  jobSummaryColumn,
+  jobTitleColumn,
+  type TableOptions,
+} from "../../../common/managedTableSchema";
+import {
   COLUMN_COLOR_DESCRIPTION,
   COLUMN_COLOR_PALETTE,
 } from "../../../common/ColumnConfig/chipColors";
@@ -73,9 +79,21 @@ const startTargetAction = {
   job: { runningText: "Processing target" },
 } satisfies FunctionOptions["action"];
 const workspaceName = "Linked columns";
+const jobReader = "job_reader";
 const config = {
   id: "linked-columns-e2e",
+  userTypes: { [jobReader]: { description: "Read jobs and their targets" } },
   accessControl: [
+    {
+      userTypes: [jobReader],
+      dbPermissions: {
+        type: "Custom",
+        customTables: [
+          { tableName: "job_targets", select: true },
+          { tableName: "action_jobs", select: true },
+        ],
+      },
+    },
     {
       userTypes: [USER_TYPES.DEFAULT],
       dbsPermissions: {
@@ -564,7 +582,10 @@ test.beforeAll(async () => {
     module.exports.functions.admins.functions.stopRefresh = defineJobControl({
       jobName: "queuedRefresh",
       operation: "cancel",
-      display: { action: { job: { runningText: "Stop refresh" } } },
+      display: { action: {
+        job: { runningText: "Stop refresh" },
+        defaultValue: { cardPlacement: "header" },
+      } },
     });
     module.exports.functions.admins.functions.refreshUsers = defineJobControl({
       jobName: "refreshUsers",
@@ -589,7 +610,11 @@ test.beforeAll(async () => {
   deployment = await createTestDeployment({
     configPath,
     configId: config.id,
-    users: [{ key: "admin", type: USER_TYPES.ADMIN }, { key: "member" }],
+    users: [
+      { key: "admin", type: USER_TYPES.ADMIN },
+      { key: "member" },
+      { key: jobReader, type: jobReader },
+    ],
     logPath: test.info().outputPath("linked-columns-server.log"),
     seed: async ({ projectDatabase, stateDatabase }) => {
       const session = await stateDatabase.query(
@@ -838,7 +863,11 @@ test("linked column cells open filtered aggregates and linked records", async ({
   ).toHaveCSS("background-color", "rgb(219, 234, 254)");
   await expect(openCard.locator("label")).toHaveText(["Due"]);
   await expect(openCard).not.toContainText("user_id");
-  await expect(openCard).toHaveCSS("border-radius", "8px");
+  await expect(openCard).toHaveCSS("border-radius", "16px");
+  await expect(openCard.locator(".SmartCardHeaderRow")).toHaveCSS(
+    "padding-top",
+    "20px",
+  );
   await expect(openCard).toHaveCSS("border-width", "1px");
   await openCard.getByRole("button", { name: "Open one", exact: true }).click();
   const taskDetails = page.getByTestId("Popup.content").last();
@@ -1434,7 +1463,12 @@ test("cards align header controls and wrap content-sized actions only when space
     await expect(insertRowButton).toHaveCount(0);
     await state.db.windows!.update(usersWindowFilter, { options });
     await expect(insertRowButton).toBeVisible();
+    const em = await card.evaluate((el) =>
+      parseFloat(getComputedStyle(el).fontSize),
+    );
     await expect(card).toHaveCSS("border-radius", "0px");
+    await expect(header).toHaveCSS("padding-top", `${1.25 * em}px`);
+    await expect(body).toHaveCSS("padding-left", `${1.25 * em}px`);
     await expect(card).toHaveCSS("margin-top", "0px");
     expect(await card.evaluate((element) => element.clientWidth)).toBe(
       await card.evaluate((element) => element.parentElement!.clientWidth),
@@ -1455,7 +1489,7 @@ test("cards align header controls and wrap content-sized actions only when space
     expect(actionBox!.y).toBeLessThan(fieldBox!.y + fieldBox!.height);
     expect(actionBox!.y + actionBox!.height).toBeGreaterThan(fieldBox!.y);
     expect(actionBox!.width).toBeLessThan(
-      (await body.boundingBox())!.width - 32,
+      (await body.boundingBox())!.width - 2.5 * em,
     );
     expect((await inspectUser.boundingBox())!.width).toBeLessThan(
       actionBox!.width / 2,
@@ -1473,7 +1507,7 @@ test("cards align header controls and wrap content-sized actions only when space
         narrowFieldBox.y + narrowFieldBox.height,
       );
       expect(wrappedActionBox.width).toBeCloseTo(
-        (await body.boundingBox())!.width - 32,
+        (await body.boundingBox())!.width - 2.5 * em,
         0,
       );
     }).toPass({ timeout: 5_000 });
@@ -1650,6 +1684,11 @@ test("cards align header controls and wrap content-sized actions only when space
     await expect(detailPopup).toHaveCSS("box-shadow", "none");
     await expect(details).toHaveCSS("padding", "0px");
     await expect(detailCard).toHaveCSS("border-width", "1px");
+    await expect(detailCard).toHaveCSS("border-radius", `${em}px`);
+    await expect(detailCard.locator(".SmartCardContent")).toHaveCSS(
+      "padding-left",
+      `${1.25 * em}px`,
+    );
     const closeDetails = detailCard.getByRole("button", {
       name: "Close",
       exact: true,
@@ -1660,15 +1699,13 @@ test("cards align header controls and wrap content-sized actions only when space
     const detailHeaderBox = (await details
       .locator(".SmartCardHeader")
       .boundingBox())!;
-    expect(closeDetailsBox.y - detailCardBox.y).toBeGreaterThanOrEqual(0);
-    expect(closeDetailsBox.y - detailCardBox.y).toBeLessThan(16);
+    expect(closeDetailsBox.y - detailCardBox.y).toBeCloseTo(1.25 * em + 1);
     const closeRightInset =
       detailCardBox.x +
       detailCardBox.width -
       closeDetailsBox.x -
       closeDetailsBox.width;
-    expect(closeRightInset).toBeGreaterThanOrEqual(0);
-    expect(closeRightInset).toBeLessThan(16);
+    expect(closeRightInset).toBeCloseTo(0.875 * em + 1);
     expect(detailHeaderBox.x + detailHeaderBox.width).toBeLessThanOrEqual(
       closeDetailsBox.x,
     );
@@ -2091,6 +2128,7 @@ test("sectioned cards order fields independently of table visibility and reveal 
       userColumns.action = { renderAs: { type: "Action", params: { methodName: "startUserAction" } } };
       Object.assign(userCard, ${JSON.stringify({
         summaryFields: [],
+        excludeFromAdditional: ["name_copy", "manager_id"],
         layoutSections: [
           {
             header: "Overview",
@@ -2118,6 +2156,7 @@ test("sectioned cards order fields independently of table visibility and reveal 
     await expect(inlineFields.nth(0)).toHaveCSS("flex-direction", "row");
     await expect(inlineFields.nth(1).locator("label")).toHaveCount(0);
     await expect(inlineFields.nth(2).locator("label")).toHaveText("Email");
+    await expect(inlineFields.nth(3)).toContainText("ALICE");
     const getFieldBounds = () =>
       inlineFields.evaluateAll((elements) =>
         elements.map((element) => {
@@ -2175,6 +2214,10 @@ test("sectioned cards order fields independently of table visibility and reveal 
     await expect(details.locator(".SmartCardSection")).toContainText(
       "alice@example.com",
     );
+    await expect(details.locator(".SmartCardSection")).not.toContainText(
+      "Name copy",
+    );
+    await expect(details.locator(".SmartCardSection")).not.toContainText("Bob");
     await details.getByTestId("Popup.close").click();
 
     /* Switching back to table defaults keeps the generated actions column. */
@@ -6880,6 +6923,7 @@ test("jobs batch mapped target references and open the linked record from the li
       { table_name: "action_jobs", columns: null },
     );
     const targetRequests = trackTableRequests(page, "job_targets");
+    const jobRequests = trackTableRequests(page, "action_jobs");
     await page
       .context()
       .addCookies([
@@ -6897,11 +6941,23 @@ test("jobs batch mapped target references and open the linked record from the li
     expect(targetRequests.map(({ param1 }) => param1?.$or)).toContainEqual(
       expect.arrayContaining(targets),
     );
+    expect(jobRequests.map(({ param2 }) => param2?.select)).toContainEqual(
+      expect.objectContaining({ Actions: { $jsonb_build_object: ["id"] } }),
+    );
+    await expect(
+      page.locator('[role="columnheader"][data-key="Actions"]'),
+    ).toHaveCSS("width", "200px");
     const progress = page
       .getByRole("row")
       .filter({ hasText: "Mapped target" })
       .getByRole("progressbar", { name: "Job progress" });
     await expect(progress).toHaveText("2 / 2");
+    await expect(
+      page
+        .getByRole("row")
+        .filter({ hasText: "Mapped target" })
+        .getByRole("button", { name: "Rerun", exact: true }),
+    ).toBeVisible();
     await expect(progress.locator(".CellBarchartFill")).toHaveAttribute(
       "style",
       /width: 100%;/,
@@ -6928,6 +6984,100 @@ test("jobs batch mapped target references and open the linked record from the li
     await project.db.job_targets!.delete!({
       id: { $in: targets.map(({ id }) => id) },
     });
+    project.disconnect();
+    state.disconnect();
+  }
+});
+
+test("job cards control manual runs and only the current run of each target row", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const project = await deployment.connectProjectAs("admin");
+  const reader = await deployment.connectProjectAs(jobReader);
+  const original = await state.db.windows!.findOne(usersWindowFilter);
+  assert.ok(original);
+  const { id } = await project.db.job_targets!.insert!(
+    { title: "Card target", blocked: true },
+    { returning: { id: 1 } },
+  );
+  try {
+    await project.methods!.startTargetJob!({ row: { id } });
+    await project.methods!.startRefresh!({ operation: "startOrRetry" });
+    /* Both runs are readable, only the target control is published to this reader. */
+    const jobs = await reader.db.action_jobs!.find!(
+      { status: { $in: ["running", "pending"] } },
+      { select: { job_name: 1, [ROW_ACTIONS_COLUMN]: 1 } },
+    );
+    expect(
+      jobs.find((job) => job.job_name === "processTarget")?.[
+        ROW_ACTIONS_COLUMN
+      ],
+    ).toHaveLength(1);
+    expect(
+      jobs.find((job) => job.job_name === "queuedRefresh")?.[
+        ROW_ACTIONS_COLUMN
+      ],
+    ).toEqual([]);
+    await state.db.windows!.update(
+      { id: original.id },
+      {
+        table_name: "action_jobs",
+        columns: null,
+        options: {
+          ...original.options,
+          viewAs: { type: "card" },
+          refresh: { type: "Realtime", throttleSeconds: 0 },
+        },
+      },
+    );
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    const cards = page.getByTestId("CardView.row");
+    const targets = cards.filter({ hasText: "Card target" });
+    const targetActions = targets.locator(".CardActions").getByRole("button");
+    await expect(targetActions).toHaveText(["Cancel"]);
+    await expect(
+      targets.getByRole("progressbar", { name: "Job progress" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByTestId("dashboard.menu.serverSideFunctionsList")
+        .getByText("Stop refresh", { exact: true }),
+    ).toHaveCount(0);
+    await cards
+      .locator(".CardHeader")
+      .getByRole("button", { name: "Stop refresh" })
+      .click();
+    await expect(
+      cards
+        .filter({ hasText: "Refresh users" })
+        .getByRole("button", { name: "Retry" }),
+    ).toBeVisible();
+    await targetActions.click();
+    await expect(targetActions).toHaveText(["Retry"]);
+    await project.db.job_targets!.update!({ id }, { blocked: false });
+    await targetActions.click();
+    await expect(targets).toHaveCount(2);
+    await expect(targetActions).toHaveText(["Rerun"]);
+    await targetActions.click();
+    await expect(targets).toHaveCount(3);
+    await expect(targetActions).toHaveText(["Rerun"]);
+  } finally {
+    await page.goto("about:blank");
+    await state.db.windows!.update(
+      { id: original.id },
+      {
+        table_name: original.table_name,
+        columns: original.columns,
+        options: original.options,
+      },
+    );
+    await project.db.job_targets!.delete!({ id });
+    await project.sql!(
+      "DELETE FROM action_jobs WHERE job_name = 'queuedRefresh'",
+    );
+    reader.disconnect();
     project.disconnect();
     state.disconnect();
   }
@@ -7236,6 +7386,12 @@ test("a returned row job follows retries and never offers controls for a replace
     ).toBeVisible();
     await expect(popup).toContainText(targetJobDescription);
     await expect(status).toHaveAccessibleName("running");
+    /* The users header must ignore jobs targeting job_targets. */
+    await expect(
+      page.getByTestId("Window.W_QuickMenu").getByRole("button", {
+        name: "Running jobs",
+      }),
+    ).toHaveCount(0);
     await button("Cancel").click();
     await expect(status).toHaveAccessibleName("cancelled");
     await button("Retry").click();
@@ -7281,12 +7437,21 @@ test("unconfigured job columns show status and group job controls before other a
       },
     ],
   } satisfies FunctionOptions["action"];
+  const jobCard = {
+    headerColumn: jobTitleColumn,
+    subHeaderColumns: [jobQueuedAgoColumn.name],
+    summaryFields: ["status", "progress_message", "warnings"],
+    layoutSections: [
+      { header: "Run times", items: ["started_at", "created_at"] },
+    ],
+    excludeFromAdditional: [jobSummaryColumn.name],
+  } satisfies TableOptions["card"];
   const unconfiguredSource =
     originalSource +
     `
     delete module.exports.connection.table_options.job_targets;
     module.exports.connection.table_options.action_jobs = {
-      card: { headerColumn: "started_at", subHeaderColumns: ["created_at"] }
+      card: ${JSON.stringify(jobCard)}
     };
     module.exports.tableConfig.job_targets.columns.review_action = ${JSON.stringify(
       createActionColumn("inspectTarget", { text: "Inspect target" }),
@@ -7408,13 +7573,19 @@ test("unconfigured job columns show status and group job controls before other a
     await processNow.click();
     await expect(popup.getByText("Job request submitted")).toHaveCount(0);
     await expect(popup.getByLabel("Action result")).toHaveCount(0);
-    const jobStatus = popup
-      .getByRole("region", { name: "Job details" })
-      .getByRole("status");
-    await expect(jobStatus).toHaveText("Target processed");
-    /* The action title replaces the job heading without losing configured fields. */
+    /* The popup and the jobs table share the configured card. */
+    const jobDetails = popup.getByRole("region", { name: "Job details" });
+    await expect(jobDetails.getByText("Target processed")).toBeVisible();
+    await expect(jobDetails.getByRole("status")).toHaveCount(0);
+    const jobStatus = jobDetails.locator(".SmartCardCol").filter({
+      has: page.getByText("Status", { exact: true }),
+    });
+    await expect(jobStatus).toContainText("succeeded");
     const moreDetails = popup.getByRole("button", { name: "More details" });
     await moreDetails.click();
+    await expect(
+      jobDetails.getByRole("heading", { name: "Run times" }),
+    ).toBeVisible();
     await expect(popup.getByText("Started", { exact: true })).toBeVisible();
     await expect(popup.getByText("Queued", { exact: true })).toBeVisible();
     await expect(
@@ -7446,19 +7617,19 @@ test("unconfigured job columns show status and group job controls before other a
       exact: true,
     });
     await queueTarget.click();
-    await expect(jobStatus).toHaveAccessibleName("running");
+    await expect(jobStatus).toContainText("running");
     await popup.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect(jobStatus).toHaveAccessibleName("cancelled");
+    await expect(jobStatus).toContainText("cancelled");
     const retry = popup.getByRole("button", { name: "Retry", exact: true });
     await expect(retry).toHaveClass(/btn-color-indigo/);
     await expect(retry).toHaveClass(/btn-faded/);
     await retry.click();
-    await expect(jobStatus).toHaveAccessibleName("running");
+    await expect(jobStatus).toContainText("running");
     await project.db.job_targets!.update!(
       { id: target.id },
       { blocked: false },
     );
-    await expect(jobStatus).toHaveAccessibleName("succeeded");
+    await expect(jobStatus).toContainText("succeeded");
     await popup.getByTestId("Popup.close").click();
     await expect(actionButtons).toHaveText([
       "Start target",
@@ -7505,10 +7676,10 @@ test("unconfigured job columns show status and group job controls before other a
       configuredIconPath,
     );
     await completedJob.click();
-    await expect(jobStatus).toHaveAccessibleName("succeeded");
+    await expect(jobStatus).toContainText("succeeded");
     await project.db.job_targets!.update!({ id: target.id }, { blocked: true });
     await queueTarget.click();
-    await expect(jobStatus).toHaveAccessibleName("running");
+    await expect(jobStatus).toContainText("running");
     await expect(completedJob).toHaveCount(0);
     await expect(
       cardActions.getByRole("button", { name: "Start target" }),
@@ -7517,7 +7688,7 @@ test("unconfigured job columns show status and group job controls before other a
       { id: target.id },
       { blocked: false },
     );
-    await expect(jobStatus).toHaveAccessibleName("succeeded");
+    await expect(jobStatus).toContainText("succeeded");
     await popup.getByTestId("Popup.close").click();
     await expect(card.locator('[data-card-field="id"]')).toBeVisible();
     await expect(
@@ -7578,8 +7749,32 @@ test("unconfigured job columns show status and group job controls before other a
       "describeTarget",
     ]);
 
+    /* Custom layouts can display progress without the managed status summary. */
+    await state.db.windows!.update(
+      { id: originalWindow!.id },
+      {
+        table_name: "action_jobs",
+        columns: null,
+        options: { ...originalWindow!.options, viewAs: { type: "card" } },
+      },
+    );
+    await expect(
+      card
+        .locator('[data-card-field="progress_message"]')
+        .filter({ hasText: "Target processed" })
+        .first(),
+    ).toBeVisible();
+
     /* Explicit reference and stored-column formats override the defaults. */
     await page.goto("about:blank");
+    await state.db.windows!.update(
+      { id: originalWindow!.id },
+      {
+        table_name: "job_targets",
+        columns: [],
+        options: originalWindow!.options,
+      },
+    );
     writeFileSync(
       sourcePath,
       unconfiguredSource +
@@ -7919,9 +8114,25 @@ test("job action buttons retain their names across states and keep controls in t
     ).toHaveCSS("width", "540px");
     await expect(button("Cancel")).toHaveCount(0);
     await expect(button("Rerun")).toHaveCount(0);
-    /* Running jobs stay inspectable, with cancellation only in the popup footer. */
+    const runningJobs = table
+      .getByTestId("Window.W_QuickMenu")
+      .getByRole("button", { name: "Running jobs" });
+    await expect(runningJobs).toHaveCount(0);
+    /* Both the running jobs list and the action popup allow cancellation. */
     await runButton("Start");
     await expect.poll(async () => (await linkedJob())?.status).toBe("running");
+    await expect(runningJobs).toHaveText("1");
+    await runningJobs.click();
+    const runningJobCards = page
+      .getByTestId("SmartCardList")
+      .locator(".SmartCard");
+    await expect(runningJobCards).toHaveCount(1);
+    await expect(runningJobCards).toContainText("Process target");
+    await expect(runningJobCards).toContainText("Working on target");
+    await expect(
+      runningJobCards.locator(".CardActions").getByRole("button"),
+    ).toHaveText(["Cancel"]);
+    await page.getByTestId("Popup.close").last().click();
     await expectStartButtons("Start target", true);
     await expectGroupedAction("Start target", true);
     const runningControl = groupedActions.getByRole("button", {
@@ -7973,9 +8184,14 @@ test("job action buttons retain their names across states and keep controls in t
     );
     await expect(jobCard.getByRole("progressbar")).toBeVisible();
     await expect(description).toHaveCount(1);
-    await expect(
-      jobCard.getByText("Progress message", { exact: true }),
-    ).toHaveCount(0);
+    for (const label of [
+      "Status",
+      "Progress",
+      "Progress message",
+      "Warnings",
+    ]) {
+      await expect(jobCard.getByText(label, { exact: true })).toHaveCount(0);
+    }
     await expect(
       jobCard
         .locator(".SmartCardCol")
@@ -8027,6 +8243,7 @@ test("job action buttons retain their names across states and keep controls in t
       .poll(async () => (await linkedJob())!.status)
       .toBe("cancelled");
     await expect(jobStatus).toHaveAccessibleName("cancelled");
+    await expect(runningJobs).toHaveCount(0);
     await expect(elapsedTime).toHaveCount(0);
     await expect(runDetails).toHaveAttribute("aria-expanded", "true");
     await runDetails.click();

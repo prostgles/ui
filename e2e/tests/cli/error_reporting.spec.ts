@@ -22,11 +22,69 @@ import { promisify, stripVTControlCharacters } from "node:util";
 import { gzipSync } from "node:zlib";
 import { envNames } from "../../../common/envNames";
 import { browserErrorSources } from "../../../common/sanitizeErrorEvent";
-import { API_ENDPOINTS } from "../../../common/utils";
+import { API_ENDPOINTS, ROUTES } from "../../../common/utils";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { expect, test } from "../utils/fixtures";
+
+test("A missing startup bundle returns 404 and the page offers a delayed reload link", async ({
+  page,
+  request,
+}) => {
+  const config = {
+    id: "startup-recovery",
+    tableConfig: {},
+  } satisfies SchemaConfig;
+  const deployment = await createTestDeployment({
+    configPath: createConfigTestProject(
+      config,
+      test.info().outputPath("config"),
+    ),
+    configId: config.id,
+  });
+  try {
+    const { endpoint } = deployment;
+    const missing = await request.get(`${endpoint}/js/main.old.bundle.js`, {
+      maxRedirects: 0,
+    });
+    expect(missing.status()).toBe(404);
+    expect(missing.headers()["content-type"]).toContain("text/plain");
+    expect(missing.headers()["cache-control"]).toBe("no-store");
+
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    const mainScript = "**/js/main.*bundle.js";
+    await page.route(
+      mainScript,
+      (route) => route.fulfill({ response: missing }),
+      { times: 1 },
+    );
+    const url = `${endpoint}${ROUTES.CONNECTIONS}?workspaceId=original`;
+    const response = await page.goto(url);
+    expect(response?.headers()["cache-control"]).toBe("no-store");
+
+    const reload = page.getByText("Reload page", { exact: true });
+    await expect(reload).toBeHidden();
+    await reload.evaluate((link) => {
+      link.getAnimations().forEach((animation) => animation.finish());
+    });
+    await expect(reload).toBeVisible();
+    const [script, stylesheet] = await Promise.all([
+      page.waitForResponse(mainScript),
+      page.waitForResponse("**/static/css/main.*.css"),
+      reload.click(),
+    ]);
+    for (const bundle of [script, stylesheet]) {
+      expect(bundle.headers()["cache-control"]).toBe(
+        "public, max-age=31536000, immutable",
+      );
+    }
+    await expect(page.getByTestId("Connections")).toBeVisible();
+    await expect(page).toHaveURL(url);
+  } finally {
+    await deployment.dispose();
+  }
+});
 
 test("CLI error reporting keeps the DSN server-side and forwards only same-app events", async ({
   page,

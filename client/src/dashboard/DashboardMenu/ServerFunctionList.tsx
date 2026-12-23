@@ -1,4 +1,8 @@
-import { getFunctionLabel, getFunctionOptions } from "@common/functionOptions";
+import {
+  getFunctionLabel,
+  getFunctionOptions,
+  getStandaloneFunctions,
+} from "@common/functionOptions";
 import Btn from "@components/Btn";
 import { SearchList } from "@components/SearchList/SearchList";
 import { SvgIcon } from "@components/SvgIcon";
@@ -15,7 +19,7 @@ type P = {
 export const ServerFunctionList = ({ onPressFunction }: P) => {
   const { methods, sql, connectionId } = usePrgl();
   const [showNewFunction, setShowNewFunction] = useState(false);
-  const detailedMethods = Object.entries(methods);
+  const detailedMethods = getStandaloneFunctions(methods);
 
   if (!detailedMethods.length && !sql) {
     return null;

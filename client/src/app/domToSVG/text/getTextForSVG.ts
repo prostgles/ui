@@ -118,7 +118,6 @@ export const getTextForSVG = (
         ]);
         const res: TextForSVG = {
           style: {
-            // eslint-disable-next-line @typescript-eslint/no-misused-spread
             ...style,
             /** This is done to preserve leading spaces between spans of the same text block */
             whiteSpace:

@@ -310,7 +310,7 @@ export const DISPLAY_FORMATS: {
         return <AuditExecutionName row={row} />;
       }
       if (params.component === "JobProgress") {
-        return <JobProgress job={row} />;
+        return <JobProgress job={row} variant={params.variant} />;
       }
       if (params.component === "JobTarget") {
         return <JobTarget job={row} />;

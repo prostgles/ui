@@ -1,7 +1,9 @@
 import { CHIP_COLOR_NAMES } from "@common/ColumnConfig/chipColors";
 import {
   DEFAULT_JOB_ICON,
+  jobProgressColumns,
   jobQueuedAgoColumn,
+  jobSummaryColumn,
   jobTargetColumns,
   jobTitleColumn,
   type JobDisplay,
@@ -116,6 +118,28 @@ const jobAgeFormat = {
   params: { variant: "short", showAgo: true, showTimestamp: true },
 } as const;
 
+const jobErrorColumn = {
+  name: "error_json",
+  sourceColumn: "error" satisfies keyof JobRecord,
+} as const;
+
+const jobErrorStyle = {
+  type: "Fixed",
+  textColor: CHIP_COLOR_NAMES.red.textColor,
+  chipColor: CHIP_COLOR_NAMES.red.color,
+} as const;
+
+type JobColumnName =
+  | keyof JobRecord
+  | "duration"
+  | typeof jobTitleColumn
+  | typeof jobSummaryColumn.name
+  | typeof jobErrorColumn.name
+  | typeof jobQueuedAgoColumn.name;
+type JobColumnConfig = NonNullable<
+  NonNullable<TableOptions["columns"]>[string]
+>;
+
 const getJobsTableOptions = (
   displays: Record<string, JobDisplay>,
 ): TableOptions => ({
@@ -127,34 +151,35 @@ const getJobsTableOptions = (
     jobTitleColumn,
     jobTargetColumns.key,
     "status",
-    "progress_message",
-    "progress_numeric",
+    ...jobProgressColumns,
     "attempts",
     "created_at",
     "duration",
     "warnings",
     "error",
     "output",
-  ] satisfies (keyof JobRecord | "duration" | typeof jobTitleColumn)[],
+  ] satisfies JobColumnName[],
   sort: [{ key: "created_at", asc: false }],
   referenceDisplay: { columns: [{ name: "status" }] },
   card: {
     headerColumn: jobTitleColumn,
-    subHeaderColumn: "status",
-    summaryFields: [
-      jobTargetColumns.key,
-      "progress_numeric",
-      "attempts",
-      "created_at",
-      "duration",
+    subHeaderColumn: jobTargetColumns.key,
+    summaryFields: [jobSummaryColumn.name],
+    excludeFromAdditional: [
+      jobSummaryColumn.sourceColumn,
+      ...jobProgressColumns,
       "warnings",
-      "error",
-      "output",
-      "progress_message",
-    ],
+      jobErrorColumn.sourceColumn,
+      jobQueuedAgoColumn.name,
+    ] satisfies JobColumnName[],
     layoutSections: [
       {
         items: [
+          "attempts",
+          "created_at",
+          "duration",
+          jobErrorColumn.name,
+          "output",
           "id",
           "started_at",
           "finished_at",
@@ -185,6 +210,20 @@ const getJobsTableOptions = (
         },
       },
     },
+    [jobSummaryColumn.name]: {
+      ...getJobColumnAlias({
+        column: jobSummaryColumn.sourceColumn,
+        label: "Job summary",
+        tsDataType: "string",
+        udt_name: "text",
+      }),
+      defaultRenderAs: {
+        type: "Internal",
+        fullWidth: true,
+        selectColumns: jobSummaryColumn.selectColumns,
+        params: { component: "JobProgress", variant: "summary" },
+      },
+    },
     status: {
       label: "Status",
       width: 120,
@@ -210,19 +249,18 @@ const getJobsTableOptions = (
       width: 180,
       defaultRenderAs: {
         type: "Internal",
-        params: { component: "JobProgress" },
+        params: { component: "JobProgress", variant: "compact" },
       },
     },
     attempts: { label: "Attempts", width: 100 },
     created_at: { label: "Queued", width: 160, renderAs: jobAgeFormat },
     [jobQueuedAgoColumn.name]: {
-      label: "Queued",
-      computedConfig: {
+      ...getJobColumnAlias({
         column: jobQueuedAgoColumn.sourceColumn,
+        label: "Queued",
         tsDataType: "string",
         udt_name: "timestamptz",
-        funcDef: { key: "$column", label: "Queued", subLabel: "" },
-      },
+      }),
       renderAs: {
         ...jobAgeFormat,
         params: { ...jobAgeFormat.params, showTimestamp: false },
@@ -256,11 +294,17 @@ const getJobsTableOptions = (
       label: "Error",
       width: 320,
       renderAs: { type: "JSON Summary", params: { path: ["message"] } },
-      style: {
-        type: "Fixed",
-        textColor: CHIP_COLOR_NAMES.red.textColor,
-        chipColor: CHIP_COLOR_NAMES.red.color,
-      },
+      style: jobErrorStyle,
+    },
+    [jobErrorColumn.name]: {
+      ...getJobColumnAlias({
+        column: jobErrorColumn.sourceColumn,
+        label: "Error",
+        tsDataType: "any",
+        udt_name: "jsonb",
+      }),
+      renderAs: { type: "JSON Summary", params: { path: [] } },
+      style: jobErrorStyle,
     },
     output: {
       label: "Output",
@@ -271,7 +315,11 @@ const getJobsTableOptions = (
     [jobTargetColumns.key]: {
       label: "Target row",
       width: 220,
-      defaultRenderAs: { type: "Internal", params: { component: "JobTarget" } },
+      defaultRenderAs: {
+        type: "Internal",
+        selectColumns: [jobTargetColumns.table],
+        params: { component: "JobTarget" },
+      },
     },
     params: { label: "Parameters" },
     user_id: { label: "User" },
@@ -291,13 +339,22 @@ const getJobsTableOptions = (
     },
     max_stalled_count: { label: "Maximum stalled attempts" },
     stalled_count: { label: "Stalled attempts" },
-  } satisfies Partial<
-    Record<
-      | keyof JobRecord
-      | "duration"
-      | typeof jobTitleColumn
-      | typeof jobQueuedAgoColumn.name,
-      NonNullable<NonNullable<TableOptions["columns"]>[string]>
-    >
-  >,
+  } satisfies Partial<Record<JobColumnName, JobColumnConfig>>,
+});
+
+const getJobColumnAlias = ({
+  label,
+  ...source
+}: Pick<
+  NonNullable<JobColumnConfig["computedConfig"]>,
+  "tsDataType" | "udt_name"
+> & {
+  column: keyof JobRecord;
+  label: string;
+}): JobColumnConfig => ({
+  label,
+  computedConfig: {
+    ...source,
+    funcDef: { key: "$column", label, subLabel: "" },
+  },
 });

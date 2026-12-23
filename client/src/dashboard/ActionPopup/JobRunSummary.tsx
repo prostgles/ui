@@ -1,4 +1,5 @@
-import { jobSummarySchema, type JobActionRow } from "@common/jobAction";
+import { jobSummarySchema } from "@common/jobAction";
+import type { JobSummaryFields } from "@common/managedTableSchema";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
@@ -12,23 +13,37 @@ import {
 } from "prostgles-types";
 import React from "react";
 
-export const jobProgressColumns = [
-  "progress_message",
-  "progress_numeric",
-] as const satisfies readonly (keyof JobRecord)[];
-
-export const jobSummaryColumns = [
-  ...jobProgressColumns,
-  "started_at",
-  "warnings",
-  "error",
-  "output",
-] as const satisfies readonly (keyof JobRecord)[];
-
-export type SummaryRow = JobActionRow &
-  Partial<Pick<JobRecord, (typeof jobSummaryColumns)[number]>>;
+type SummaryRow = JobSummaryFields & {
+  status: JobRecord["status"] | undefined;
+};
 
 export const JobRunSummary = ({ job }: { job: SummaryRow }) => {
+  if (!job.status) {
+    return null;
+  }
+  return (
+    <FlexCol className="JobRunSummary w-full min-w-0 gap-1 ta-left">
+      <RunStatus job={job} />
+      {!!job.warnings?.length && (
+        <ul
+          aria-label="Job warnings"
+          className="text-warning m-0"
+          style={{
+            maxHeight: "12em",
+            overflow: "auto",
+            overflowWrap: "anywhere",
+          }}
+        >
+          {job.warnings.map((message, index) => (
+            <li key={index}>{message}</li>
+          ))}
+        </ul>
+      )}
+    </FlexCol>
+  );
+};
+
+const RunStatus = ({ job }: { job: SummaryRow }) => {
   const { status } = job;
   if (status === "failed") {
     return (

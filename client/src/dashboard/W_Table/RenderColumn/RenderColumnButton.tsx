@@ -96,10 +96,6 @@ export const RenderColumnButton = ({
 
   return (
     <ViewMoreSmartCardList
-      db={db}
-      methods={methods}
-      sql={sql}
-      tables={tables}
       ftable={targetTable}
       getActions={undefined}
       {...relatedRecords}

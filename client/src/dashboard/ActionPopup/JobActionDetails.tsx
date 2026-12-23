@@ -1,25 +1,15 @@
 import { getJobStatusSelect, jobDetailsUnavailable } from "@common/jobAction";
-import {
-  DEFAULT_JOB_ICON,
-  jobQueuedAgoColumn,
-  jobTargetColumns,
-  jobTitleColumn,
-} from "@common/managedTableSchema";
+import { DEFAULT_JOB_ICON } from "@common/managedTableSchema";
 import ErrorComponent from "@components/ErrorComponent";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import React from "react";
+import { useFetch } from "prostgles-client";
+import React, { useCallback } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 import { SavedAgenticWorkflowsAndContainers } from "../DashboardMenu/SavedAgenticWorkflowsAndContainers";
 import { CardPopup, useCardDetails } from "../SmartCard/CardPopup";
 import { getSelectForFieldConfigs } from "../SmartCard/getSelectForFieldConfigs";
 import { SmartCard } from "../SmartCard/SmartCard";
 import { getTableCardFieldConfigs } from "../SmartForm/SmartFormField/getTableCardFieldConfigs";
-import {
-  jobProgressColumns,
-  jobSummaryColumns,
-  JobRunSummary,
-  type SummaryRow,
-} from "./JobRunSummary";
 import "./JobActionDetails.css";
 
 type JobActionDetailsProps = {
@@ -55,54 +45,35 @@ export const JobActionDetails = ({
 }: JobActionDetailsProps) => {
   const prgl = usePrgl();
   const table = prgl.tables.find(({ name }) => name === tableName);
-  const getExpandedFields = async () => {
-    if (!jobId || !table) {
-      return [];
-    }
-    return getTableCardFieldConfigs({
-      ...prgl,
-      table,
-      cardMode: "expanded",
-      /* Keep the table's header fields in the body when the action owns the heading. */
-      card: {
-        headerColumn: undefined,
-        avatarColumn: undefined,
-        subHeaderColumns: [],
-      },
-      hideColumns: [
-        jobTitleColumn,
-        jobQueuedAgoColumn.name,
-        jobTargetColumns.key,
-        "status" satisfies keyof SummaryRow,
-        "warnings" satisfies keyof SummaryRow,
-        ...jobProgressColumns,
-      ],
-      columnConfig: [
-        {
-          name: "error" satisfies keyof SummaryRow,
-          format: { type: "JSON Summary", params: { path: [] } },
-        },
-      ],
-    });
-  };
-
-  const { expandedFields, cardMode, footer } = useCardDetails(
-    jobId || workflowKey ? getExpandedFields : undefined,
+  const getFields = useCallback(
+    async (cardMode: "summary" | "expanded") => {
+      if (!table) {
+        return [];
+      }
+      return getTableCardFieldConfigs({
+        ...prgl,
+        table,
+        cardMode,
+        hideActions: true,
+      });
+    },
+    [prgl, table],
   );
-  const statusSelect = getJobStatusSelect(table, jobSummaryColumns);
-  const handler = statusSelect && prgl.db[tableName];
-  const fields = expandedFields ?? [];
-  const select = {
-    ...getSelectForFieldConfigs(fields, table?.columns),
-    ...statusSelect,
-  };
+  const summary = useFetch(getFields, ["summary"], { skip: !jobId || !table });
+  const { expandedFields, cardMode, footer } = useCardDetails(
+    jobId || workflowKey ? () => getFields("expanded") : undefined,
+  );
+  const fields =
+    expandedFields ?? (summary.isLoading || summary.error ? [] : summary.data);
+  const handler = getJobStatusSelect(table) ? prgl.db[tableName] : undefined;
+  const select = getSelectForFieldConfigs(fields, table?.columns);
   const { data, error, isLoading } = useSubscribeOrFind(
     handler,
     { id: jobId },
     { select, limit: 1 },
-    { skip: !jobId || !handler?.find },
+    { skip: !jobId || !handler?.find || !fields.length },
   );
-  const [job]: SummaryRow[] = data ?? [];
+  const [job] = data ?? [];
   const loadingJob = handler?.find && isLoading;
   const message =
     !jobId ? emptyMessage
@@ -131,27 +102,11 @@ export const JobActionDetails = ({
         contentClassname="ta-left gap-1"
       >
         {children}
-        {job && <JobRunSummary job={job} />}
-        {!!job?.warnings?.length && (
-          <ul
-            aria-label="Job warnings"
-            className="text-warning m-0"
-            style={{
-              maxHeight: "12em",
-              overflow: "auto",
-              overflowWrap: "anywhere",
-            }}
-          >
-            {job.warnings.map((message, index) => (
-              <li key={index}>{message}</li>
-            ))}
-          </ul>
-        )}
         {expandedFields && (
           <SavedAgenticWorkflowsAndContainers filter={{ jobId, workflowKey }} />
         )}
-        {error ?
-          <ErrorComponent error={error} findMsg={true} />
+        {error || summary.error ?
+          <ErrorComponent error={error ?? summary.error} findMsg={true} />
         : !job && message && <div className="text-1">{message}</div>}
         {!job && !loadingJob && renderFallback?.()}
       </SmartCard>

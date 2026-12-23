@@ -38,28 +38,14 @@ export const SmartFormFieldLinkedData = (
     readOnly: boolean;
   },
 ) => {
-  const {
-    row,
-    state,
-    db,
-    tables,
-    methods,
-    readOnly,
-    column,
-    newRowDataHandler,
-    tableName,
-    sql,
-  } = props;
+  const { row, state, readOnly, column, newRowDataHandler, tableName } = props;
 
   if (!state) return null;
   return (
     <div className="SmartFormFieldOptions flex-row">
       {state.showSearchState && (
         <SmartFormFieldLinkedDataSearch
-          tables={tables}
-          methods={methods}
-          db={db}
-          sql={sql}
+          prgl={props}
           readOnly={readOnly}
           row={row}
           column={column}

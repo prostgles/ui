@@ -94,6 +94,12 @@ export const tableOptionsJsonbSchema = {
                 "Ordered fields beside the title, subheaders and avatar. Also shown above detail sections. At most 10 fields; exclude header fields. An empty array explicitly selects no summary fields. When neither summaryFields nor layoutSections is configured, the first 10 fields (including headers) form the summary and the remaining fields appear in details. These lists do not change table column visibility.",
             },
             layoutSections: cardLayoutSectionsSchema,
+            excludeFromAdditional: {
+              type: "string[]",
+              optional: true,
+              description:
+                "Omit these fields from Additional fields when expanded. Explicitly placed fields are still shown.",
+            },
             avatarColumn: {
               type: "string",
               description:

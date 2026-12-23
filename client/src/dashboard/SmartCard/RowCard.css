@@ -1,0 +1,22 @@
+.popup-component-root {
+  --row-card-radius: 1em;
+}
+
+.card:is(.SmartCard, .CardView_Item) {
+  border-radius: var(--row-card-radius, 0);
+  overflow: hidden;
+}
+
+.SmartCard .SmartCardHeaderRow,
+.CardView_Item .CardHeader {
+  padding: 1.25em 0.875em 0.75em 1.25em;
+}
+
+.SmartCard .SmartCardContent,
+.CardView_Item .CardBody {
+  padding: 0.75em 1.25em 1.25em;
+}
+
+.SmartCard .SmartCardFooter {
+  padding: 0.75em 1.25em 0.75em 0.75em;
+}

@@ -1,15 +1,19 @@
 import type { ErrorEvent, Exception, StackFrame } from "@sentry/core";
+import type { StrictOmit } from "./utils";
 
 export const browserErrorSources = {
   browser: "browser",
   react: "react",
 } as const;
 
+/* Sentry's internal Scope class can differ between browser and server SDKs. */
+type ErrorEventData = StrictOmit<ErrorEvent, "sdkProcessingMetadata">;
+
 /* Error names and computed method names can contain application data too. */
 export const sanitizeErrorEvent = (
-  event: ErrorEvent,
+  event: ErrorEventData,
   resolveLocation?: (frame: StackFrame) => StackFrame | undefined,
-): ErrorEvent => {
+): ErrorEventData => {
   const { source, operation } = event.tags ?? {};
   const tags = {
     ...(typeof source === "string" && { source }),

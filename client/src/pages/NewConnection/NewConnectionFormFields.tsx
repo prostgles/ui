@@ -165,7 +165,7 @@ export const NewConnectionForm = ({
             data-command="NewConnectionForm.db_port"
             type="number"
             autoComplete="off"
-            onChange={(db_port) => updateConnection({ db_port })}
+            onChange={(port) => updateConnection({ db_port: Number(port) })}
           />
           <FormField
             id="u"

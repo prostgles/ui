@@ -42,6 +42,18 @@ export const CardBody = ({
     const isAction = bodyByColumn.has(c.name);
     const value = row[c.name] as unknown;
     const renderedVal = <RenderValue column={c} value={value} />;
+    const renderedColumn =
+      c.onRender({
+        row,
+        value,
+        renderedVal,
+        rowIndex,
+        nextRow: indexedRows[rowIndex + 1],
+        prevRow: indexedRows[rowIndex - 1],
+      }) ?? renderedVal;
+    if (c.defaultRenderAs?.fullWidth) {
+      return <React.Fragment key={c.name}>{renderedColumn}</React.Fragment>;
+    }
     const columnNode = (
       <div
         key={ci}
@@ -86,14 +98,7 @@ export const CardBody = ({
             maxHeight: isAction ? undefined : `${maxCardRowHeight || 100}px`,
           }}
         >
-          {c.onRender({
-            row: row,
-            value,
-            renderedVal,
-            rowIndex: rowIndex,
-            nextRow: indexedRows[rowIndex + 1],
-            prevRow: indexedRows[rowIndex - 1],
-          }) ?? renderedVal}
+          {renderedColumn}
         </div>
       </div>
     );

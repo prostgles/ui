@@ -380,6 +380,7 @@
     "Pin/Unpin": "पिन/अनपिन"
   },
   "W_QuickMenu": {
+    "Running jobs": "चल रहे कार्य",
     "Show/Hide filtering": "फ़िल्टरिंग दिखाएं/छिपाएं",
     "Restore minimised charts": "न्यूनतम चार्ट पुनर्स्थापित करें",
     "Cross filter tables": "क्रॉस फ़िल्टर टेबल",

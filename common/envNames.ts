@@ -46,6 +46,8 @@ export const envNames = {
 
   /** Identifies a deployment in Docker resource names. */
   instanceId: "PROSTGLES_INSTANCE_ID",
+  /** Optional Docker cgroup parent shared by managed service containers. */
+  servicesCgroup: "PROSTGLES_SERVICES_CGROUP",
   /** Marks the process as running in Docker. */
   isDocker: "IS_DOCKER",
   /** Host address and port published by the generated Compose file. */

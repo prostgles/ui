@@ -84,6 +84,12 @@ export const getSectionedCardColumns = <
       }
     });
   });
+  card.excludeFromAdditional?.forEach((name) => {
+    const column = resolveColumn(name);
+    if (column) {
+      usedColumns.add(column);
+    }
+  });
   const additionalColumns = columns.filter(
     (column) => !usedColumns.has(column),
   );

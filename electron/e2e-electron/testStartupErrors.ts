@@ -1,6 +1,7 @@
 import { expect, type ElectronApplication, type Page } from "@playwright/test";
 import { rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import type { ProstglesInitState } from "../../common/electronInitTypes";
 
 /* Startup errors show saved connection details only when editing is requested. */
 export const testStartupErrors = async (
@@ -12,6 +13,16 @@ export const testStartupErrors = async (
     __dirname,
     "../ui/server/dist/server/src/init/tryStartProstgles.js",
   );
+  const setStartupState = (state: TestStartupState) =>
+    electronApp.evaluate(
+      (_, { runtimePath, state }) => {
+        const loadModule: (path: string) => StartupRuntime = process
+          .getBuiltinModule("module")
+          .createRequire(runtimePath);
+        loadModule(runtimePath).startupState.state = state;
+      },
+      { runtimePath, state },
+    );
   const credentialsPath = join(userDataDir, ".prostgles-desktop-config.json");
   const savedCredentials = {
     type: "Standard",
@@ -27,26 +38,25 @@ export const testStartupErrors = async (
   await page.getByTestId("ElectronSetup.Next").waitFor();
   try {
     const encryptedCredentials = await electronApp.evaluate(
-      ({ safeStorage }, credentials) =>
-        safeStorage
+      ({ safeStorage }, credentials) => {
+        /* Headless Linux has no keyring. Only enable the fallback in this test. */
+        if (process.platform === "linux") {
+          safeStorage.setUsePlainTextEncryption(true);
+        }
+        return safeStorage
           .encryptString(JSON.stringify(credentials))
-          .toString("base64"),
+          .toString("base64");
+      },
       savedCredentials,
     );
     writeFileSync(credentialsPath, Buffer.from(encryptedCredentials, "base64"));
     for (const errorType of ["init", "connection"] as const) {
       const message = `Test ${errorType} startup failure`;
-      await electronApp.evaluate(
-        (_, { runtimePath, errorType, message }) => {
-          const { startupState } = require(runtimePath) as StartupRuntime;
-          startupState.state = {
-            state: "error",
-            errorType,
-            error: new Error(message),
-          };
-        },
-        { runtimePath, errorType, message },
-      );
+      await setStartupState({
+        state: "error",
+        errorType,
+        error: new Error(message),
+      });
       await page.reload();
       await expect(page.getByTestId("ErrorComponent")).toContainText(message);
       await expect(page.getByTestId("ElectronSetup.Done")).toBeHidden();
@@ -91,22 +101,10 @@ export const testStartupErrors = async (
     await expect(page.getByTestId("ElectronSetup.Done")).toBeVisible();
   } finally {
     rmSync(credentialsPath, { force: true });
-    await electronApp.evaluate((_, runtimePath) => {
-      const { startupState } = require(runtimePath) as StartupRuntime;
-      startupState.state = { state: "loading" };
-    }, runtimePath);
+    await setStartupState({ state: "loading" });
     await page.reload();
   }
 };
 
-type StartupRuntime = {
-  startupState: {
-    state:
-      | { state: "loading" }
-      | {
-          state: "error";
-          errorType: "init" | "connection";
-          error: Error;
-        };
-  };
-};
+type TestStartupState = Exclude<ProstglesInitState, { state: "ok" }>;
+type StartupRuntime = { startupState: { state: TestStartupState } };

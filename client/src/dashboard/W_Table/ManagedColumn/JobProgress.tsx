@@ -1,12 +1,26 @@
+import {
+  jobSummaryColumn,
+  type JobProgressVariant,
+  type JobSummaryFields,
+} from "@common/managedTableSchema";
 import { CellBarchart } from "@components/ProgressBar";
 import type { JobRecord } from "prostgles-types";
 import React from "react";
+import { JobRunSummary } from "../../ActionPopup/JobRunSummary";
 
 export const JobProgress = ({
   job,
+  variant,
 }: {
-  job: Partial<Pick<JobRecord, "progress_numeric">>;
+  job: JobSummaryFields & {
+    [jobSummaryColumn.name]?: JobRecord[typeof jobSummaryColumn.sourceColumn];
+  };
+  variant: JobProgressVariant;
 }) => {
+  if (variant === "summary") {
+    const status = job[jobSummaryColumn.name];
+    return <JobRunSummary job={{ ...job, status }} />;
+  }
   const progress = job.progress_numeric;
   if (!progress || progress.total <= 0) {
     return null;

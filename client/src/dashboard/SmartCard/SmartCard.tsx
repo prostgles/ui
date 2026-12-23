@@ -27,6 +27,7 @@ import {
   type CardFieldSection,
 } from "./getSectionedCardColumns";
 import { SmartCardSections } from "./SmartCardSections";
+import "./RowCard.css";
 import { CardBodyActions } from "./CardBodyActions";
 import {
   CardActionColumnsContext,
@@ -204,9 +205,11 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
       table,
       props.methods,
     );
-  const showHeaderControls = !!onClose || !!cardActions?.headerButtons.length;
   const headerFields = fieldConfigsWithColumns.flatMap(({ fc }) =>
     fc.cardHeader ? [fc] : [],
+  );
+  const showHeaderControls = Boolean(
+    onClose || cardActions?.headerButtons.length || headerFields.length,
   );
   const summaryRow =
     cardMode === "summary" &&
@@ -311,11 +314,10 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
         className,
       )}
       style={{
-        padding: onClose ? 0 : ".25em",
+        padding: 0,
         ...style,
         ...((props.flat ?? summaryRow) && {
           width: "100%",
-          borderRadius: 0,
           boxShadow: "none",
           border: props.bordered ? "1px solid var(--b-color)" : 0,
           borderBottom: "1px solid var(--b-color)",
@@ -325,7 +327,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
       <div className="flex-col min-w-0 min-h-0 f-1">
         {title?.(defaultData)}
         <FlexRow
-          className="SmartCardHeaderRow w-full min-w-0 ai-start jc-end gap-p25 p-p5 f-0"
+          className="SmartCardHeaderRow w-full min-w-0 ai-start jc-end gap-p25 f-0"
           style={showHeaderControls ? undefined : { display: "contents" }}
         >
           {onClose && table && !props.heading && (
@@ -340,7 +342,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
         <CardActionColumnsContext.Provider value={cardActions}>
           <ScrollFade
             className={classOverride(
-              `SmartCardContent o-auto f-1 min-w-0 min-h-0 gap-p5 p-p5 parent-hover ${variantClass}`,
+              `SmartCardContent o-auto f-1 min-w-0 min-h-0 gap-p5 parent-hover ${variantClass}`,
               contentClassname,
             )}
             style={{ columnGap: "1em", ...contentStyle }}
@@ -353,7 +355,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
             {cardMode === "summary" && bodyActions}
           </ScrollFade>
           {showFooter ?
-            <FlexRowWrap className="SmartCardFooter bt b-color p-p5 gap-p5 f-0">
+            <FlexRowWrap className="SmartCardFooter bt b-color gap-p5 f-0">
               {rowFooter}
               {bodyActions}
             </FlexRowWrap>

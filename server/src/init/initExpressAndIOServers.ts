@@ -10,8 +10,9 @@ import _http from "http";
 import { Server } from "socket.io";
 import { DIRECTORIES } from "../electronConfig";
 import { includes } from "prostgles-types";
-import { isTesting } from "./utils";
+import { IS_PROD, isTesting } from "./utils";
 import { addImgToSvgProxyRoute } from "./addImgToSvgProxyRoute";
+import { sendClientIndex } from "./sendClientIndex";
 import { cliErrorReporting } from "../cli/cliErrorReporting";
 
 export const initExpressAndIOServers = () => {
@@ -46,6 +47,19 @@ export const initExpressAndIOServers = () => {
 
   const http = _http.createServer(app);
 
+  app.get("/index.html", (_req, res) => sendClientIndex(res));
+  const serveBundle = express.static(DIRECTORIES.CLIENT_BUILD, {
+    index: false,
+    cacheControl: IS_PROD,
+    maxAge: "1y",
+    immutable: true,
+  });
+  for (const bundlePath of ["/js/*file", "/static/css/*file"]) {
+    /* Missing bundles must never reach the login redirect or HTML fallback. */
+    app.get(bundlePath, serveBundle, (_req, res) => {
+      res.set("Cache-Control", "no-store").sendStatus(404);
+    });
+  }
   app.use(
     express.static(DIRECTORIES.CLIENT_BUILD, {
       index: false,

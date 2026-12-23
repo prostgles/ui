@@ -8,7 +8,8 @@ import type { CardViewProps, IndexedRow } from "../CardView";
 import type { CardViewState } from "../useCardViewState";
 import { CardBody } from "./CardItemBody";
 import { CardHeader } from "./CardItemHeader";
-import { CARD_ITEM_CLASS, CARD_ITEM_PADDING } from "../constants";
+import { CARD_ITEM_CLASS } from "../constants";
+import "../../../SmartCard/RowCard.css";
 import "./CardViewRow.css";
 import type { CardViewFields } from "../getCardViewFields";
 import {
@@ -81,7 +82,6 @@ export const CardViewRow = (props: CardViewRowProps) => {
     const isActive =
       joinFilter || (activeRow && matchObj(activeRow.row_filter, row));
     return {
-      "--card-item-padding": CARD_ITEM_PADDING,
       gap: 0,
       padding: 0,
       background: isDragTarget ? "var(--bg-li-selected)" : "var(--bg-color-0)",
@@ -93,7 +93,7 @@ export const CardViewRow = (props: CardViewRowProps) => {
           width: cardRows > 1 ? `calc(${99 / cardRows}% - .5em)` : "",
         }),
       margin: `${itemMarginTop} ${marginRight} 0 ${marginLeftRight}`,
-      ...(summaryRow && { width: "100%", margin: 0, borderRadius: 0 }),
+      ...(summaryRow && { width: "100%", margin: 0 }),
       ...(isActive && {
         boxShadow: `inset 0 0 10px ${activeRowColor}`,
       }),

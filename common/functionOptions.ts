@@ -3,11 +3,13 @@ import {
   type AnyObject,
   type ClientServerFunction,
   type JSONB,
+  type ParsedJoinPath,
+  type ServerFunctionHandler,
 } from "prostgles-types";
 import {
   actionColumnParamsSchema,
-  getActionCaseSelect,
   type ActionButtonState,
+  type ActionColumnsParams,
 } from "./actionColumn";
 import { jobActionSchema } from "./jobAction";
 
@@ -70,6 +72,7 @@ export type FunctionResult<Output extends FunctionOutput> =
 /** Includes workflow metadata resolved for the published job control. */
 export type PublishedFunctionOptions = FunctionOptions & {
   workflowKey?: string;
+  jobTableAction?: { target?: ParsedJoinPath };
 };
 export type FunctionOptionsMap = Partial<
   Record<string, FunctionOptions<undefined>>
@@ -93,6 +96,18 @@ export const getFunctionOptions = (
   };
 };
 
+export const getStandaloneFunctions = (methods: ServerFunctionHandler) =>
+  Object.entries(methods).filter(
+    ([, method]) => !getFunctionOptions(method)?.jobTableAction,
+  );
+
+export const isJobTableAction = (
+  action: ActionColumnsParams["actions"][number],
+  methods: ServerFunctionHandler,
+) =>
+  "methodName" in action &&
+  !!getFunctionOptions(methods[action.methodName])?.jobTableAction;
+
 export const getFunctionLabel = (method: ClientServerFunction | undefined) => {
   const options = getFunctionOptions(method);
   const buttonText = options?.action.defaultValue?.text?.trim();
@@ -102,17 +117,6 @@ export const getFunctionLabel = (method: ClientServerFunction | undefined) => {
 
 export const getFunctionActionValueKey = (key: string) =>
   `${key}__function_state`;
-
-export const getActionStateSelect = (
-  method: ClientServerFunction | undefined,
-  key: string,
-): AnyObject => {
-  const action = getFunctionOptions(method)?.action;
-  const expression = getActionCaseSelect(
-    action?.job ? { ...action, defaultValue: {} } : (action ?? {}),
-  );
-  return expression ? { [getFunctionActionValueKey(key)]: expression } : {};
-};
 
 export const getFunctionActionValue = (
   method: ClientServerFunction | undefined,
