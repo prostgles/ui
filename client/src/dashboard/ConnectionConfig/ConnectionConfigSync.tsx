@@ -103,7 +103,6 @@ export const ConnectionConfigSync = () => {
             <InfoRow className="p-p25 mr-p5">Read-only Node.js project</InfoRow>
           }
           positioning="center"
-          clickCatchStyle={{ opacity: 1 }}
           onClickClose={false}
           footerButtons={[
             {

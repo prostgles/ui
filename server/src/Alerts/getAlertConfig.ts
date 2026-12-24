@@ -1,3 +1,4 @@
+import { MAX_ALERT_RECORDS, type AlertRecordData } from "@common/alertRecords";
 import type { AlertChannel, AlertsOptions } from "./AlertTypes";
 import type { DBS, DatabaseConfigs } from "..";
 import type { SchemaConfigAlerts } from "../schemaConfig";
@@ -23,13 +24,20 @@ export const getAlertConfig = (
           return [
             name,
             {
+              includeRecords: true,
               send: async ({ recipientId, message, idempotencyKey, signal }) => {
                 signal.throwIfAborted();
+                const { records } = message;
+                const data: AlertRecordData | undefined =
+                  records && records.keys.length > MAX_ALERT_RECORDS ?
+                    { recordLimit: MAX_ALERT_RECORDS }
+                  : records;
                 await dbs.alerts.insert(
                   {
                     connection_id: connectionId,
                     user_id: recipientId,
                     delivery_id: idempotencyKey,
+                    data,
                     title: message.title,
                     message: message.body,
                     severity: "info",
@@ -38,7 +46,7 @@ export const getAlertConfig = (
                 );
                 return { providerId: idempotencyKey };
               },
-            } satisfies AlertChannel,
+            } satisfies AlertsOptions["channels"][string],
           ];
         }
         const emailChannel: AlertChannel = {

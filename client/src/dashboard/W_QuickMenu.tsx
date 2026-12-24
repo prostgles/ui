@@ -195,7 +195,6 @@ export const W_QuickMenu = (props: ProstglesQuickMenuProps) => {
                 onClose={() => setShowCardViewOptions(undefined)}
                 title="Card view options"
                 positioning="center"
-                clickCatchStyle={{ opacity: 1 }}
               >
                 <TableDisplayOptionsJSON tableName={w.table_name} />
               </Popup>

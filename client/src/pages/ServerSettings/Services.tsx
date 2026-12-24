@@ -30,33 +30,33 @@ export const Services = ({ showSpecificService }: P) => {
     showSpecificService,
   });
   return (
-    <SmartCardList
-      sql={dbsSql}
-      db={dbs}
-      title={
-        showSpecificService && (
-          <Label
-            variant="normal"
-            style={showSpecificService.color && { color: "var(--red)" }}
-          >
-            {showSpecificService.title}
-          </Label>
-        )
-      }
-      filter={
-        showSpecificService && {
-          name: showSpecificService.serviceName,
+    <>
+      {showSpecificService && (
+        <Label
+          variant="normal"
+          style={showSpecificService.color && { color: "var(--red)" }}
+        >
+          {showSpecificService.title}
+        </Label>
+      )}
+      <SmartCardList
+        sql={dbsSql}
+        db={dbs}
+        filter={
+          showSpecificService && {
+            name: showSpecificService.serviceName,
+          }
         }
-      }
-      orderBy={{ key: "label" }}
-      tableName={"services"}
-      methods={dbsMethodSchema}
-      tables={dbsTables}
-      showTopBar={false}
-      realtime={true}
-      showEdit={false}
-      fieldConfigs={servicesFieldConfigs}
-    />
+        orderBy={{ key: "label" }}
+        tableName={"services"}
+        methods={dbsMethodSchema}
+        tables={dbsTables}
+        showTopBar={false}
+        realtime={true}
+        showEdit={false}
+        fieldConfigs={servicesFieldConfigs}
+      />
+    </>
   );
 };
 

@@ -1,4 +1,4 @@
-import { includes } from "prostgles-types";
+import { getEntries, includes } from "prostgles-types";
 import { SVG_NAMESPACE } from "../domToSVG";
 import type { SVGScreenshotNodeType } from "../domToThemeAwareSVG";
 import { isInputOrTextAreaNode } from "../utils/isElementVisible";
@@ -7,6 +7,17 @@ import type { TextForSVG } from "./getTextForSVG";
 const _singleLineEllipsis = "_singleLineEllipsis" as const;
 const TEXT_WIDTH_ATTR = "data-text-width";
 const TEXT_HEIGHT_ATTR = "data-text-height";
+
+export const textPresentationAttributes = getEntries({
+  fill: "color",
+  "font-family": "fontFamily",
+  "font-size": "fontSize",
+  "font-weight": "fontWeight",
+  "font-style": "fontStyle",
+  "letter-spacing": "letterSpacing",
+  "text-decoration": "textDecoration",
+  "text-anchor": "textAnchor",
+} as const satisfies Record<string, keyof CSSStyleDeclaration>);
 
 const getLineBreakPartsWithDelimiters = (content: string) =>
   content.split(/([\s\-–—/?]+)/);
@@ -51,17 +62,14 @@ export const textToSVG = (
     textOverflow: style.textOverflow || elementStyle.textOverflow,
     textTransform: style.textTransform || elementStyle.textTransform,
     fontStyle: style.fontStyle || elementStyle.fontStyle,
+    textAnchor: "start",
   };
   const fontSize = parseFloat(textNodeStyle.fontSize);
   const isInputElement = isInputOrTextAreaNode(element);
   textNode.setAttribute("y", toFixed((isInputElement ? y : y + fontSize) - 2));
-  textNode.setAttribute("fill", textNodeStyle.color);
-  textNode.setAttribute("font-family", textNodeStyle.fontFamily);
-  textNode.setAttribute("font-size", textNodeStyle.fontSize);
-  textNode.setAttribute("font-weight", textNodeStyle.fontWeight);
-  textNode.setAttribute("font-style", textNodeStyle.fontStyle);
-  textNode.setAttribute("letter-spacing", textNodeStyle.letterSpacing);
-  textNode.setAttribute("text-decoration", textNodeStyle.textDecoration);
+  textPresentationAttributes.forEach(([name, property]) => {
+    textNode.setAttribute(name, textNodeStyle[property]);
+  });
   textNode.style.lineHeight = textNodeStyle.lineHeight;
   textNode.style.whiteSpace = textNodeStyle.whiteSpace;
   textNode.style.textTransform = textNodeStyle.textTransform;
@@ -72,8 +80,6 @@ export const textToSVG = (
   ) {
     textNode[_singleLineEllipsis] = true;
   }
-  textNode.setAttribute("text-anchor", "start");
-
   textNode.textContent = content.trimEnd();
 
   g.appendChild(textNode);

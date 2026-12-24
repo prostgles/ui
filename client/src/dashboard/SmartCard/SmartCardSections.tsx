@@ -23,7 +23,7 @@ export const SmartCardSections = ({ fields }: { fields: SmartCardField[] }) => {
   return (
     <div className="SmartCardBody SmartCardSections w-full min-w-0 flex-col gap-1">
       {!!summaryFields.length && (
-        <div className="SmartCardSummaryFields flex-row-wrap gap-1">
+        <div className="SmartCardSummaryFields flex-row-wrap ai-start gap-card-fields">
           {summaryFields.map(({ node }) => node)}
         </div>
       )}
@@ -42,7 +42,7 @@ export const SmartCardSections = ({ fields }: { fields: SmartCardField[] }) => {
               <h3 className="m-0 font-16">{section.header}</h3>
             )}
             <div
-              className={`SmartCardSectionFields gap-1 ${section.layout === "inline" ? "SmartCardSectionFields--inline" : ""}`}
+              className={`SmartCardSectionFields gap-card-fields ${section.layout === "inline" ? "SmartCardSectionFields--inline" : ""}`}
               style={style}
             >
               {fields.map(({ node }) => node)}

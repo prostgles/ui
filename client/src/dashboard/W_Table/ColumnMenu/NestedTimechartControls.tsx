@@ -86,7 +86,6 @@ export const NestedTimechartControls = ({ tableName, chart, onChange }: P) => {
             Time chart {chart ? ": Enabled" : ""}
           </Btn>
         }
-        clickCatchStyle={{ opacity: 0 }}
         contentClassName="p-p5"
         positioning="beneath-left"
         render={() => (

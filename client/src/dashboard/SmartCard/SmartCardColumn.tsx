@@ -26,7 +26,7 @@ export const SmartCardColumn = ({
   return (
     <div
       className={classOverride(
-        "SmartCardCol flex-col o-auto ai-start text-1 ta-left max-w-full ",
+        "SmartCardCol flex-col gap-p25 o-auto ai-start text-1 ta-left max-w-full ",
         className,
       )}
       style={{ maxHeight: "250px", ...style }}
@@ -43,7 +43,7 @@ export const SmartCardColumn = ({
         </Label>
       )}
       {valueNodeWrapped ?
-        <ScrollFade className="font-16 text-0 o-auto max-w-full">
+        <ScrollFade className="CardFieldValue font-16 text-0 o-auto max-w-full">
           {valueNode}
         </ScrollFade>
       : valueNode}

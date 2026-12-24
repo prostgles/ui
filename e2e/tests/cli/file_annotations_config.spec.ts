@@ -411,9 +411,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
     const annotationsPanel = page
       .getByTestId("PdfViewer")
       .getByRole("complementary", { name: "PDF annotations", exact: true });
-    await expect(
-      annotationsPanel.getByPlaceholder("Search 1 annotations..."),
-    ).toBeVisible();
+    await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(1);
     /* Zooming a single page to fit must not change the available width. */
     const toolbar = page.getByTestId("PdfViewer.toolbar");
     const scrollContainer = page.locator(".pdf-viewer__scroll");
@@ -630,9 +628,7 @@ test("CLI annotations support PDF uploads without document extraction", async ({
       if (previewUrl === externalFileUrl) {
         await expect(annotationsPanel).toHaveCount(0);
       } else {
-        await expect(
-          annotationsPanel.getByPlaceholder("Search 1 annotations..."),
-        ).toBeVisible();
+        await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(1);
       }
       await page.getByTestId("Popup.close").last().click();
     }
@@ -2034,10 +2030,22 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await expect(toolbar.getByTestId("Pagination.pageCountInfo")).toHaveText(
       "Page 1 of 3",
     );
+    const annotationFilterToggle = annotationsPanel.getByTestId(
+      "SmartCardList.toggleFilterBar",
+    );
+    const annotationCount = annotationsPanel.getByRole("status", {
+      name: "Record count",
+    });
     await expect(
-      annotationsPanel.getByPlaceholder("Search 2 annotations..."),
+      annotationsPanel.getByRole("heading", { name: "File annotations" }),
     ).toBeVisible();
-    await expect(annotationsPanel.getByRole("heading")).toHaveCount(0);
+    await expect(annotationCount).toHaveText("2");
+    const filterBadge = annotationFilterToggle.locator("svg.text-action");
+    await annotationFilterToggle.click();
+    await expect(filterBadge).toHaveCount(0);
+    const annotationPaneSearch = annotationsPanel.locator(".SmartSearch input");
+    await expect(annotationPaneSearch).toBeVisible();
+    await expect(annotationCount).toBeVisible();
     await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(2);
     await expect(annotationsPanel.getByTitle("application/pdf")).toHaveCount(0);
     expect(await annotationsPanel.boundingBox()).toEqual(loadingPanelBounds);
@@ -2057,7 +2065,6 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       })),
       { returning: "*" },
     );
-    const annotationPaneSearch = annotationsPanel.locator(".SmartSearch input");
     /* Suggestions and Enter filters only search the displayed annotation fields. */
     await annotationPaneSearch.fill(file.id);
     await expect(annotationsPanel.getByTestId("SearchList.List")).toContainText(
@@ -2065,16 +2072,18 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     );
     await annotationPaneSearch.press("Enter");
     await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(0);
+    await expect(annotationCount).toHaveText("0");
+    await expect(filterBadge).toBeVisible();
+    await annotationFilterToggle.click();
+    await expect(annotationPaneSearch).toBeHidden();
+    await annotationFilterToggle.click();
     await annotationsPanel.locator(".FilterWrapper_MinimisedRoot").click();
     await annotationsPanel.getByTestId("FilterWrapper.deleteFilter").click();
+    await expect(filterBadge).toHaveCount(0);
     await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(25);
     const annotationRows = annotationsPanel.locator(".SmartCardListRows");
     const annotationPagination = annotationsPanel.getByTestId("Pagination");
-    await expect(annotationPaneSearch).toHaveAttribute(
-      "placeholder",
-      "Search 27 annotations...",
-    );
-    await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(25);
+    await expect(annotationCount).toHaveText("27");
     const searchBounds = await annotationPaneSearch.boundingBox();
     const paginationBounds = await annotationPagination.boundingBox();
     await annotationRows.evaluate((rows) => {
@@ -2122,10 +2131,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
     await db.file_annotations!.delete!({
       id: { $in: paneScrollAnnotations.map(({ id }) => id) },
     });
-    await expect(annotationPaneSearch).toHaveAttribute(
-      "placeholder",
-      "Search 2 annotations...",
-    );
+    await expect(annotationCount).toHaveText("2");
     await expect(annotationsPanel.locator(".SmartCard")).toHaveCount(2);
 
     /* PDF interaction and live updates must preserve the loaded annotation list. */
@@ -2612,7 +2618,7 @@ test("CLI text annotations validate anchors and span PDF pages", async ({
       await expect(annotationsPanel.locator(".SmartCard.selected")).toHaveCount(
         0,
       );
-      await annotationsPanel.locator(".SmartSearch input").hover();
+      await annotationFilterToggle.hover();
       await expect(
         viewer.locator(`[data-annotation-id="${saved.id}"]`),
       ).toHaveCSS("opacity", "1");

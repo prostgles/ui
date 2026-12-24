@@ -1,6 +1,5 @@
 import { ROUTES, sliceText } from "@common/utils";
 import Btn from "@components/Btn";
-import { FlexRow } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import { InfoRow } from "@components/InfoRow";
 import { Select } from "@components/Select/Select";
@@ -78,12 +77,10 @@ export const CompletedBackups = ({
       data-command="BackupsControls.Completed"
       btnColor="gray"
       showTopBar={false}
-      title={({ count }) => (
-        <FlexRow className="gap-p5 ai-end f-1">
-          <label className="font-16 bold mr-auto">
-            Completed backups ({count})
-          </label>
-          {Boolean(count) && (
+      title="Completed backups"
+      headerActions={({ count }) => (
+        <>
+          {count > 0 && (
             <DeleteAllBackups
               filter={completedBackupsFilter}
               filterName={backupsFilterType}
@@ -96,7 +93,7 @@ export const CompletedBackups = ({
             value={backupsFilterType}
             onChange={(v) => setBackupsFilterType(v)}
           />
-        </FlexRow>
+        </>
       )}
       onSetData={(items) => setHasBackups(!!items.length)}
       db={dbs}

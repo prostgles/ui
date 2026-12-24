@@ -137,7 +137,6 @@ export const CommandPalette = ({
                   },
             }}
             data-command="CommandPalette"
-            clickCatchStyle={{ opacity: 1 }}
             positioning={showSection !== "docs" ? "top-center" : "center"}
             onClose={onClose}
             contentClassName={

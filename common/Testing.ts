@@ -323,6 +323,7 @@ export const COMMANDS = {
   "PostgresInstallationInstructions.Close": "",
   "ElectronSetup.Done": "",
   SmartCardList: "",
+  "SmartCardList.toggleFilterBar": "Show or hide card list search and filters",
   "AutomaticBackups.destination": "",
   "AutomaticBackups.frequency": "",
   "AutomaticBackups.hourOfDay": "",

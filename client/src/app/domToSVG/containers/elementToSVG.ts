@@ -6,11 +6,13 @@ import { fontIconToSVG } from "../graphics/fontIconToSVG";
 import { addImageFromDataURL, imgToSVG } from "../graphics/imgToSVG";
 import { textToSVG } from "../text/textToSVG";
 import { canvasToDataURL } from "../utils/canvasToDataURL";
-import { getAnimationsHandler } from "../utils/copyAnimationStylesToSvg";
+import {
+  getAnimationsHandler,
+  hasNamedAnimation,
+} from "../utils/copyAnimationStylesToSvg";
 import { getWhatToRenderOnSVG } from "../utils/getWhatToRenderOnSVG";
 import { isElementNode } from "../utils/isElementVisible";
 import { toFixed } from "../utils/toFixed";
-import { addOverflowClipPath } from "./addOverflowClipPath";
 import { rectangleToSVG } from "./rectangleToSVG";
 
 export type SVGContext = {
@@ -146,7 +148,7 @@ export const elementToSVG = async (
         image.element.height
       : element.clientHeight;
     const gWrapper = document.createElementNS(SVG_NAMESPACE, "g");
-    parentSvg.appendChild(gWrapper);
+    g.appendChild(gWrapper);
     const svgClone = image.element.cloneNode(true) as SVGElement;
     svgClone.setAttribute("width", `${toFixed(width)}`);
     svgClone.setAttribute("height", `${toFixed(height)}`);
@@ -173,7 +175,7 @@ export const elementToSVG = async (
     const wrapperG = document.createElementNS(SVG_NAMESPACE, "g");
     wrapperG.appendChild(svgElement);
     /** wrapperG is required to ensure animations work on safari */
-    if (style.animation) {
+    if (hasNamedAnimation(style)) {
       wrapperG.setAttribute(
         "style",
         `animation: ${style.animation}; transform-origin: ${toFixed(x + width / 2)}px ${toFixed(y + height / 2)}px;`,
@@ -207,14 +209,6 @@ export const elementToSVG = async (
   }
 
   if (g.childNodes.length) {
-    addOverflowClipPath(
-      element,
-      style,
-      g,
-      { x, y, width, height },
-      context,
-      whatToRender,
-    );
     parentSvg.appendChild(g);
   }
 

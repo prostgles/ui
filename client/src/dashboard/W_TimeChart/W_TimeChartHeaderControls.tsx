@@ -79,6 +79,7 @@ export const W_TimeChartHeaderControls = (props: P) => {
       />
       {isDefined(error) && (
         <PopupMenu
+          clickCatchStyle={{ opacity: 0 }}
           button={<Btn color="danger" iconPath={mdiAlertCircleOutline} />}
         >
           <div className="bg-color-0">

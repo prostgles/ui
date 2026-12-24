@@ -7,7 +7,6 @@ import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React from "react";
 import { RenderValue } from "../../SmartForm/SmartFormField/RenderValue";
 import { isFileAnnotationPreview } from "./fileAnnotation";
-import { mdiLink } from "@mdi/js";
 
 export const FileAnnotationViewer = ({
   value,
@@ -36,11 +35,10 @@ export const FileAnnotationViewer = ({
 
   return (
     <Btn
-      variant="faded"
-      className="max-w-full"
-      size="small"
+      variant="inline"
+      color="action"
+      className="max-w-full font-normal italic"
       title={annotation.text}
-      iconPath={mdiLink}
       onClick={(event) => {
         event.preventDefault();
         event.stopPropagation();

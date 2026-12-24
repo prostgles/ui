@@ -46,7 +46,6 @@ export const TableAccessEditor = ({
         onClickClose={false}
         showFullscreenToggle={{}}
         positioning="center"
-        clickCatchStyle={{ opacity: 1 }}
         data-command={!ddlState ? undefined : "TableAccessEditor.newTableDDL"}
         contentStyle={{
           flex: 1,

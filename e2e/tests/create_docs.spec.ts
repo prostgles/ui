@@ -2,7 +2,15 @@ import { test } from "./utils/fixtures";
 import * as fs from "fs";
 import * as path from "path";
 import { saveDocs } from "saveDocs";
+import {
+  dataAlertsFileName,
+  dataAlertsSvgif,
+} from "svgScreenshots/dataAlerts.svgif";
 import { getOverviewSvgifSpecs } from "svgScreenshots/getOverviewSvgifSpecs.svgif";
+import {
+  planningBlockersFileName,
+  planningBlockersSvgif,
+} from "svgScreenshots/planningBlockers.svgif";
 import { DOCS_DIR, SVG_SCREENSHOT_DIR } from "svgScreenshots/utils/constants";
 import { saveSVGifs } from "svgScreenshots/utils/saveSVGifs";
 import { svgifToWebm } from "svgScreenshots/utils/svgifToWebm";
@@ -130,6 +138,16 @@ test.describe("Create docs and screenshots", () => {
     }
   });
 
+  test("Create planning blockers SVGif", async ({ browser }, testInfo) => {
+    test.skip(IS_GITHUB_WORKER);
+    await planningBlockersSvgif(browser, testInfo.outputPath("planning"));
+  });
+
+  test("Create data alerts SVGif", async ({ browser }, testInfo) => {
+    test.skip(IS_GITHUB_WORKER);
+    await dataAlertsSvgif(browser, testInfo.outputPath("data-alerts"));
+  });
+
   test("Create overviews and verify screenshots", async ({ page: p }) => {
     const page = p;
 
@@ -148,6 +166,8 @@ test.describe("Create docs and screenshots", () => {
         ...svgifCovers.map((c) => c.fileName),
         "ai_assistant_agentic_workflow_gov_api.svgif",
         "table_timechart.svgif",
+        `${planningBlockersFileName}.svgif`,
+        `${dataAlertsFileName}.svgif`,
       ];
       await svgScreenshotsCompleteReferenced(
         Object.values(svgifSpecsObj).flat(),

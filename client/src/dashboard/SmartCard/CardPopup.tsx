@@ -23,7 +23,6 @@ export const CardPopup = ({
       {...selectors}
       onClose={onClose}
       positioning="as-is"
-      clickCatchStyle={{ opacity: 1 }}
       contentClassName="DetailedCardPopup p-0 o-hidden"
       rootStyle={{
         border: 0,

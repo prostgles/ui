@@ -210,6 +210,7 @@ button.fade-in,
 
 .btn-default,
 .btn-icon,
+.btn-inline,
 .btn-text {
   color: var(--color);
 }
@@ -236,6 +237,24 @@ button.fade-in,
   background-color: var(--faded-bg-hover);
 }
 
+.btn-inline {
+  text-underline-offset: 0.15em;
+}
+
+/* Keep slanted letters inside the clipping boundary. */
+.btn-inline.italic > .text-ellipsis {
+  padding-inline: 0.15em;
+}
+
+.btn-inline.btn-color-action {
+  color: color-mix(in srgb, var(--blue) 55%, var(--text-0p5));
+}
+
+.btn-inline.btn-color-action:not(.disabled):hover {
+  color: var(--blue);
+}
+
+.btn-inline:not(.disabled):hover,
 .underline-on-hover:hover {
   text-decoration: underline;
 }

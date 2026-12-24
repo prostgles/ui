@@ -103,7 +103,6 @@ const ToolCallDetails = ({
       showFullscreenToggle={{}}
       contentClassName="flex-col gap-1 p-1"
       onClose={onClose}
-      clickCatchStyle={{ opacity: 1 }}
     >
       {ToolUI && chat_id && displayMode === "ui" ?
         <ToolUI.component

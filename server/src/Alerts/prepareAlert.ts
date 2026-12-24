@@ -8,6 +8,7 @@ export const prepareAlert = async ({
   alert,
   recipientId,
   getClientDBHandlers,
+  includeRecords,
   signal,
   filterRows,
 }: {
@@ -18,10 +19,11 @@ export const prepareAlert = async ({
   >;
   recipientId: string;
   getClientDBHandlers: GetClientDBHandlers;
+  includeRecords?: boolean;
   signal: AbortSignal;
   filterRows: Parameters<typeof prepareQueryAlert>[2];
 }) => {
-  const { clientDb } = await getClientDBHandlers(
+  const { clientDb, clientSchema } = await getClientDBHandlers(
     { userId: recipientId },
     undefined,
   );
@@ -44,7 +46,14 @@ export const prepareAlert = async ({
     signal,
   };
   if (alert.definition) {
-    return prepareQueryAlert(alert.definition, context, filterRows);
+    const { definition } = alert;
+    const recordTable =
+      includeRecords ?
+        clientSchema.tableSchema.find(
+          ({ name }) => name === definition.query.table,
+        )
+      : undefined;
+    return prepareQueryAlert(definition, context, filterRows, recordTable);
   }
   const configuredAlert =
     alert.config_key ? options.rules?.[alert.config_key] : undefined;

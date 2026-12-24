@@ -136,7 +136,6 @@ export const AskLLMToolApprover = (props: AskLLMToolsProps) => {
           setShowRequestId(undefined);
         }
       }}
-      clickCatchStyle={{ opacity: 1 }}
       rootStyle={{ width: "min(42rem, calc(100vw - 1rem))" }}
       contentStyle={{
         maxWidth: "min(800px, 100vw)",

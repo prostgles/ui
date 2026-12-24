@@ -125,25 +125,25 @@ export const testAlertFunctions = async ({
     await page.getByRole("button", { name: "Alerts", exact: true }).click();
     const alertsPanel = page.getByTestId("Alerts");
     const alertsHeader = alertsPanel.getByTestId("Popup.header");
-    await expect(alertsHeader.locator("h4 > .FlexRow")).toHaveCSS(
-      "display",
-      "flex",
-    );
-    await expect(alertsHeader.locator(".SegmentedToggle")).toHaveCSS(
-      "display",
-      "flex",
-    );
-    await expect(alertsHeader.locator(".SegmentedToggle")).toHaveCSS(
-      "flex-direction",
-      "row",
-    );
-    await alertsPanel
+    await expect(
+      alertsHeader.getByRole("heading", { name: "Alerts", exact: true }),
+    ).toBeVisible();
+    const tabs = alertsHeader.locator(".SegmentedToggle").filter({
+      hasText: "Rules",
+    });
+    await expect(tabs).toHaveCSS("display", "flex");
+    await expect(tabs).toHaveCSS("flex-direction", "row");
+    await alertsHeader
       .getByRole("button", { name: "Rules", exact: true })
       .click();
     await test.step("Alert list controls render in the popup header", async () => {
       await expect(
+        alertsHeader.getByRole("status", { name: "Record count" }),
+      ).toHaveText(String(await db.alerts!.count!()));
+      await expect(
         alertsHeader.getByRole("button", { name: "Add", exact: true }),
       ).toBeVisible();
+      await alertsHeader.getByTestId("SmartCardList.toggleFilterBar").click();
       await expect(alertsHeader.locator(".SmartSearch input")).toBeVisible();
       const sortButton = alertsHeader.getByRole("button", {
         name: "Sort by...",
@@ -333,7 +333,7 @@ export const testAlertFunctions = async ({
 };
 
 const expectAlertCardDetails = async (page: PageWIds, card: Locator) => {
-  await expect(card).toHaveCSS("border-width", "1px");
+  await expect(card).toHaveCSS("border-inline-width", "0px");
   const headerButton = card.locator(".SmartCardHeader button").first();
   const anchor = await headerButton.evaluateHandle((button) => button);
   try {

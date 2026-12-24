@@ -258,7 +258,7 @@ export default class Tabs<T extends TabItems = TabItems> extends RTComp<
         }
         {!activeContent ? null : (
           <div
-            style={{ minWidth: "400px" }}
+            style={{ minWidth: "min(400px, 100%)" }}
             className={`Tabs_Content ${contentClass}`}
           >
             {activeContent}

@@ -467,7 +467,6 @@ export class AddComputedColMenu extends RTComp<
         showFullscreenToggle={{}}
         positioning="top-center"
         persistInitialSize={true}
-        clickCatchStyle={{ opacity: 1 }}
         contentClassName="gap-2 p-1"
         rootChildClassname="f-1"
         footerButtons={footerButtons}

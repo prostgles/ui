@@ -6,7 +6,6 @@ import { CardBodyActions } from "../../../SmartCard/CardBodyActions";
 import { getCardFieldTitle } from "../../../SmartCard/getSectionedCardColumns";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import type { IndexedRow } from "../CardView";
-import { CARD_ITEM_PADDING } from "../constants";
 import type { CardViewRowProps } from "./CardViewRow";
 
 export const CardBody = ({
@@ -82,7 +81,9 @@ export const CardBody = ({
           </div>
         )}
         <div
-          className={isAction ? "flex-row-wrap min-w-0 gap-p5" : " o-auto "}
+          className={
+            isAction ? "flex-row-wrap min-w-0 gap-p5" : "CardFieldValue o-auto"
+          }
           title={
             (
               typeof value === "string" &&
@@ -93,7 +94,6 @@ export const CardBody = ({
             : ""
           }
           style={{
-            lineHeight: 1.33,
             ...(c.getCellStyle?.(row, value, value) || {}),
             maxHeight: isAction ? undefined : `${maxCardRowHeight || 100}px`,
           }}
@@ -112,14 +112,11 @@ export const CardBody = ({
   return (
     <FlexRowWrap
       className={
-        "CardBody jc-start ai-start f-0 min-w-0" +
+        "CardBody jc-start ai-start gap-card-fields f-0 min-w-0" +
         (actionNodes.length === displayedColumns.length ?
           " CardBody--actions-only"
         : "")
       }
-      style={{
-        gap: CARD_ITEM_PADDING,
-      }}
     >
       {columnNodeList}
       <CardBodyActions actions={actionNodes} />

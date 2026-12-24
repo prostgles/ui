@@ -53,7 +53,6 @@ export const UserInputFile = ({
         </InfoRow>
       }
       positioning="center"
-      clickCatchStyle={{ opacity: 1 }}
       onClickClose={false}
       footerButtons={[
         {

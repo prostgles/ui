@@ -35,7 +35,6 @@ export const AskLLMChatActionBarMCPTools = ({
           positioning="center"
           title="Allowed MCP Tools"
           contentClassName="py-1"
-          clickCatchStyle={{ opacity: 1 }}
           onClickClose={false}
           data-command="LLMChatOptions.MCPTools"
           onClose={() => setShow(false)}

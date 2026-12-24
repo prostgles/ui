@@ -109,7 +109,6 @@ export const CreateConnection = (props: CreateConnectionProps) => {
       />
       {!!action && (
         <Popup
-          clickCatchStyle={{ opacity: 1 }}
           positioning="center"
           title={
             action.type === "new" ?

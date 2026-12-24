@@ -99,7 +99,7 @@ export const ColumnListItemOptions = ({
   return (
     <PopupMenu
       positioning="beneath-center"
-      clickCatchStyle={{ opacity: 0.1 }}
+      clickCatchStyle={{ opacity: action ? 0.1 : 0 }}
       data-command="W_TableMenu_ColumnList.options"
       button={
         <Btn iconPath={mdiDotsVertical} title="Column options" color="action" />

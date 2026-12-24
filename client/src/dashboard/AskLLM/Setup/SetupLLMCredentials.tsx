@@ -80,7 +80,6 @@ export const SetupLLMCredentials = (props: SetupLLMCredentialsProps) => {
       data-command="AskLLM.popup"
       contentClassName="p-2"
       onClose={onClose}
-      clickCatchStyle={{ opacity: 1 }}
     >
       {content}
     </Popup>

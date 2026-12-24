@@ -1,5 +1,6 @@
 import {
   getJSONBSchemaValidationError,
+  type DBSchemaTable,
   type JSONB,
   type SelectParams,
 } from "prostgles-types";
@@ -9,6 +10,7 @@ import type { AlertContext, AlertMessage } from "./AlertTypes";
 import { alertQuerySchema } from "./alertQuerySchema";
 import { renderEmailText } from "../Emails/renderEmailText";
 import { getAlertDeduplicationMs } from "./deduplicateAlertRows";
+import { getAlertRecordSelection } from "./getAlertRecordSelection";
 
 export const prepareQueryAlert = async (
   rule: JSONB.GetType<typeof alertQuerySchema>,
@@ -16,6 +18,7 @@ export const prepareQueryAlert = async (
   filterRows: (
     rows: Record<string, unknown>[],
   ) => Promise<Record<string, unknown>[]>,
+  recordTable: DBSchemaTable | undefined,
 ): Promise<AlertMessage | null> => {
   validateAlertQuery(rule);
   const inputs = { recipientId, localDate };
@@ -25,20 +28,29 @@ export const prepareQueryAlert = async (
   if (!handler?.find) {
     throw new Error(`Alert query cannot read ${table}`);
   }
+  const records =
+    recordTable && !having && !selectParams.groupBy ?
+      getAlertRecordSelection(recordTable, selectParams.select)
+    : undefined;
   /* Only find is exposed. Permission checks also cover joined tables and selected fields. */
   const queryRows = await handler.find(
     getFinalFilter(parseDetailedFilter(filter)),
     {
       limit: null,
       ...(selectParams as SelectParams),
+      ...(records?.select && { select: records.select }),
       ...(having && {
         having: getFinalFilter(parseDetailedFilter(having)),
       }),
     },
   );
   signal.throwIfAborted();
-  const rows = await filterRows(queryRows);
-  if (!rows.length) return null;
+  const rows = await filterRows(
+    records ? queryRows.map(records.project) : queryRows,
+  );
+  if (!rows.length) {
+    return null;
+  }
   const data = Object.fromEntries(
     Object.entries(rule.template.data).map(([name, binding]) => [
       name,
@@ -53,6 +65,7 @@ export const prepareQueryAlert = async (
   return {
     title: renderEmailText(rule.template.title, values),
     body: renderEmailText(rule.template.body, values),
+    ...(records && { records: { table, keys: rows.map(records.getKey) } }),
   };
 };
 

@@ -95,7 +95,6 @@ export const AskLLMChatActionBarDatabaseAccess = (
       contentClassName="p-1 gap-2 max-w-800"
       positioning="center"
       title="Database access"
-      clickCatchStyle={{ opacity: 1 }}
       button={
         <Btn
           {...ChatActionBarBtnStyleProps}

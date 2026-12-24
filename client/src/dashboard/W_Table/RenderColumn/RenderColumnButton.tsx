@@ -10,6 +10,7 @@ import type { LinkedRecordsSearchFilter } from "../ColumnMenu/ColumnDisplayForma
 import type { RenderColumnProps } from "./RenderColumn";
 import {
   getColumnButtonColors,
+  getColumnChipStyle,
   getColumnValueStyle,
   StyledCell,
 } from "./StyledTableColumn";
@@ -62,17 +63,16 @@ export const RenderColumnButton = ({
     variant,
     className: `max-w-full text-ellipsis ${includes(_PG_numbers, column.udt_name) ? "as-end" : "as-start"}`,
     style: {
-      padding: "4px 8px",
       borderRadius: variant === "card" ? undefined : "12px",
       minHeight: "unset",
       minWidth: "unset",
-      fontSize: "inherit",
       fontWeight:
         column.nested?.display?.type === "drillable-records" ?
           (column.style?.fontWeight ?? "normal")
         : undefined,
-      lineHeight: "inherit",
-      ...(variant === "text" && !colors?.chipColor && { padding: 0 }),
+      ...getColumnChipStyle(
+        variant === "text" && !colors?.chipColor ? "text" : "bordered",
+      ),
       ...getColumnButtonColors(colors),
     },
   } satisfies BtnProps;

@@ -42,7 +42,6 @@ export const FileStorageDelete = ({
     <Popup
       title="Disable file storage"
       onClose={onClose}
-      clickCatchStyle={{ opacity: 1 }}
       footerButtons={[
         { label: "Cancel", onClick: onClose, variant: "outline" },
         {

@@ -1,3 +1,4 @@
+import type { AlertRecords } from "@common/alertRecords";
 import type { AlertSchedule } from "@common/managedTableSchema";
 import type { FullFilter, MaybePromise } from "prostgles-types";
 import type {
@@ -6,7 +7,11 @@ import type {
 } from "prostgles-server";
 import type { AlertQueryDefinition } from "./alertQuerySchema";
 
-export type AlertMessage = { title: string; body: string };
+export type AlertMessage = {
+  title: string;
+  body: string;
+  records?: AlertRecords;
+};
 export type AlertContext<S = void> = {
   clientDb: DBHandlerServerRestricted<S>;
   recipientId: string;
@@ -30,7 +35,7 @@ export type AlertsOptions<S = void> = {
   tableName?: string;
   /** Stable keys create one shared alert each. Existing alerts retain UI edits. */
   rules?: Record<string, AlertRule<S>>;
-  channels: Record<string, AlertChannel>;
+  channels: Record<string, AlertChannel & { includeRecords?: true }>;
 };
 
 export type AlertRule<S = void> = {

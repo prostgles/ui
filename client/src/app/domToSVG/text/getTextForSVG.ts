@@ -111,20 +111,12 @@ export const getTextForSVG = (
       if (visibleTextWidth && visibleTextHeight) {
         const edgeRects = getTextEdgeRects(childTextNode, textContent.length);
         const textIndent = edgeRects.startCharRect.left - textRect.x;
-        const NON_COLLAPSING_WHITE_SPACE = new Set([
-          "pre",
-          "pre-wrap",
-          "break-spaces",
-        ]);
         const res: TextForSVG = {
           style: {
             ...style,
-            /** This is done to preserve leading spaces between spans of the same text block */
+            /* A separate SVG text node would collapse a visible space between adjacent text runs. */
             whiteSpace:
-              (
-                textContent.startsWith(" ") &&
-                NON_COLLAPSING_WHITE_SPACE.has(style.whiteSpace)
-              ) ?
+              textContent.startsWith(" ") && edgeRects.startCharRect.width ?
                 "pre"
               : style.whiteSpace,
           },

@@ -1,13 +1,21 @@
 import type { DetailedFilter } from "@common/filterUtils";
-import { FlexCol, FlexRowWrap } from "@components/Flex";
+import Btn from "@components/Btn";
+import { FlexRow, FlexRowWrap } from "@components/Flex";
+import { Icon } from "@components/Icon/Icon";
+import { mdiCircle, mdiMagnify } from "@mdi/js";
 import { isObject, type ValidatedColumnInfo } from "prostgles-types";
-import React, { useMemo } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { t } from "../../i18n/i18nUtils";
 import { RenderFilter, type RenderFilterProps } from "../RenderFilter";
 import { SortByControl } from "../SmartFilter/SortByControl";
 import { SmartFilterBarSearch } from "../SmartFilterBar/SmartFilterBarSearch";
 import { InsertButton } from "../SmartForm/InsertButton";
 import type { SmartCardListProps } from "./SmartCardList";
+import {
+  formatRecordCount,
+  SmartCardListHeading,
+} from "./SmartCardListHeading";
 import type { SmartCardListState } from "./useSmartCardListState";
 import {
   getTableHeaderMethods,
@@ -19,7 +27,7 @@ export const SmartCardListHeaderControls = (
     totalRows: number | undefined;
     itemsLength: number | undefined;
     columns: ValidatedColumnInfo[];
-    tableControls: SmartCardListState["tableControls"];
+    tableControls: NonNullable<SmartCardListState["tableControls"]>;
   },
 ) => {
   const {
@@ -30,7 +38,7 @@ export const SmartCardListHeaderControls = (
     methods,
     tableControls,
     showTopBar = true,
-    headerControlsTarget,
+    headerTargets,
     sql,
     fieldConfigs,
     hideColumns,
@@ -51,14 +59,23 @@ export const SmartCardListHeaderControls = (
     [fieldConfigs, hideColumns],
   );
 
-  const titleNode =
-    typeof title === "string" ? <h4 className="m-0">{title}</h4>
-    : typeof title === "function" ? title({ count: totalRows ?? -1 })
-    : title;
-  const showSearch = tableControls?.localFilter?.length ? true : tableControls;
+  const headerActions = props.headerActions?.({ count: totalRows ?? -1 });
+  const [showFilters, setShowFilters] = useState(false);
+  const focusSearchOnOpen = useRef(false);
+  const hasFilters = !!tableControls.localFilter?.length;
+  const canSearch =
+    showTopBar &&
+    Boolean(
+      props.itemsLength ||
+      totalRows ||
+      hasFilters ||
+      tableControls.willShowSort,
+    );
 
   const filterProps = useMemo(() => {
-    if (!tableControls || !tableControls.localFilter?.length) return;
+    if (!showFilters || !tableControls.localFilter?.length) {
+      return;
+    }
     return {
       tableName: tableControls.tableName,
       filter: { $and: tableControls.localFilter },
@@ -68,36 +85,23 @@ export const SmartCardListHeaderControls = (
         );
       },
     } satisfies Pick<RenderFilterProps, "filter" | "onChange" | "tableName">;
-  }, [tableControls]);
+  }, [showFilters, tableControls]);
 
-  const showSort = isObject(showTopBar) ? showTopBar.sort : showTopBar;
-  const noItemsToShow = !props.itemsLength && !props.totalRows;
-  const hasHeaderActions =
-    typeof props.tableName === "string" &&
-    getTableHeaderMethods(methods, props.tableName).length > 0;
-  const hasControls = Boolean(
-    (showTopBar &&
-      ((isObject(showTopBar) && showTopBar.leftContent) ||
-        hasHeaderActions ||
-        tableControls?.willShowInsert ||
-        (showSearch && tableControls && !noItemsToShow))) ||
-    (tableControls?.setLocalOrderBy && showSort),
-  );
-  if (!titleNode && !hasControls && !filterProps) {
-    return null;
-  }
-
-  const headerActions = showTopBar && typeof props.tableName === "string" && (
-    <TableHeaderActions
-      className="ml-auto"
-      methods={methods}
-      tableName={props.tableName}
-    />
-  );
+  const hasTableActions =
+    showTopBar &&
+    getTableHeaderMethods(methods, tableControls.tableName).length > 0;
+  const hasControls =
+    headerActions ||
+    hasTableActions ||
+    tableControls.willShowInsert ||
+    canSearch;
   const controls = hasControls && (
-    <>
-      {isObject(showTopBar) && showTopBar.leftContent}
-      {showTopBar && tableControls?.willShowInsert && (
+    <FlexRowWrap
+      className="gap-p5 min-w-0 jc-end ml-auto"
+      style={{ flexGrow: title ? 0 : 1 }}
+    >
+      {headerActions}
+      {tableControls.willShowInsert && (
         <InsertButton
           buttonProps={{
             children: "Add",
@@ -112,70 +116,99 @@ export const SmartCardListHeaderControls = (
           tableName={tableControls.tableName}
         />
       )}
-      {showTopBar && showSearch && tableControls && !noItemsToShow && (
-        <SmartFilterBarSearch
-          placeholder={
-            typeof props.searchPlaceholder === "function" ?
-              props.searchPlaceholder({ count: Math.max(0, totalRows ?? 0) })
-            : props.searchPlaceholder
-          }
-          db={db}
+      {hasTableActions && (
+        <TableHeaderActions
+          className={canSearch ? undefined : "ml-auto"}
+          methods={methods}
           tableName={tableControls.tableName}
-          tables={tables}
-          columns={searchColumns}
-          onFilterChange={(filters) =>
-            tableControls.setLocalFilter([
-              ...filters,
-              ...(tableControls.localFilter ?? []).filter(
-                (f) => "$and" in f || "$or" in f,
-              ),
-            ])
-          }
-          filter={(tableControls.localFilter ?? []).filter(
-            (f): f is DetailedFilter => !("$and" in f || "$or" in f),
+        />
+      )}
+      {canSearch && (
+        <FlexRow className="gap-p5 min-w-0 max-w-full ml-auto">
+          {showFilters && tableControls.willShowSort && (
+            <SortByControl
+              value={tableControls.localOrderBy}
+              columns={props.columns}
+              onChange={tableControls.setLocalOrderBy}
+            />
           )}
-          extraFilters={undefined}
-          style={{
-            width: "240px",
-            maxWidth: "100%",
-            margin: "unset",
-          }}
-        />
+          {showFilters && (
+            <SmartFilterBarSearch
+              inHeader
+              focusSearchOnOpen={focusSearchOnOpen}
+              db={db}
+              tableName={tableControls.tableName}
+              tables={tables}
+              columns={searchColumns}
+              onFilterChange={(filters) =>
+                tableControls.setLocalFilter([
+                  ...filters,
+                  ...(tableControls.localFilter ?? []).filter(
+                    (f) => "$and" in f || "$or" in f,
+                  ),
+                ])
+              }
+              filter={(tableControls.localFilter ?? []).filter(
+                (f): f is DetailedFilter => !("$and" in f || "$or" in f),
+              )}
+              extraFilters={
+                tableControls.filter ? [tableControls.filter] : undefined
+              }
+            />
+          )}
+          <Btn
+            data-command="SmartCardList.toggleFilterBar"
+            title={t.W_QuickMenu["Show/Hide filtering"]}
+            aria-expanded={showFilters}
+            aria-description={hasFilters ? "Filters applied" : undefined}
+            variant="icon"
+            className="relative f-0"
+            iconNode={
+              <>
+                <Icon path={mdiMagnify} sizeName="small" />
+                {hasFilters && (
+                  <Icon
+                    path={mdiCircle}
+                    sizePx={9}
+                    className="absolute round bg-color-0 text-action"
+                    style={{ top: 4, right: 4 }}
+                  />
+                )}
+              </>
+            }
+            onClick={() => {
+              focusSearchOnOpen.current = !showFilters;
+              setShowFilters(!showFilters);
+            }}
+          />
+        </FlexRow>
       )}
-      {tableControls?.setLocalOrderBy && showSort && (
-        <SortByControl
-          value={tableControls.localOrderBy}
-          columns={props.columns}
-          onChange={tableControls.setLocalOrderBy}
-        />
-      )}
-    </>
+    </FlexRowWrap>
   );
-  const headerControls =
-    headerControlsTarget && controls ?
-      createPortal(
-        <FlexRowWrap className="gap-p5 min-w-0 jc-end">
-          {controls}
-          {headerActions}
-        </FlexRowWrap>,
-        headerControlsTarget,
-      )
-    : null;
+  const inlineControls = !headerTargets && controls;
 
-  if (headerControlsTarget && !titleNode && !filterProps) {
-    return headerControls;
-  }
-
+  /* Keep the popup controls mounted when the first or last filter changes. */
   return (
-    <FlexCol className="SmartCardListControls gap-p5 aid-end py-p25">
-      {titleNode}
-      {headerControls}
-
-      {((!headerControlsTarget && hasControls) || filterProps) && (
-        <FlexRowWrap className="gap-p5">
-          {!headerControlsTarget && controls}
+    <>
+      {headerTargets?.count &&
+        createPortal(formatRecordCount(totalRows), headerTargets.count)}
+      {headerTargets?.controls &&
+        controls &&
+        createPortal(controls, headerTargets.controls)}
+      {(title || inlineControls || filterProps) && (
+        <FlexRowWrap
+          className={`SmartCardListControls gap-p5 f-0 ${headerTargets || props.fixedControls ? "px-1 py-p5" : "py-p25"}`}
+        >
+          {title && (
+            <SmartCardListHeading
+              table={tableControls.table}
+              title={title}
+              totalRows={totalRows}
+            />
+          )}
+          {inlineControls}
           {filterProps && (
-            <div className="min-w-0" style={{ flex: "1 1 240px" }}>
+            <div className="min-w-0 w-full">
               <RenderFilter
                 contextData={undefined}
                 selectedColumns={undefined}
@@ -185,9 +218,8 @@ export const SmartCardListHeaderControls = (
               />
             </div>
           )}
-          {!headerControlsTarget && headerActions}
         </FlexRowWrap>
       )}
-    </FlexCol>
+    </>
   );
 };

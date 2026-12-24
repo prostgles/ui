@@ -667,27 +667,41 @@ test("user invitations confirm email, enforce roles independently of connection 
         { email: noAccessEmail, userType: noAccessType },
       ]) {
         const userList = page.getByTestId("SmartCardList");
-        const inviteButton = userList
-          .locator(".SmartCardListControls")
-          .getByRole("button", { name: "Invite user", exact: true });
+        const userListHeader = userList.locator(".SmartCardListControls");
+        await expect(
+          userListHeader.getByRole("heading", { name: "Users", exact: true }),
+        ).toBeVisible();
+        await expect(
+          userListHeader.getByRole("status", { name: "Record count" }),
+        ).toHaveText((await admin.db.users!.count()).toLocaleString("en-US"));
+        const inviteButton = userListHeader.getByRole("button", {
+          name: "Invite user",
+          exact: true,
+        });
         await expect(inviteButton).toHaveText("Invite user");
         await expect(inviteButton).toHaveClass(/green/);
         await expect(inviteButton.locator("svg")).toBeVisible();
-        await expect(
-          userList.locator(".SmartCardListControls").getByRole("button").last(),
-        ).toHaveText("Invite user");
         await expect(
           userList.getByText("Last logged in").first(),
         ).toBeVisible();
         await inviteButton.click();
         const form = page.getByTestId("ActionPopup");
         await expect(form).toHaveAccessibleName("Invite user");
-        const triggerBounds = await inviteButton.boundingBox();
-        if (!triggerBounds) throw new Error("Invite button is not visible");
+        const searchButton = userList.getByTestId(
+          "SmartCardList.toggleFilterBar",
+        );
+        const searchBounds = await searchButton.boundingBox();
+        const inviteBounds = await inviteButton.boundingBox();
+        if (!searchBounds || !inviteBounds) {
+          throw new Error("User list header buttons missing");
+        }
+        expect(inviteBounds.x + inviteBounds.width).toBeLessThanOrEqual(
+          searchBounds.x,
+        );
         await expect(form).toBeInViewport({ ratio: 1 });
         await expect(form).toHaveCSS(
           "top",
-          `${Math.round(triggerBounds.y + triggerBounds.height)}px`,
+          `${Math.round(inviteBounds.y + inviteBounds.height)}px`,
         );
         const sendInvitation = form.getByRole("button", {
           name: "Send invitation",
@@ -751,8 +765,8 @@ test("user invitations confirm email, enforce roles independently of connection 
           }),
         });
         await expect(userCard).toBeVisible();
-        await expect(userCard).not.toHaveCSS("border-radius", "0px");
-        await expect(userCard).not.toHaveCSS("box-shadow", "none");
+        await expect(userCard).toHaveCSS("border-radius", "0px");
+        await expect(userCard).toHaveCSS("box-shadow", "none");
         await expect(userCard.locator("time")).toHaveCount(1);
         await expect(
           userCard
@@ -1161,7 +1175,25 @@ test("user invitations confirm email, enforce roles independently of connection 
       await rejectLink(getEmailUrl(email));
       await expect(invite(email)).rejects.toBeTruthy();
 
+      /* The invitee can clear an empty search and see their active session again. */
+      await page.goto(`${endpoint}/account?section=security`);
+      const sessions = page.getByTestId("SmartCardList");
+      const sessionCount = sessions.getByRole("status", {
+        name: "Record count",
+      });
+      await expect(sessionCount).toHaveText("1");
+      await sessions.getByTestId("SmartCardList.toggleFilterBar").click();
+      const search = sessions.locator(".SmartSearch input");
+      await search.fill("nonexistent-browser");
+      await search.press("Enter");
+      await expect(sessionCount).toHaveText("0");
+      await expect(sessions).toContainText("No matching records");
+      await sessions.locator(".FilterWrapper_MinimisedRoot").click();
+      await sessions.getByTestId("FilterWrapper.deleteFilter").click();
+      await expect(sessionCount).toHaveText("1");
+
       /* Logout from the account menu must POST and end the session. */
+      await page.goto(dashboardUrl);
       await page.locator(".TopControls").getByTitle(email).click();
       const logoutRequest = page.waitForRequest(
         (request) => new URL(request.url()).pathname === "/auth/logout",

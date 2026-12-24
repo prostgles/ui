@@ -430,7 +430,6 @@ export default class W_Map extends RTComp<W_MapProps, W_MapState, D> {
       const y = mapRect.y + hoverY;
       tooltipPopup = (
         <Popup
-          clickCatchStyle={{ display: "none" }}
           anchorXY={{ x, y }}
           positioning="tooltip"
           contentClassName="p-0 ta-left"

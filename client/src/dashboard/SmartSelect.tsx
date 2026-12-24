@@ -92,6 +92,7 @@ export const SmartSelect = <
     <PopupMenu
       title={title}
       positioning="beneath-left"
+      clickCatchStyle={{ opacity: 0 }}
       button={
         <FlexCol
           id={id}

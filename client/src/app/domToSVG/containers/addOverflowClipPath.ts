@@ -1,42 +1,41 @@
 import { includes } from "../../../dashboard/W_SQL/W_SQLBottomBar/W_SQLBottomBar";
-import type { WhatToRenderOnSVG } from "../utils/getWhatToRenderOnSVG";
+import { SVG_NAMESPACE } from "../domToSVG";
 import { isElementNode } from "../utils/isElementVisible";
 import type { SVGContext } from "./elementToSVG";
+import { BORDER_ELEMENT_SELECTOR } from "./rectangleToSVG";
 
-export const addOverflowClipPath = (
-  element: HTMLElement,
-  style: CSSStyleDeclaration,
-  g: SVGGElement,
-  {
-    x,
-    height,
-    width,
-    y,
-  }: {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-  },
-  context: SVGContext,
-  whatToRender: Pick<WhatToRenderOnSVG, "border" | "background">,
-) => {
-  /**
-   * If overflow is set to hidden, we need to add a clip path to the group
-   */
-  if (!mustAddClipPath(element, style)) return;
-  const borderWidth =
-    whatToRender.border?.type === "border" ?
-      whatToRender.border.borderWidth
-    : 0;
+export const addOverflowClipPath = (g: SVGGElement, context: SVGContext) => {
+  const { _domElement: element, _whatToRender: whatToRender } = g;
+  if (!element || !whatToRender) {
+    return;
+  }
+  const { elemInfo, border } = whatToRender;
+  const { x, y, width, height, style } = elemInfo;
+  if (!mustAddClipPath(element, style)) {
+    return;
+  }
 
-  /**
-   * This is to ensure we don't cut out the rounded parent corners
-   * */
-  // const parentWithRoundedCorners = element
+  /* Overflow clips the contents at the inner border, leaving the box and shadow outside the clip. */
+  const content = Array.from(g.children).filter(
+    (child) => !child.matches(BORDER_ELEMENT_SELECTOR),
+  );
+  if (!content.length) {
+    return;
+  }
+  let clipGroup = g;
+  if (content.length < g.childElementCount) {
+    clipGroup = document.createElementNS(SVG_NAMESPACE, "g");
+    clipGroup.append(...content);
+    g.appendChild(clipGroup);
+  }
+
+  const borderWidth = border?.type === "border" ? border.borderWidth : 0;
   const inputBorderRadius =
     element instanceof HTMLInputElement ? "8px" : style.borderRadius || "0";
-  const borderRadiusValue = parseFloat(inputBorderRadius);
+  const borderRadiusValue = Math.max(
+    0,
+    parseFloat(inputBorderRadius) - borderWidth,
+  );
   const roundProperty =
     borderRadiusValue ? ` round ${borderRadiusValue}px` : "";
   const translate = g
@@ -46,23 +45,18 @@ export const addOverflowClipPath = (
   const [transformX = 0, transformY = 0] =
     translate ? translate.split(",").map((v) => parseFloat(v.trim())) : [0, 0];
 
-  const top = y - borderWidth - transformY;
-  const right = context.width - x - width - borderWidth - transformX;
-  const bottom = context.height - y - height - borderWidth - transformY;
-  const left = x - borderWidth - transformX;
+  const top = y + borderWidth - transformY;
+  const right = context.width - x - width + borderWidth - transformX;
+  const bottom = context.height - y - height + borderWidth - transformY;
+  const left = x + borderWidth - transformX;
 
   const insetValues = [top, right, bottom, left]
     .map((v) => (v < 0 ? 0 : v))
     .map((v) => `${v}px`)
     .join(" ");
 
-  g._overflowClipPath = {
-    x,
-    y,
-    width,
-    height,
-  };
-  g.style.clipPath = `inset(${insetValues} ${roundProperty}) view-box`;
+  clipGroup._overflowClipPath = elemInfo;
+  clipGroup.style.clipPath = `inset(${insetValues} ${roundProperty}) view-box`;
 };
 
 const mustAddClipPath = (element: HTMLElement, style: CSSStyleDeclaration) => {

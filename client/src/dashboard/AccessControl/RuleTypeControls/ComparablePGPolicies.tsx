@@ -153,7 +153,6 @@ export const ComparablePGPolicies = ({
       className="ComparablePGPolicies mt-1"
       positioning="fullscreen"
       title="Comparable Postgres Policies"
-      clickCatchStyle={{ opacity: 0.5 }}
       button={
         <Btn color="action" data-command="ComparablePGPolicies">
           Comparable PG Policies

@@ -16,6 +16,7 @@ import {
   SmartCardList,
   type SmartCardListProps,
 } from "../../SmartCardList/SmartCardList";
+import { useSmartCardListPopup } from "../../SmartCardList/useSmartCardListPopup";
 import { useJoinedSectionFieldConfigs } from "../JoinedRecords/useJoinedSectionFieldConfigs";
 import { usePromise } from "prostgles-client";
 import Loading from "@components/Loader/Loading";
@@ -32,7 +33,7 @@ export type ViewMoreSmartCardListProps = Pick<
     | ((row: AnyObject, onClosePopup: VoidFunction) => React.ReactNode)
     | undefined;
   rootTableName?: string;
-  popupTitle?: React.ReactNode;
+  popupTitle?: string;
   renderButton?: (props: {
     onClick: React.MouseEventHandler<HTMLButtonElement>;
   }) => React.ReactNode;
@@ -51,8 +52,7 @@ export const ViewMoreSmartCardList = ({
   const project = usePrgl();
   const { db, sql, tables, methods } = prgl ?? project;
   const [anchorEl, setAnchorEl] = useState<HTMLElement>();
-  const [headerControlsTarget, setHeaderControlsTarget] =
-    useState<HTMLDivElement | null>(null);
+  const { popupProps, listProps } = useSmartCardListPopup(ftable, popupTitle);
   const minimisedSearchFilter = useMemo(
     () => searchFilter?.map(minimiseFilter),
     [searchFilter],
@@ -88,11 +88,7 @@ export const ViewMoreSmartCardList = ({
       )}
       {anchorEl && (
         <Popup
-          title={popupTitle ?? ftable.label}
-          contentClassName="p-0 o-hidden"
-          headerRightContent={
-            <div className="min-w-0" ref={setHeaderControlsTarget} />
-          }
+          {...popupProps}
           onClose={() => setAnchorEl(undefined)}
           anchorEl={anchorEl}
           onClickClose={false}
@@ -103,11 +99,9 @@ export const ViewMoreSmartCardList = ({
           {ftable.card && !cardFieldConfigs ?
             <Loading />
           : <SmartCardList
-              showTopBar={{ sort: true }}
-              headerControlsTarget={headerControlsTarget}
-              flat={false}
+              {...listProps}
               db={db}
-              style={{ flex: 1, margin: 0, padding: "1em" }}
+              className="f-1"
               sql={sql}
               methods={methods}
               tables={tables}

@@ -1,12 +1,14 @@
 import { tableMightBeUndefinedDueToAccessControl } from "@common/utils";
 import Btn from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
-import { FlexRow } from "@components/Flex";
 import PopupMenu from "@components/PopupMenu";
 import { SegmentedToggle } from "@components/SegmentedToggle";
 import { mdiBellBadgeOutline, mdiBellOutline } from "@mdi/js";
-import { useSubscribe } from "prostgles-client";
-import React, { useMemo, useState } from "react";
+import { useFetch } from "prostgles-client";
+import React, { useCallback, useMemo, useState } from "react";
+import { useSmartCardListPopup } from "../dashboard/SmartCardList/useSmartCardListPopup";
+import { useSubscribeOrFind } from "../hooks/useSubscribeOrFind";
+import { useAlertBanners } from "./Alerts/useAlertBanners";
 import { AlertNotifications } from "./Alerts/AlertNotifications";
 import { ManagedAlerts } from "./Alerts/ManagedAlerts";
 import { usePrgl } from "./ProjectConnection/PrglContextProvider";
@@ -15,12 +17,14 @@ import { USER_TYPES } from "@common/authTypesAndConstants";
 export const Alerts = () => {
   const { connectionId, dbs, db, tables, user } = usePrgl();
   const [section, setSection] = useState<string>();
-  const [headerControlsTarget, setHeaderControlsTarget] =
-    useState<HTMLDivElement | null>(null);
+  const { popupProps, listProps } = useSmartCardListPopup({
+    label: "Alerts",
+    icon: undefined,
+  });
+  const { headerTargets } = listProps;
   const userId = user?.id;
-  const subscribe = tableMightBeUndefinedDueToAccessControl(
-    dbs.alerts,
-  )?.subscribe;
+  const alerts = tableMightBeUndefinedDueToAccessControl(dbs.alerts);
+  const subscribe = alerts?.subscribe;
   const filters = useMemo(() => {
     const connectionFilter = {
       $and: [
@@ -38,6 +42,7 @@ export const Alerts = () => {
       ],
     };
     return {
+      connectionFilter,
       unread: {
         $and: [
           ...connectionFilter.$and,
@@ -52,59 +57,67 @@ export const Alerts = () => {
       },
     };
   }, [connectionId, userId]);
-  const { data: unread, error } = useSubscribe(
-    subscribe!,
-    false,
+  const skip = !subscribe || !userId;
+  /* Include read alerts in the starting ID so marking them unread can't replay them. */
+  const getLatestId = useCallback(async () => {
+    const latest = await dbs.alerts.findOne(filters.connectionFilter, {
+      select: { id: 1 },
+      orderBy: { id: -1 },
+    });
+    return BigInt(latest?.id ?? 0);
+  }, [dbs, filters]);
+  const initialId = useFetch(getLatestId, [], { skip });
+  const { data: unread, error } = useSubscribeOrFind(
+    alerts,
     filters.unread,
-    { select: ["severity"], limit: null },
-    { skip: !subscribe || !userId },
+    {
+      select: { id: 1, severity: 1, delivery_id: 1 },
+      orderBy: { id: 1 },
+      limit: null,
+    },
+    { skip },
   );
-  const managedTables = tables.filter(
+  const { banner, dismissBanners } = useAlertBanners(unread, initialId.data);
+  const rules = tables.find(
+    (table) => table.managedTableType === "alerts" && db[table.name]?.find,
+  );
+  const deliveries = tables.find(
     (table) =>
-      (table.managedTableType === "alerts" ||
-        table.managedTableType === "alert-deliveries") &&
-      db[table.name]?.find,
+      table.managedTableType === "alert-deliveries" && db[table.name]?.find,
   );
   if (
     !userId ||
-    (!subscribe && !managedTables.length) ||
+    (!subscribe && !rules && !deliveries) ||
     user.type === USER_TYPES.PUBLIC
   ) {
     return null;
   }
-  const rules = managedTables.filter(
-    (table) => table.managedTableType !== "alert-deliveries",
-  );
-  const deliveries = managedTables.filter(
-    (table) => table.managedTableType === "alert-deliveries",
-  );
   const sections: Record<string, { label: string; content: React.ReactNode }> =
     {
       ...(subscribe && {
         notifications: {
           label: "Notifications",
-          content: <AlertNotifications filters={filters} />,
-        },
-      }),
-      ...(rules.length && {
-        rules: {
-          label: "Rules",
           content: (
-            <ManagedAlerts
-              tables={rules}
-              headerControlsTarget={headerControlsTarget}
+            <AlertNotifications
+              filters={filters}
+              headerTargets={headerTargets}
             />
           ),
         },
       }),
-      ...(deliveries.length && {
+      ...(rules && {
+        rules: {
+          label: "Rules",
+          content: (
+            <ManagedAlerts table={rules} headerTargets={headerTargets} />
+          ),
+        },
+      }),
+      ...(deliveries && {
         deliveries: {
           label: "Delivery history",
           content: (
-            <ManagedAlerts
-              tables={deliveries}
-              headerControlsTarget={headerControlsTarget}
-            />
+            <ManagedAlerts table={deliveries} headerTargets={headerTargets} />
           ),
         },
       }),
@@ -117,35 +130,30 @@ export const Alerts = () => {
       "warn"
     : "action";
 
-  return (
+  const menu = (
     <PopupMenu
       key={connectionId}
       data-command="Alerts"
-      headerRightContent={
-        <div className="min-w-0 pr-p5" ref={setHeaderControlsTarget} />
-      }
-      title={
-        <FlexRow className="gap-1">
-          <span>Alerts</span>
-          {Object.keys(sections).length > 1 && (
-            <SegmentedToggle
-              className="font-14"
-              value={activeSection}
-              onChange={setSection}
-              options={Object.fromEntries(
-                Object.entries(sections).map(([key, { label }]) => [
-                  key,
-                  { title: label, children: label, iconPath: "" },
-                ]),
-              )}
-            />
-          )}
-        </FlexRow>
+      {...popupProps}
+      headerLeftContent={
+        Object.keys(sections).length > 1 && (
+          <SegmentedToggle
+            value={activeSection}
+            onChange={setSection}
+            options={Object.fromEntries(
+              Object.entries(sections).map(([key, { label }]) => [
+                key,
+                { title: label, children: label, iconPath: "" },
+              ]),
+            )}
+          />
+        )
       }
       button={
         <Btn
           title="Alerts"
           aria-label="Alerts"
+          onClick={dismissBanners}
           variant="faded"
           color={color}
           iconPath={unread?.length ? mdiBellBadgeOutline : mdiBellOutline}
@@ -155,12 +163,16 @@ export const Alerts = () => {
       }
       positioning="beneath-center"
       onClickClose={false}
-      clickCatchStyle={{ opacity: 1 }}
-      contentClassName="p-0"
       contentStyle={{ width: "min(900px, 90vw)", maxHeight: "75vh" }}
     >
-      <ErrorComponent error={error} />
+      <ErrorComponent error={error ?? initialId.error} />
       {activeSection && sections[activeSection]?.content}
     </PopupMenu>
+  );
+  return (
+    <>
+      {menu}
+      {banner}
+    </>
   );
 };

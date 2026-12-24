@@ -115,7 +115,6 @@ export const TableRulesPopup = ({
       rootStyle={{ width: "min(900px, 100vw)" }}
       focusTrap={true}
       onClose={closePopup}
-      clickCatchStyle={{ opacity: 1 }}
       footerButtons={[
         {
           label: "Cancel",

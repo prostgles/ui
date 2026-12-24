@@ -19,7 +19,6 @@ export const WorkspaceSettings = ({ w }: WorkspaceSettingsProps) => {
       style={{
         height: "100%",
       }}
-      clickCatchStyle={{ opacity: 1 }}
       onClickClose={false}
       positioning="top-center"
       data-command="WorkspaceSettings"

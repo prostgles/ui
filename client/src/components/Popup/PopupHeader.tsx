@@ -20,6 +20,7 @@ type PopupHeaderProps = PopupProps & {
 export const PopupHeader = ({
   subTitle,
   title,
+  titleSuffix,
   collapsible,
   showFullscreenToggle,
   onToggleFullscreen,
@@ -60,7 +61,7 @@ export const PopupHeader = ({
         id="modal-headline"
         className={
           "ai-none jc-none gap-p25 font-20 noselect font-medium text-0 o-hidden ta-left m-0 ws-nowrap " +
-          (headerLeftContent ? "" : "f-1 ") +
+          (titleSuffix || headerLeftContent ? "" : "f-1 ") +
           (collapsible ? " pointer " : " ")
         }
         onClick={collapsible ? toggleContent : undefined}
@@ -83,11 +84,13 @@ export const PopupHeader = ({
           </h6>
         )}
       </FlexCol>
-      {headerLeftContent}
+      {titleSuffix}
     </>
   );
   /* Keep the icon and text together when controls on both sides need two rows. */
-  const wrapActions = Boolean(headerLeftContent && headerRightContent);
+  const wrapActions = Boolean(
+    (titleSuffix || headerLeftContent) && headerRightContent,
+  );
   const layout = wrapActions ? "flex-row-wrap" : "flex-row";
   return (
     <header
@@ -95,9 +98,10 @@ export const PopupHeader = ({
       data-command="Popup.header"
     >
       {wrapActions ?
-        <FlexRow className="min-w-0">{heading}</FlexRow>
+        <FlexRow className="min-w-0 gap-p5">{heading}</FlexRow>
       : heading}
-      <FlexRow className="Popup-header-actions gap-p5 ml-auto">
+      {headerLeftContent}
+      <FlexRow className="Popup-header-actions min-w-0 gap-p5 ml-auto">
         {headerRightContent}
 
         {showFullscreenToggle && (

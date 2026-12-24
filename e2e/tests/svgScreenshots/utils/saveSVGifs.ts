@@ -6,7 +6,6 @@ import {
   SVGIF_SCENES_DIR,
   type SVGifScene,
 } from "./constants";
-import { getFilesFromDir } from "./getFilesFromDir";
 import { goTo } from "utils/goTo";
 export type SVGIfSpec = {
   fileName: string;
@@ -14,18 +13,26 @@ export type SVGIfSpec = {
 };
 export const saveSVGifs = async (
   page: PageWIds,
-  svgifSpecs: { fileName: string; scenes: SVGifScene[] }[],
+  svgifSpecs: SVGIfSpec[],
   svgifCovers: { fileName: string; svgSceneFileName: string }[],
 ) => {
   await goTo(page, "/invalid-url-to-avoid-loading-anything");
-  const svgSceneFiles = getFilesFromDir(SVGIF_SCENES_DIR, ".svg", false);
-
   const svgifSpecsDark = svgifSpecs.map(({ fileName, scenes }) => ({
     fileName: fileName + ".dark",
     scenes: scenes.map((scene) => ({
       ...scene,
       svgFileName: scene.svgFileName + ".dark",
     })),
+  }));
+  const allSpecs = [...svgifSpecs, ...svgifSpecsDark];
+  const sceneFiles = new Set(
+    allSpecs.flatMap(({ scenes }) =>
+      scenes.map(({ svgFileName }) => `${svgFileName}.svg`),
+    ),
+  );
+  const svgSceneFiles = Array.from(sceneFiles, (fileName) => ({
+    fileName,
+    content: fs.readFileSync(path.join(SVGIF_SCENES_DIR, fileName), "utf8"),
   }));
   const svgifs = await page.evaluate(
     async ({ svgFiles, svgifSpecs }) => {
@@ -43,7 +50,7 @@ export const saveSVGifs = async (
 
       return result;
     },
-    { svgFiles: svgSceneFiles, svgifSpecs: [...svgifSpecs, ...svgifSpecsDark] },
+    { svgFiles: svgSceneFiles, svgifSpecs: allSpecs },
   );
 
   const savePath = SVG_SCREENSHOT_DIR;
@@ -60,15 +67,10 @@ export const saveSVGifs = async (
   }));
   [...svgifCovers, ...svgifCoversDark].forEach(
     ({ fileName, svgSceneFileName }) => {
-      const svgFile = svgSceneFiles.find(
-        (f) => f.fileName === svgSceneFileName + ".svg",
+      fs.copyFileSync(
+        path.join(SVGIF_SCENES_DIR, svgSceneFileName + ".svg"),
+        path.join(savePath, fileName + ".svg"),
       );
-      if (!svgFile) {
-        throw new Error(
-          `SVG scene file not found: ${svgSceneFileName}. Expecting one of ${svgSceneFiles.map((f) => f.fileName).join(", ")}`,
-        );
-      }
-      fs.writeFileSync(path.join(savePath, fileName + ".svg"), svgFile.content);
     },
   );
 };

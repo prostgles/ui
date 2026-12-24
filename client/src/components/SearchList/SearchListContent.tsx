@@ -286,6 +286,7 @@ export const SearchListContent = <M extends boolean = false>(
               }
             }}
             wrapperStyle={wrapperStyleFinal}
+            style={props.inputStyle}
             className={SEARCH_LIST_INPUT_CLASSNAME}
             data-command="SearchList.Input"
             {...inputProps}

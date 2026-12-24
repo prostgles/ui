@@ -167,7 +167,6 @@ export const TimeChartLayerOptions = ({
         showFullscreenToggle={{}}
         rootChildClassname="f-1"
         contentClassName="p-1"
-        clickCatchStyle={{ opacity: 1 }}
         button={
           <FlexRow className="gap-p5 font-14">
             <Btn

@@ -48,10 +48,7 @@ export const AgenticWorkflowPopup = ({
   return (
     <Popup
       {...(relatedRuns ?
-        {
-          showFullscreenToggle: { defaultValue: true },
-          clickCatchStyle: { opacity: 1 },
-        }
+        { showFullscreenToggle: { defaultValue: true } }
       : { positioning: "fullscreen" })}
       title={
         <div className="flex-row ai-center gap-p5">

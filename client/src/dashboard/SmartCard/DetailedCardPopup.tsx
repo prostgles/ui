@@ -74,7 +74,6 @@ export const DetailedCardPopup = ({
         getRowFooter: footer,
         showTopBar: false,
         className: "o-hidden min-h-0",
-        style: { margin: 0, padding: 0 },
         onClose,
       })}
     </CardPopup>

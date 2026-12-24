@@ -111,23 +111,21 @@ export const StatusMonitorProcList = (
       tables={dbsTables}
       tableName="stats"
       showEdit={false}
-      showTopBar={{
-        sort: true,
-        leftContent: (
-          <StatusMonitorProcListControlsHeader
-            {...props}
-            allToggledFields={allToggledFields}
-            excludedFields={excludedFields}
-            setToggledFields={setToggledFields}
-            datidFilter={datidFilter}
-            setDatidFilter={setDatidFilter}
-            databaseId={databaseId}
-            viewType={viewType}
-            setViewType={setViewType}
-            samplingRate={samplingRate}
-          />
-        ),
-      }}
+      showTopBar={{ sort: true }}
+      headerActions={() => (
+        <StatusMonitorProcListControlsHeader
+          {...props}
+          allToggledFields={allToggledFields}
+          excludedFields={excludedFields}
+          setToggledFields={setToggledFields}
+          datidFilter={datidFilter}
+          setDatidFilter={setDatidFilter}
+          databaseId={databaseId}
+          viewType={viewType}
+          setViewType={setViewType}
+          samplingRate={samplingRate}
+        />
+      )}
       orderBy={orderByCPU}
       rowProps={{
         style: {

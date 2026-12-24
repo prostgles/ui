@@ -66,7 +66,7 @@ export const PdfViewerHeaderControls = ({
       {topLeftControls}
       {numPages > 1 && (
         <Pagination
-          className="mt-0 py-p25"
+          className="mt-0 pt-0 pb-0"
           disabled={isRendering}
           page={pageIndex}
           pageCountInfo={

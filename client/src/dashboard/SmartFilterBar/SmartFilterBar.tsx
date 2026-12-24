@@ -128,18 +128,8 @@ export const SmartFilterBar = (props: SmartFilterBarProps) => {
       onFilterChange={onFilterChange}
       filter={filter}
       extraFilters={props.extraFilters}
-      variant={inHeader ? "search-no-shadow" : undefined}
-      style={
-        inHeader ?
-          {
-            width: "240px",
-            minWidth: 0,
-            maxWidth: "40vw",
-            margin: "unset",
-            marginRight: ".25em",
-          }
-        : undefined
-      }
+      inHeader={inHeader}
+      style={inHeader ? { marginRight: ".25em" } : undefined}
     />
   );
   if (inHeader) {

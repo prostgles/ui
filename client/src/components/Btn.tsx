@@ -59,6 +59,7 @@ type BtnCustomProps = (
     | "filled"
     | "faded"
     | "icon"
+    | "inline"
     | "text"
     | "default"
     | "card";
@@ -315,7 +316,10 @@ class Button<HREF extends string | void = void> extends RTComp<
       ("href" in this.props ? " button-css " : "  ") +
       (variant === "outline" ? " b " : "");
 
-    if (children && !hasIcon && !loading) {
+    const isInline = variant === "inline";
+    if (isInline) {
+      extraStyle.padding = 2;
+    } else if (children && !hasIcon && !loading) {
       if (variant === "outline") {
         if (!hasBgClassname)
           _className =
@@ -455,7 +459,7 @@ class Button<HREF extends string | void = void> extends RTComp<
       };
     }
 
-    if (size === "small") {
+    if (size === "small" && !isInline) {
       extraStyle.minHeight = "var(--small-control-size)";
       extraStyle.minWidth = "var(--small-control-size)";
     }
@@ -474,8 +478,8 @@ class Button<HREF extends string | void = void> extends RTComp<
         "aria-busy": loading ? true : undefined,
         style: {
           ...extraStyle,
-          display: "flex",
-          lineHeight: "1em",
+          display: isInline ? "inline-flex" : "flex",
+          lineHeight: isInline ? 1.3 : "1em",
           width: "fit-content",
           fontSize: getButtonFontSize(size),
           ...style,
@@ -545,7 +549,6 @@ class Button<HREF extends string | void = void> extends RTComp<
             data-command="Btn.ClickConfirmation"
             onClickClose={false}
             onClose={() => this.setState({ showClickConfirmation: false })}
-            clickCatchStyle={{ opacity: 1 }}
             footerButtons={[
               {
                 label: "Cancel",

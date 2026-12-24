@@ -1,5 +1,7 @@
+import type { SVGif } from "src/Testing";
 import { hashCode } from "src/utils/hashCode";
 import { isDefined } from "src/utils/utils";
+import { removeObscuredLayers } from "./containers/removeObscuredLayers";
 import { domToSVG } from "./domToSVG";
 import { getCorrespondingDarkNode } from "./getCorrespondingDarkNode";
 import { setThemeForSVGScreenshot } from "./setThemeForSVGScreenshot";
@@ -12,18 +14,22 @@ export const displayNoneIfLight = "--light-theme-hide";
 export const domToThemeAwareSVG = async (
   node: HTMLElement,
   themes?: "current" | "both",
+  animations: SVGif.Animation[] = [],
 ) => {
-  const { svg: svgLight, rootId: svgLightRootId } = await domToSVG(node);
+  const light = await domToSVG(node);
+  const { svg: svgLight, rootId: svgLightRootId } = light;
   if (themes === "current") {
     renderSvg(svgLight);
     return;
   }
   svgLight.parentElement?.removeChild(svgLight);
   await setThemeForSVGScreenshot("dark");
-  const { svg: svgDark } = await domToSVG(node);
+  const dark = await domToSVG(node);
+  const { svg: svgDark } = dark;
   svgDark.parentElement?.removeChild(svgDark);
   document.body.appendChild(svgDark);
   document.body.appendChild(svgLight);
+  removeObscuredLayers({ light, dark, animations });
 
   let varId = 0;
   type CSSProperty = "color" | "shadow" | "opacity" | "fontFamily" | "href";

@@ -545,8 +545,8 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       const minimisedFilters = alertCard.locator(
         ".FilterWrapper_MinimisedRoot",
       );
-      await expect(alertCard).not.toHaveCSS("border-radius", "0px");
-      await expect(alertCard).not.toHaveCSS("box-shadow", "none");
+      await expect(alertCard).toHaveCSS("border-radius", "0px");
+      await expect(alertCard).toHaveCSS("box-shadow", "none");
       await expect(alertsPanel.locator(".SmartCardListControls")).toHaveCount(
         0,
       );
@@ -585,6 +585,7 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
         .getByRole("button", { name: "Delivery history", exact: true })
         .click();
       await expect(alertsPanel).toContainText("No deliveries yet");
+      await alertsHeader.getByTestId("SmartCardList.toggleFilterBar").click();
       await expect(
         alertsHeader.getByRole("button", { name: "Sort by...", exact: true }),
       ).toBeVisible();
@@ -595,7 +596,7 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
         .getByRole("button", { name: "Notifications", exact: true })
         .click();
       await expect(
-        alertsPanel.getByRole("button", { name: "Unread", exact: true }),
+        alertsHeader.getByRole("button", { name: "Unread", exact: true }),
       ).toBeVisible();
       await expect(
         alertsHeader.getByRole("button", { name: "Sort by...", exact: true }),

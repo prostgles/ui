@@ -53,7 +53,7 @@ export const Sessions = ({ displayType, className = "" }: SessionsProps) => {
 
   const listProps = useMemo(
     () => ({
-      title: tokenMode ? undefined : ({ count }) => `${sessionLabel} ${count}`,
+      title: tokenMode ? undefined : sessionLabel,
       filter: getActiveTokensFilter(displayType, user?.id),
       style: {
         maxHeight: "40vh",
@@ -90,6 +90,7 @@ export const Sessions = ({ displayType, className = "" }: SessionsProps) => {
             return (
               <PopupMenu
                 title={t.Sessions["User agent"]}
+                clickCatchStyle={{ opacity: 0 }}
                 button={
                   <FlexRow className="gap-0 pointer">
                     <Btn

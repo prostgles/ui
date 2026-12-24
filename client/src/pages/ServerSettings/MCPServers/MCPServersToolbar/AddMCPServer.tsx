@@ -47,7 +47,6 @@ export const AddMCPServer = ({ dbs }: { dbs: DBS }) => {
           data-command="AddMCPServer"
           positioning="top-center"
           title="Add MCP Server"
-          clickCatchStyle={{ opacity: 1 }}
           contentStyle={{
             minWidth: "min(600px, 100vw)",
             minHeight: "min(500px, 100vh)",

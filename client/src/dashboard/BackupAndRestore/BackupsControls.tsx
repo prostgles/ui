@@ -108,7 +108,6 @@ export const BackupsControls = () => {
           }
           title="Create backup"
           positioning="center"
-          clickCatchStyle={{ opacity: 1 }}
           footerButtons={(popupClose) => [
             {
               label: "Cancel",
@@ -208,7 +207,7 @@ export const BackupsControls = () => {
         btnColor="gray"
         style={{ minHeight: "250px" }}
         data-command="BackupControls.backupsInProgress"
-        title="Restore in progress:"
+        title="Restore in progress"
         tables={dbsTables}
         filter={{
           $and: [

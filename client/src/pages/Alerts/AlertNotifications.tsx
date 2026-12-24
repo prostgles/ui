@@ -9,9 +9,13 @@ import type { AnyObject, SelectTyped } from "prostgles-types";
 import React, { useMemo, useState } from "react";
 import { NavLink } from "react-router";
 import type { FieldConfig } from "../../dashboard/SmartCard/SmartCard";
-import { SmartCardList } from "../../dashboard/SmartCardList/SmartCardList";
+import {
+  SmartCardList,
+  type SmartCardListHeaderTargets,
+} from "../../dashboard/SmartCardList/SmartCardList";
 import { StyledInterval } from "../../dashboard/W_SQL/customRenderers";
 import { usePrgl } from "../ProjectConnection/PrglContextProvider";
+import { AlertRecordsButton } from "./AlertRecordsButton";
 
 const connectionFields = { url_path: 1 } satisfies SelectTyped<
   DBSSchema["connections"]
@@ -23,7 +27,9 @@ type AlertNotification = DBSSchema["alerts"] & {
 
 export const AlertNotifications = ({
   filters,
+  headerTargets,
 }: {
+  headerTargets: SmartCardListHeaderTargets;
   filters: { unread: AnyObject; read: AnyObject };
 }) => {
   const { connection, dbs, dbsSql, dbsMethodSchema, dbsTables, user } =
@@ -40,6 +46,7 @@ export const AlertNotifications = ({
             "connection_id",
             "ui_path",
             "delivery_id",
+            "data",
           ] as const
         ).map((name) => ({ name, hide: true })),
         { name: "connections", select: connectionFields, hide: true },
@@ -87,6 +94,9 @@ export const AlertNotifications = ({
                     />
                     {title && <strong>{title}</strong>}
                     <div style={{ whiteSpace: "pre-wrap" }}>{message}</div>
+                    {delivery_id && (
+                      <AlertRecordsButton notification={notification} />
+                    )}
                     {href && <NavLink to={href}>Go to issue</NavLink>}
                   </FlexCol>
                 </InfoRow>
@@ -114,40 +124,41 @@ export const AlertNotifications = ({
   );
 
   return (
-    <FlexCol className="p-1 min-h-0">
-      <SegmentedToggle
-        value={view}
-        onChange={setView}
-        options={{
-          unread: {
-            title: "Unread",
-            children: "Unread",
-            iconPath: mdiEmailMarkAsUnread,
-          },
-          read: { title: "Read", children: "Read", iconPath: mdiHistory },
-        }}
-      />
-      <SmartCardList
-        key={view}
-        db={dbs}
-        sql={dbsSql}
-        methods={dbsMethodSchema}
-        tables={dbsTables}
-        tableName="alerts"
-        realtime={true}
-        filter={filters[view]}
-        orderBy={{ key: "created", asc: false }}
-        showEdit={false}
-        showTopBar={false}
-        fieldConfigs={fieldConfigs}
-        noDataComponent={
-          <div>
-            {view === "unread" ?
-              "No unread notifications"
-            : "No read notifications"}
-          </div>
-        }
-      />
-    </FlexCol>
+    <SmartCardList
+      key={view}
+      headerTargets={headerTargets}
+      headerActions={() => (
+        <SegmentedToggle
+          value={view}
+          onChange={setView}
+          options={{
+            unread: {
+              title: "Unread",
+              children: "Unread",
+              iconPath: mdiEmailMarkAsUnread,
+            },
+            read: { title: "Read", children: "Read", iconPath: mdiHistory },
+          }}
+        />
+      )}
+      db={dbs}
+      sql={dbsSql}
+      methods={dbsMethodSchema}
+      tables={dbsTables}
+      tableName="alerts"
+      realtime={true}
+      filter={filters[view]}
+      orderBy={{ key: "created", asc: false }}
+      showEdit={false}
+      showTopBar={false}
+      fieldConfigs={fieldConfigs}
+      noDataComponent={
+        <div className="p-1">
+          {view === "unread" ?
+            "No unread notifications"
+          : "No read notifications"}
+        </div>
+      }
+    />
   );
 };

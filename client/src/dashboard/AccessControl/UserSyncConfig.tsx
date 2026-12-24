@@ -33,7 +33,6 @@ export const UserSyncConfig = ({ databaseId, dbs, dbsTables }: Prgl) => {
           Sync users...
         </Btn>
       }
-      clickCatchStyle={{ opacity: 1 }}
       render={() => (
         <FlexCol>
           <p className="ta-start">

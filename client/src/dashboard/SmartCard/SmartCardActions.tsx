@@ -1,17 +1,17 @@
 import { mdiClose, mdiPencil, mdiResize } from "@mdi/js";
-import { type AnyObject, type ValidatedColumnInfo } from "prostgles-types";
 import React, { useMemo } from "react";
 import Btn from "@components/Btn";
 import { FlexCol } from "@components/Flex";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
+import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
 import { SmartForm } from "../SmartForm/SmartForm";
+import { getTableRowIdentityColumns } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import type { SmartCardProps } from "./SmartCard";
 import { t } from "../../i18n/i18nUtils";
 
-export const SmartCardActions = <T extends AnyObject>(
+export const SmartCardActions = <T extends Record<string, unknown>>(
   props: SmartCardProps<T> & {
-    defaultData: AnyObject;
-    cardColumns: ValidatedColumnInfo[];
+    table: DBSchemaTableWJoins | undefined;
     inline: boolean;
   },
 ) => {
@@ -28,26 +28,28 @@ export const SmartCardActions = <T extends AnyObject>(
     enableInsert,
     defaultData,
     rowFilter,
-    cardColumns,
+    table,
     inline,
   } = props;
   const openRowPopup = useOpenRowPopup();
 
   const localRowFilter = useMemo(() => {
-    if (rowFilter) return rowFilter;
-    const hasPkeys = cardColumns.some((c) => c.is_pkey);
-    const pkeyCols = cardColumns.filter(
-      (c) =>
-        (hasPkeys ? c.is_pkey : c.references?.length) && defaultData[c.name],
-    );
-    if (pkeyCols.some((c) => defaultData[c.name])) {
-      return pkeyCols.map((c) => ({
-        fieldName: c.name,
-        value: defaultData[c.name],
-      }));
+    if (rowFilter || !table) {
+      return rowFilter;
     }
-    return rowFilter;
-  }, [cardColumns, defaultData, rowFilter]);
+    const identityColumns = getTableRowIdentityColumns(
+      table,
+      undefined,
+      defaultData,
+    );
+    if (!identityColumns.length) {
+      return;
+    }
+    return identityColumns.map(({ name }) => ({
+      fieldName: name,
+      value: defaultData[name],
+    }));
+  }, [table, defaultData, rowFilter]);
 
   const tableHandler =
     typeof tableName === "string" ? db[tableName] : undefined;

@@ -113,6 +113,7 @@ export const WorkspaceMenuList = ({
               )}
               <PopupMenu
                 positioning="beneath-right"
+                clickCatchStyle={{ opacity: 0 }}
                 contentStyle={{ padding: 0 }}
                 button={
                   <Btn

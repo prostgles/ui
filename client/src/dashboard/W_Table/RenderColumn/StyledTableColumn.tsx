@@ -154,7 +154,7 @@ export const StyledCell = ({
         style={{
           ...(style.chipColor && {
             backgroundColor: style.chipColor,
-            padding: "4px 8px",
+            ...getColumnChipStyle(style.borderColor ? "bordered" : "chip"),
             borderRadius: "12px",
             width: "fit-content",
             whiteSpace: "nowrap",
@@ -294,6 +294,18 @@ export const getColumnValueStyle = ({
     chartValues?.type !== "nested" ? chartValues?.range : undefined,
   );
 };
+
+export const getColumnChipStyle = (
+  variant: "chip" | "bordered" | "text",
+): React.CSSProperties => ({
+  fontSize: "var(--column-chip-font-size, inherit)",
+  lineHeight: "var(--column-chip-line-height, inherit)",
+  padding:
+    variant === "text" ? "var(--column-chip-bordered-padding-block, 0px) 0"
+    : variant === "bordered" ?
+      "var(--column-chip-bordered-padding-block, 4px) 8px"
+    : "var(--column-chip-padding-block, 4px) 8px",
+});
 
 export const getColumnButtonColors = (
   colors: ChipStyle | undefined,

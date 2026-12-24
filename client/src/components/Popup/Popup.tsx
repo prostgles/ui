@@ -72,6 +72,8 @@ export type PopupProps = TestSelectors & {
       | React.MouseEvent<HTMLButtonElement, MouseEvent>,
   ) => void;
   title?: React.ReactNode | ((rootDiv: HTMLDivElement) => React.ReactNode);
+  /** Stays with the title when the header controls wrap. */
+  titleSuffix?: React.ReactNode;
   subTitle?: string;
   headerIcon?: React.ReactNode;
   headerLeftContent?: React.ReactNode;
@@ -337,7 +339,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
       positioning,
       content,
       children,
-      clickCatchStyle = {},
+      clickCatchStyle,
       rootStyle = {},
       rootChildStyle = {},
       rootChildClassname,
@@ -374,19 +376,16 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
     const contentFullScreenStyle = showFullscreenToggle?.getContentStyle?.(
       Boolean(fullScreen),
     );
+    const canClickOutside =
+      !fullScreen && positioning !== "fullscreen" && positioning !== "tooltip";
 
     const result = (
       <PopupPresenceContext.Provider value={true}>
         <>
           {/* Used to improve UX for onWaitForContentFinish */}
-          {onClose && style.opacity !== 0 && (
+          {onClose && canClickOutside && style.opacity !== 0 && (
             <ClickCatchOverlay
-              style={{
-                position: "fixed",
-                opacity: 0,
-                zIndex: POPUP_ZINDEX,
-                ...clickCatchStyle,
-              }}
+              style={{ zIndex: POPUP_ZINDEX, ...clickCatchStyle }}
               className="flex-col"
               onClick={onClose}
             />

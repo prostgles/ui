@@ -99,6 +99,7 @@ export const AccountMenu = ({ user, forNavBar }: P) => {
   return (
     <PopupMenu
       positioning="beneath-right"
+      clickCatchStyle={{ opacity: 0 }}
       contentStyle={{ padding: 0, borderRadius: 0 }}
       className="as-center"
       rootStyle={{ borderRadius: 0 }}

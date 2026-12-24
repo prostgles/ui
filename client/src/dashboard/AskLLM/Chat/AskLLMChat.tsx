@@ -136,7 +136,7 @@ export const AskLLMChat = (props: AskLLMChatProps) => {
         />
       )}
       positioning={agentChat ? "center" : "right-panel"}
-      clickCatchStyle={{ opacity: agentChat ? 1 : 0.1 }}
+      clickCatchStyle={agentChat ? undefined : { opacity: 0.1 }}
       onClickClose={false}
       onClose={onClose}
       contentClassName="p-0 f-1"

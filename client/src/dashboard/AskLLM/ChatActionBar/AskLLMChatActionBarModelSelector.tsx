@@ -109,7 +109,6 @@ export const AskLLMChatActionBarModelSelector = (
         <Popup
           title="LLM model settings"
           positioning="center"
-          clickCatchStyle={{ opacity: 1 }}
           onClose={() => setShow(false)}
           contentClassName="flex-col gap-1 p-1"
         >

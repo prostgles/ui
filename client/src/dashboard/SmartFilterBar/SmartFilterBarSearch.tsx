@@ -15,7 +15,7 @@ type P = Pick<
   tableName: string;
   placeholder?: string;
   columns?: ColumnConfig[];
-  variant?: React.ComponentProps<typeof SmartSearch>["variant"];
+  inHeader?: boolean;
   filter: DetailedFilter[];
   extraFilters: AnyObject[] | undefined;
   onFilterChange: (newFilter: DetailedFilter[]) => void;
@@ -31,7 +31,7 @@ export const SmartFilterBarSearch = ({
   onFilterChange,
   style,
   columns,
-  variant,
+  inHeader,
   focusSearchOnOpen,
 }: P) => {
   const autoFocus = focusSearchOnOpen?.current;
@@ -49,13 +49,15 @@ export const SmartFilterBarSearch = ({
     <SmartSearch
       autoFocus={autoFocus}
       placeholder={placeholder}
-      variant={variant}
+      variant={inHeader ? "search-no-shadow" : undefined}
+      inputStyle={inHeader ? { minWidth: 0 } : undefined}
       tables={tables}
       db={db}
       style={{
         alignSelf: "center",
-        width: "500px",
-        maxWidth: "80vw",
+        ...(inHeader ?
+          { width: "240px", minWidth: 0, maxWidth: "40vw", margin: "unset" }
+        : { width: "500px", maxWidth: "80vw" }),
         ...style,
       }}
       className="m-auto"

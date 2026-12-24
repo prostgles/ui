@@ -118,6 +118,7 @@ export const ConnectionActionBar = (props: ConnectionProps) => {
   const buttonBar =
     isLowWidthScreen ?
       <PopupMenu
+        clickCatchStyle={{ opacity: 0 }}
         button={
           <Btn
             size="default"

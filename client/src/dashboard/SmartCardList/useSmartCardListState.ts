@@ -5,7 +5,7 @@ import {
 } from "@common/filterUtils";
 import { useAsyncEffectQueue, useMemoDeep } from "prostgles-client";
 import { isObject, type AnyObject } from "prostgles-types";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { getSelectForFieldConfigs } from "../SmartCard/getSelectForFieldConfigs";
 import { useSmartCardColumns } from "../SmartCard/useSmartCardColumns";
 import type { SmartCardListProps } from "./SmartCardList";
@@ -69,6 +69,10 @@ export const useSmartCardListState = (
   const [items, setItems] = useState<AnyObject[]>();
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [refreshVersion, refresh] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
 
   const [error, setError] = useState<unknown>(null);
   const [totalRows, setTotalRows] = useState<number | undefined>(-1);
@@ -96,7 +100,8 @@ export const useSmartCardListState = (
       typeof tableName === "string" &&
       table?.columns.some((c) => c.insert);
 
-    const showSort = isObject(showTopBar) ? showTopBar.sort : showTopBar;
+    const showSort =
+      isObject(showTopBar) ? showTopBar.sort : (showTopBar ?? true);
     const willShowSort = showSort && orderByFields?.length !== 0;
     return {
       type: "table",
@@ -248,13 +253,14 @@ export const useSmartCardListState = (
     } else {
       void setData(true);
     }
-  }, [tableDataOptions, tableHandler]);
+  }, [tableDataOptions, tableHandler, refreshVersion]);
 
   const tableControls = useMemo(
     () =>
       smartProps.type === "table" && smartProps.table ?
         {
           ...smartProps,
+          table: smartProps.table,
           localFilter,
           setLocalFilter,
           localOrderBy,
@@ -272,6 +278,7 @@ export const useSmartCardListState = (
     loaded,
     totalRows,
     setTotalRows,
+    refresh,
     tableControls,
   };
 

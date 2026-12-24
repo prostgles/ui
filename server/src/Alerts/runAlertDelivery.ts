@@ -83,6 +83,7 @@ export const runAlertDelivery = async (
     alert: { ...alert, definition },
     getClientDBHandlers,
     recipientId: delivery.user_id,
+    includeRecords: channel.includeRecords,
     signal,
     filterRows: (rows) =>
       delivery.is_test ?

@@ -42,7 +42,6 @@ export const SchemaGraph = () => {
         <Popup
           title={<SchemaGraphControls {...controlState} />}
           positioning="fullscreen"
-          clickCatchStyle={{ opacity: 1 }}
           contentClassName="o-visible relative "
           onClose={() => setShowSchemaDiagram(false)}
           data-command="SchemaGraph"

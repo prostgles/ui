@@ -91,7 +91,6 @@ export function CloudStorageCredentialSelector({
         }
         title="Add cloud storage credential"
         positioning="center"
-        clickCatchStyle={{ opacity: 1 }}
         contentStyle={{ padding: 0 }}
         render={(popupClose) => (
           <SmartForm

@@ -6,7 +6,7 @@ import {
 import type { SVGifScene } from "./constants";
 import { saveSVGScreenshot } from "./saveSVGScreenshot";
 import type { Locator } from "@playwright/test";
-import type { SVGif } from "Testing";
+import { getDataLabel, type SVGif } from "Testing";
 
 export const getSceneUtils = (
   page: PageWIds,
@@ -33,7 +33,7 @@ export const getSceneUtils = (
       animations,
     };
     svgifScenes.push(scene);
-    await saveSVGScreenshot(page, sceneFileName, scene);
+    return saveSVGScreenshot(page, sceneFileName, scene);
   };
 
   const addSceneAnimation = async (
@@ -193,6 +193,14 @@ export const getSceneUtils = (
     addSceneAnimation,
     svgifScenes,
   };
+};
+
+/* Carry the Playwright target through to both exported SVGs. */
+export const labelTarget = async (target: Locator, label: string) => {
+  await target.evaluate((element, value) => {
+    element.dataset.label = value;
+  }, label);
+  return getDataLabel(label);
 };
 
 const moveCursorToElement = async (page: PageWIds, el: Locator) => {

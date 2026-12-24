@@ -72,7 +72,6 @@ export const EmailSMTPAndTemplateSetup = (props: P) => {
         </Btn>
       }
       className={className}
-      clickCatchStyle={{ opacity: 1 }}
       render={(pClose) => (
         <FlexCol className="ai-start">
           <p>

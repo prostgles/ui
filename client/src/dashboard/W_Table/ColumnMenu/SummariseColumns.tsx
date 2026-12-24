@@ -62,7 +62,7 @@ export const SummariseColumn = ({
           anchorEl={showPopup}
           positioning="beneath-left"
           onClose={() => setShowPopup(undefined)}
-          clickCatchStyle={{ opacity: 0 }}
+          clickCatchStyle={funcDef ? undefined : { opacity: 0 }}
           contentClassName="p-0"
           footerButtons={
             !funcDef ? undefined : (

@@ -24,7 +24,7 @@ export const JoinedRecordsSection = ({
   descendants: JoinedRecordsProps["tables"];
 }) => {
   return (
-    <FlexCol className=" px-1 pb-1 pt-p5 " data-command="JoinedRecords.Section">
+    <FlexCol data-command="JoinedRecords.Section">
       <ErrorComponent
         error={section.error}
         variant="outlined"
@@ -93,8 +93,6 @@ const JoinedRecordsSectionCardList = (
     return getTableCardFieldConfigs({ table: s.table, tables, db, methods });
   }, [s.table, s.tableName, tablesToShow, tables, db, methods]);
 
-  const { count } = s;
-
   const noDataComponent = (
     <InfoRow
       className=" "
@@ -119,7 +117,6 @@ const JoinedRecordsSectionCardList = (
     </InfoRow>
   );
 
-  const limit = 20;
   if (isInsert) {
     if (!descendantInsertTables.includes(s.tableName)) {
       return null;
@@ -132,7 +129,6 @@ const JoinedRecordsSectionCardList = (
         methods={methods}
         table={s.table}
         tables={tables}
-        className="px-1"
         excludeNulls={true}
         onSuccess={onSuccess}
         data={nestedInsertData?.[s.tableName] ?? []}
@@ -148,26 +144,21 @@ const JoinedRecordsSectionCardList = (
   if (!fieldConfigs) return <Loading />;
 
   return (
-    <div className="flex-col gap-p25">
-      {count > 20 && <div className="text-2">Showing top {limit} records</div>}
-      <SmartCardList
-        key={s.path.join(".")}
-        db={db}
-        sql={sql}
-        tables={tables}
-        methods={methods}
-        tableName={s.tableName}
-        filter={s.joinFilter}
-        className="px-1"
-        onSuccess={onSuccess}
-        realtime={true}
-        excludeNulls={true}
-        showTopBar={false}
-        noDataComponent={noDataComponent}
-        noDataComponentMode="hide-all"
-        fieldConfigs={fieldConfigs}
-        bordered={true}
-      />
-    </div>
+    <SmartCardList
+      key={s.path.join(".")}
+      db={db}
+      sql={sql}
+      tables={tables}
+      methods={methods}
+      tableName={s.tableName}
+      filter={s.joinFilter}
+      onSuccess={onSuccess}
+      realtime={true}
+      excludeNulls={true}
+      showTopBar={false}
+      noDataComponent={noDataComponent}
+      noDataComponentMode="hide-all"
+      fieldConfigs={fieldConfigs}
+    />
   );
 };

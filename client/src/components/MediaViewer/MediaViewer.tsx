@@ -150,7 +150,6 @@ export const MediaViewer = (props: MediaViewerProps) => {
       {isFocused && (
         <Popup
           rootStyle={{ padding: 0, borderRadius: 0 }}
-          clickCatchStyle={{ opacity: 0.2 }}
           contentClassName="o-hidden p-0"
           onClose={() => {
             setIsFocused(false);

@@ -108,7 +108,6 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
             }}
             positioning="center"
             anchorEl={btnRef.current}
-            clickCatchStyle={{ opacity: 1 }}
           >
             <div className="ta-start font-18">
               Some of the MCP servers allowed for this chat are not configured.

@@ -27,14 +27,13 @@ export const UserManager = () => {
   } else {
     content = (
       <SmartCardList
-        className="w-fit as-center"
+        className="w-full max-w-700 as-center"
         db={dbs}
         sql={dbsSql}
         methods={dbsMethodSchema}
-        title={t.Users["Prostgles UI users"]}
+        title={t.App.Users}
         tableName="users"
         tables={dbsTables}
-        flat={false}
         showTopBar={true}
         showEdit={true}
         realtime={true}

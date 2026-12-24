@@ -84,7 +84,6 @@ export const MCPServerConfigEditor = (props: MCPServerConfigProps) => {
       rootStyle={{
         maxWidth: "min(600px, 100vw)",
       }}
-      clickCatchStyle={{ opacity: 1 }}
       contentClassName="p-1"
       footerButtons={[
         {

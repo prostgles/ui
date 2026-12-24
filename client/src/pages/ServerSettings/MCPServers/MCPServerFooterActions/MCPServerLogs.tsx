@@ -30,7 +30,6 @@ export const MCPServerLogs = ({
           </Btn>
         }
         onClickClose={false}
-        clickCatchStyle={{ opacity: 1 }}
       >
         <CodeEditor
           language={"bash"}

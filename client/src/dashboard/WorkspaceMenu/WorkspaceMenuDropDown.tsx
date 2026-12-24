@@ -24,6 +24,7 @@ export const WorkspaceMenuDropDown = (props: WorkspaceMenuContentProps) => {
         marginRight: "1em",
       }}
       positioning="beneath-left"
+      clickCatchStyle={{ opacity: 0 }}
       button={(onClick) => (
         <Btn
           onClick={onClick}

@@ -1,11 +1,14 @@
 import { fromEntries, getEntries } from "@common/utils";
 import { SVG_NAMESPACE } from "../domToSVG";
 import type { SVGScreenshotNodeType } from "../domToThemeAwareSVG";
+import { hasNamedAnimation } from "../utils/copyAnimationStylesToSvg";
 import type { getWhatToRenderOnSVG } from "../utils/getWhatToRenderOnSVG";
 import { addSpecificBorders, roundedRectPath } from "./bgAndBorderToSVG";
 import type { SVGNodeLayout } from "./elementToSVG";
 import { getBoxShadowAsDropShadow } from "./shadowToSVG";
-export const BORDER_ELEMENT_TYPES = ["rect", "path", "line"] as const;
+
+const BORDER_ELEMENT_TYPES = ["rect", "path", "line"] as const;
+export const BORDER_ELEMENT_SELECTOR = BORDER_ELEMENT_TYPES.join(",");
 
 export const rectangleToSVG = (
   g: SVGGElement,
@@ -81,11 +84,10 @@ export const rectangleToSVG = (
     getPath().path.setAttribute("fill", background);
   }
 
-  if (style.animation) {
+  if (hasNamedAnimation(style)) {
     getPath().path.style.animation = style.animation;
   }
 
-  // TODO: shadow and border must be drawn outside the overflow clip path
   if (shadow) {
     getPath().path.style.filter = shadow.filter;
   }
@@ -93,7 +95,6 @@ export const rectangleToSVG = (
   if (border) {
     const { outline } = border;
     if (outline) {
-      // TODO: outline  must be drawn outside the overflow clip path
       const outlineNode = getPath().path.cloneNode(
         true,
       ) as SVGScreenshotNodeType;
@@ -113,7 +114,8 @@ export const rectangleToSVG = (
     }
   }
 
-  return _path;
+  /* Keep transparent overlays in the SVG until setBackdropFilters runs. */
+  return backdropFilter ? getPath() : _path;
 };
 
 const getRectanglePath = (

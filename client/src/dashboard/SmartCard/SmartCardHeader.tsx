@@ -25,7 +25,7 @@ export const SmartCardHeader = ({
 }) => {
   if (heading) {
     return (
-      <FlexRow className="SmartCardHeader f-1 min-w-0 gap-p75 ta-left">
+      <FlexRow className="SmartCardHeader f-1 min-w-0 ai-start gap-p75">
         <div className="SmartCardIcon p-p5">
           <SvgIcon icon={heading.icon} />
         </div>
@@ -37,7 +37,7 @@ export const SmartCardHeader = ({
             {heading.title}
           </h4>
           {heading.subtitle && (
-            <div className="m-0 font-14 font-normal text-1">
+            <div className="RecordSummary_subHeader m-0 font-14 font-normal text-1">
               {heading.subtitle}
             </div>
           )}

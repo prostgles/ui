@@ -45,12 +45,10 @@ export const PdfViewerAnnotations = ({
         { key: "id", asc: true },
       ]}
       realtime={!!prgl.db[tableName]?.subscribe}
-      searchPlaceholder={({ count }) => `Search ${count} annotations...`}
+      title
       fixedControls={true}
       scrollToRow={scrollToAnnotation}
       showTopBar={{}}
-      flat={true}
-      bordered={false}
       onRowClick={({ id }) => onSelectAnnotation(id)}
       onRowHover={(annotation) => onHoverAnnotation(annotation?.id)}
       isRowSelected={({ id }) => id === selectedAnnotationId}
@@ -61,8 +59,7 @@ export const PdfViewerAnnotations = ({
       hoveredRowStyle={{
         backgroundColor: hoveredAnnotationColor ?? DEFAULT_ANNOTATION_COLOR,
       }}
-      className="PdfViewerAnnotations min-h-0 gap-0"
-      style={{ flex: 1, margin: 0, padding: 0 }}
+      className="PdfViewerAnnotations min-h-0 f-1"
       noDataComponent={
         <InfoRow color="info" variant="filled" className="m-p5">
           No annotations. Select text in the document to create one.

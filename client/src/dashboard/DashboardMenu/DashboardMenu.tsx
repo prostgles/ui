@@ -145,7 +145,6 @@ export const DashboardMenu = ({
           clickCatchStyle={{
             backdropFilter: "blur(1px)",
             background: "rgba(var(--text-color-0), 0.11)",
-            opacity: 1,
           }}
           contentStyle={{
             overflow: "hidden",

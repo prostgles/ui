@@ -122,6 +122,7 @@ export class ColorPicker extends React.Component<
             title={this.props.title ?? "Layer color"}
             anchorEl={anchorEl}
             positioning="beneath-left"
+            clickCatchStyle={{ opacity: 0 }}
             onClose={() => this.setState({ anchorEl: null })}
             contentClassName="p-1 flex-col gap-1"
           >

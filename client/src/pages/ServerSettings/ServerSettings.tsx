@@ -82,7 +82,6 @@ export const ServerSettings = ({ serverState }: ServerSettingsProps) => {
                   label: t.ServerSettings["Cloud credentials"],
                   content: (
                     <FlexCol className="p-1">
-                      {" "}
                       <InfoRow variant="naked" color="info" iconPath="">
                         Configure AWS S3 cloud credentials for file storage
                       </InfoRow>

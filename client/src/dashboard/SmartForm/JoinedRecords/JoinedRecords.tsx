@@ -2,11 +2,11 @@ import { type DetailedFilter } from "@common/filterUtils";
 import { FlexCol, FlexRow, classOverride } from "@components/Flex";
 import Loading from "@components/Loader/Loading";
 import { Section } from "@components/Section";
-import { SvgIcon } from "@components/SvgIcon";
 import { type AnyObject } from "prostgles-types";
 import React, { useEffect } from "react";
 import type { PrglCore } from "../../../App";
 import type { FieldConfig } from "../../SmartCard/SmartCard";
+import { getSmartCardListHeading } from "../../SmartCardList/SmartCardListHeading";
 import type { SmartFormProps } from "../SmartForm";
 import { ViewMoreSmartCardList } from "../SmartFormField/ViewMoreSmartCardList";
 import type { NewRow, NewRowDataHandler } from "../SmartFormNewRowDataHandler";
@@ -84,14 +84,18 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
       {isLoadingSections && <Loading variant="cover" />}
       {sections.map((section) => {
         const { label, path, count, table } = section;
-        const icon = table.icon;
+        const heading = getSmartCardListHeading({
+          table,
+          title: label,
+          totalRows: count,
+        });
         const onSuccess = () => {
           void sectionData.refreshSectionCount(section);
         };
         return (
           <Section
             key={path.join(".")}
-            className="trigger-hover "
+            className="trigger-hover"
             btnProps={{
               ["data-command"]: "JoinedRecords.SectionToggle",
               ["data-key"]: path.join("."),
@@ -99,13 +103,11 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
             }}
             data-command="JoinedRecords.Section"
             data-key={path.join(".")}
-            titleIcon={icon && <SvgIcon icon={icon} />}
+            titleIcon={heading.headerIcon}
             title={
-              <FlexRow data-key={path.join(".")}>
-                <div>{label}</div>
-                <div className="text-2" style={{ fontWeight: "normal" }}>
-                  {count}
-                </div>
+              <FlexRow className="min-w-0 gap-p5" data-key={path.join(".")}>
+                {heading.title}
+                {heading.titleSuffix}
               </FlexRow>
             }
             titleRightContent={

@@ -109,7 +109,8 @@ export type SmartCardProps<T extends AnyObject = AnyObject> = Pick<
   Prgl,
   "db" | "tables" | "methods" | "sql"
 > &
-  Pick<SmartCardListProps<T>, "tableName" | "tables" | "bordered" | "flat"> & {
+  Pick<SmartCardListProps<T>, "tableName" | "tables"> & {
+    flat?: boolean;
     defaultData: T;
     fullData: {
       rows: T[];
@@ -185,6 +186,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
     showViewEditBtn = true,
     enableInsert = true,
     cardMode = "details",
+    flat = cardMode === "summary",
   } = props;
 
   const [variant, setVariant] = useState(props.variant ?? DEFAULT_VARIANT);
@@ -193,7 +195,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
   if (!parsedFields) {
     return <Loading />;
   }
-  const { cardColumns, fieldConfigsWithColumns } = parsedFields;
+  const { fieldConfigsWithColumns } = parsedFields;
   const table = props.tables.find((table) => table.name === props.tableName);
   const cardActions =
     table &&
@@ -234,8 +236,7 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
       {...props}
       enableInsert={enableInsert}
       showViewEditBtn={showViewEditBtn}
-      cardColumns={cardColumns}
-      defaultData={defaultData}
+      table={table}
       inline={showHeaderControls}
     />
   );
@@ -316,11 +317,12 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
       style={{
         padding: 0,
         ...style,
-        ...((props.flat ?? summaryRow) && {
+        ...(flat && {
           width: "100%",
           boxShadow: "none",
-          border: props.bordered ? "1px solid var(--b-color)" : 0,
-          borderBottom: "1px solid var(--b-color)",
+          borderRadius: 0,
+          borderColor: "var(--b-color)",
+          borderWidth: fullData.index ? "1px 0 0" : 0,
         }),
       }}
     >
@@ -342,10 +344,10 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
         <CardActionColumnsContext.Provider value={cardActions}>
           <ScrollFade
             className={classOverride(
-              `SmartCardContent o-auto f-1 min-w-0 min-h-0 gap-p5 parent-hover ${variantClass}`,
+              `SmartCardContent o-auto f-1 min-w-0 min-h-0 gap-card-fields parent-hover ${variantClass}`,
               contentClassname,
             )}
-            style={{ columnGap: "1em", ...contentStyle }}
+            style={contentStyle}
           >
             {!showHeaderControls && header}
             {props.children}
@@ -359,6 +361,8 @@ export const SmartCard = <T extends AnyObject>(props: SmartCardProps<T>) => {
               {rowFooter}
               {bodyActions}
             </FlexRowWrap>
+          : cardMode === "summary" && rowFooter ?
+            <div className="px-1 pb-p75">{rowFooter}</div>
           : rowFooter}
         </CardActionColumnsContext.Provider>
       </div>

@@ -33,7 +33,6 @@ export const AskLLMAccessControl = ({
           positioning="center"
           title="Allow chatting with AI assistant"
           onClickClose={false}
-          clickCatchStyle={{ opacity: 1 }}
           contentClassName="flex-col p-2 gap-1"
           data-command="AskLLMAccessControl"
           button={

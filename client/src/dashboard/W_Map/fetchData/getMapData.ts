@@ -3,7 +3,7 @@ import type {
   DBSchemaTableWJoins,
   MapLinkOptions,
 } from "../../Dashboard/dashboardUtils";
-import { getTableIdentityColumnGroups } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
+import { getTableIdentityColumnGroups } from "@common/getTableIdentityColumnGroups";
 import { isGeoCol } from "../../W_Table/TableMenu/getChartCols";
 import type { LayerTable } from "../W_Map";
 
@@ -71,12 +71,14 @@ export const getMapKeyColumns = (
   table: DBSchemaTableWJoins,
   projected?: Set<string>,
 ) => {
-  const groups = getTableIdentityColumnGroups(table).filter((group) =>
-    group.every(
-      (column) =>
-        !isGeoCol(column) && (!projected || projected.has(column.name)),
-    ),
-  );
+  const groups = getTableIdentityColumnGroups(table)
+    .map(({ columns }) => columns)
+    .filter((group) =>
+      group.every(
+        (column) =>
+          !isGeoCol(column) && (!projected || projected.has(column.name)),
+      ),
+    );
   return (
     groups.find((group) => group.every((column) => column.is_pkey)) ??
     groups.find((group) => group.every((column) => !column.is_nullable)) ??

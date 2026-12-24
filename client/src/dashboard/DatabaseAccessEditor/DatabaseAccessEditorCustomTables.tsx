@@ -44,7 +44,6 @@ export const DatabaseAccessEditorCustomTables = ({
           tables={tables}
           positioning="center"
           onClosePopup={() => setShowTable(undefined)}
-          clickCatchStyle={{ opacity: 1 }}
         />
       )}
       <SearchList

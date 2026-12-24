@@ -34,7 +34,6 @@ export const ChatSpeechSetup = ({
       positioning="above-center"
       contentClassName="p-1 gap-1"
       anchorEl={anchorEl}
-      clickCatchStyle={{ opacity: 1 }}
     >
       <Select
         label={"Speech mode"}

@@ -255,7 +255,7 @@ export const PdfViewerSearch = ({
 
   return (
     <FlexRow
-      className="pdf-viewer-search gap-p25 p-p25 b b-color rounded focus-border"
+      className="pdf-viewer-search gap-0 b b-color rounded focus-border"
       role="search"
       aria-label="Search PDF text"
     >
@@ -267,7 +267,7 @@ export const PdfViewerSearch = ({
       />
       <Input
         ref={inputRef}
-        className="pdf-viewer-search__input"
+        className="pdf-viewer-search__input f-1"
         type="search"
         value={query}
         disabled={disabled}
@@ -282,12 +282,7 @@ export const PdfViewerSearch = ({
           }
         }}
       />
-      <FlexRow
-        className="gap-0"
-        style={{
-          visibility: query ? "visible" : "hidden",
-        }}
-      >
+      <FlexRow className={query ? "gap-0" : "hidden"}>
         <span className="pdf-viewer-search__count" aria-live="polite">
           {`${matches.length ? activeMatchIndex + 1 : 0}/${matches.length}`}
         </span>

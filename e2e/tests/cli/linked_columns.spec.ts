@@ -756,6 +756,16 @@ test("linked column cells open filtered aggregates and linked records", async ({
     "JoinedRecords.SectionToggle",
   );
   await expect(tasksSectionToggle).toHaveText("Tasks3");
+  /* A narrow section truncates the label while keeping the count visible. */
+  await tasksSectionToggle.evaluate((button) => {
+    button.style.maxWidth = "100px";
+  });
+  await expect(
+    tasksSectionToggle.getByRole("status", { name: "Record count" }),
+  ).toBeInViewport({ ratio: 1 });
+  await tasksSectionToggle.evaluate((button) => {
+    button.style.removeProperty("max-width");
+  });
   await tasksSection.hover();
   await tasksSection.getByTestId("JoinedRecords.AddRow").click();
   const insertedTaskForm = page.locator(
@@ -793,35 +803,62 @@ test("linked column cells open filtered aggregates and linked records", async ({
   await expect(aggregatePopup).toContainText("Open one");
   await expect(aggregatePopup).toContainText("Open two");
   await expect(aggregatePopup).not.toContainText("Closed one");
-  /* Multi-record popups keep controls in the title and wrap filters above bordered cards. */
+  /* Collapsing search hides the controls while keeping the linked records filtered. */
   const aggregateHeader = page.getByTestId("Popup.header").last();
+  await expect(
+    aggregateHeader.getByRole("status", { name: "Record count" }),
+  ).toHaveText("2");
   await expect(
     aggregateHeader.getByTestId("dashboard.window.rowInsertTop"),
   ).toHaveCount(0);
-  await expect(aggregateHeader.locator(".SmartSearch input")).toBeVisible();
+  const filterToggle = aggregateHeader.getByTestId(
+    "SmartCardList.toggleFilterBar",
+  );
+  const searchInput = aggregateHeader.locator(".SmartSearch input");
+  const aggregateFilters = aggregatePopup
+    .getByTestId("GroupedFilterControl")
+    .first();
   const sortButton = aggregateHeader.getByRole("button", {
     name: "Sort by...",
     exact: true,
   });
+  await expect(filterToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(filterToggle.locator("svg.text-action")).toBeVisible();
+  await expect(searchInput).toBeHidden();
+  await expect(sortButton).toBeHidden();
+  await expect(aggregateFilters).toBeHidden();
+  await filterToggle.click();
+  await expect(searchInput).toBeFocused();
   await expect(sortButton).toBeVisible();
   await expect(sortButton).toHaveClass(/btn-icon/);
   const sortBounds = await sortButton.boundingBox();
+  const searchBounds = await searchInput.boundingBox();
+  const toggleBounds = await filterToggle.boundingBox();
   const fullscreenBounds = await aggregateHeader
     .getByTestId("Popup.toggleFullscreen")
     .boundingBox();
   const closeBounds = await aggregateHeader
     .getByTestId("Popup.close")
     .boundingBox();
-  expect(sortBounds).toBeTruthy();
-  expect(fullscreenBounds).toBeTruthy();
-  expect(closeBounds).toBeTruthy();
-  expect(fullscreenBounds!.x - sortBounds!.x - sortBounds!.width).toBeCloseTo(
-    closeBounds!.x - fullscreenBounds!.x - fullscreenBounds!.width,
+  assert.ok(
+    sortBounds &&
+      searchBounds &&
+      toggleBounds &&
+      fullscreenBounds &&
+      closeBounds,
+  );
+  expect(sortBounds.x + sortBounds.width).toBeLessThanOrEqual(searchBounds.x);
+  expect(searchBounds.x + searchBounds.width).toBeLessThanOrEqual(
+    toggleBounds.x,
+  );
+  expect(searchBounds.y + searchBounds.height / 2).toBeCloseTo(
+    toggleBounds.y + toggleBounds.height / 2,
     0,
   );
-  const aggregateFilters = aggregatePopup
-    .getByTestId("GroupedFilterControl")
-    .first();
+  expect(fullscreenBounds.x - toggleBounds.x - toggleBounds.width).toBeCloseTo(
+    closeBounds.x - fullscreenBounds.x - fullscreenBounds.width,
+    0,
+  );
   await expect(aggregateFilters.locator(".SmartSearch")).toHaveCount(0);
   await expect(aggregateFilters.getByTestId("FilterWrapper")).toHaveCount(0);
   const statusFilter = aggregateFilters.getByRole("button", {
@@ -848,10 +885,19 @@ test("linked column cells open filtered aggregates and linked records", async ({
   await expect(statusFilter).toBeVisible();
   await expect(aggregateFilters).toHaveCSS("flex-direction", "row");
   await expect(aggregateFilters).toHaveCSS("flex-wrap", "wrap");
+  await filterToggle.click();
+  await expect(aggregateFilters).toBeHidden();
+  await expect(searchInput).toBeHidden();
+  await expect(sortButton).toBeHidden();
+  /* Only adjacent cards have a divider. */
+  const aggregateList = aggregatePopup.getByTestId("SmartCardList");
+  const aggregateCards = aggregateList.locator(".SmartCard");
+  await expect(aggregateList).toHaveCSS("padding", "0px");
+  await expect(aggregateCards).toHaveCount(2);
+  await expect(aggregateCards.first()).toHaveCSS("border-width", "0px");
+  await expect(aggregateCards.last()).toHaveCSS("border-width", "1px 0px 0px");
   /* Linked cards inherit title/chip styles, show summary fields and open the row editor. */
-  const openCard = aggregatePopup
-    .locator(".SmartCard")
-    .filter({ hasText: "Open one" });
+  const openCard = aggregateCards.filter({ hasText: "Open one" });
   await expect(openCard.getByText("Open one", { exact: true })).toHaveCSS(
     "font-weight",
     "700",
@@ -863,12 +909,11 @@ test("linked column cells open filtered aggregates and linked records", async ({
   ).toHaveCSS("background-color", "rgb(219, 234, 254)");
   await expect(openCard.locator("label")).toHaveText(["Due"]);
   await expect(openCard).not.toContainText("user_id");
-  await expect(openCard).toHaveCSS("border-radius", "16px");
+  await expect(openCard).toHaveCSS("border-radius", "0px");
   await expect(openCard.locator(".SmartCardHeaderRow")).toHaveCSS(
     "padding-top",
     "20px",
   );
-  await expect(openCard).toHaveCSS("border-width", "1px");
   await openCard.getByRole("button", { name: "Open one", exact: true }).click();
   const taskDetails = page.getByTestId("Popup.content").last();
   await expect(taskDetails.locator(".SmartCard")).toHaveCount(1);
@@ -931,6 +976,7 @@ test("linked column cells open filtered aggregates and linked records", async ({
   await aggregateButtons.nth(1).click();
   await expect(aggregatePopup).toContainText("Closed one");
   await expect(aggregatePopup).not.toContainText("Open one");
+  await expect(aggregateCards).toHaveCSS("border-width", "0px");
   await page.getByTestId("Popup.close").last().click();
 
   const taskButtons = alice
@@ -1867,10 +1913,9 @@ test("cards align header controls and wrap content-sized actions only when space
     );
     expect(Math.abs(summaryActionBox.y - editBox.y)).toBeLessThan(4);
     /* Refreshing a card must preserve its open row editor through header transitions. */
-    const listSortButton = page
-      .getByTestId("Popup.header")
-      .first()
-      .locator("button.select-button");
+    const listHeader = page.getByTestId("Popup.header").first();
+    await listHeader.getByTestId("SmartCardList.toggleFilterBar").click();
+    const listSortButton = listHeader.locator("button.select-button");
     await summary.getByTestId("SmartCard.viewEditRow").click();
     const rowEditor = page.getByTestId("SmartForm").last();
     const nameInput = rowEditor.getByRole("textbox", {

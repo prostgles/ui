@@ -1,5 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { MAX_ALERT_RECORDS } from "@common/alertRecords";
+import type { SchemaConfig } from "@prostgles/app";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { startMockSMTPServer } from "../mockSMTPServer";
 import { expect, test } from "../utils/fixtures";
@@ -1055,7 +1057,138 @@ module.exports.alerts.channels = Object.fromEntries(["first", "second"].map(chan
   }
 });
 
+test("CLI in-app alert records keep composite keys and scope search to the delivered rows", async ({
+  page,
+}) => {
+  const channel = "inbox";
+  const ruleKey = "slots";
+  const config = {
+    id: "alert-records-e2e",
+    tableConfig: {
+      records: {
+        columns: {
+          account_id: "integer NOT NULL",
+          slot: "integer NOT NULL",
+          title: "text NOT NULL",
+        },
+        constraints: { records_pk: "PRIMARY KEY (account_id, slot)" },
+      },
+    },
+    alerts: {
+      channels: { [channel]: { type: "inApp" } },
+      rules: {
+        [ruleKey]: {
+          name: "Account slots",
+          enabled: false,
+          schedule: { cron: "0 0 1 1 *", timezone: "UTC" },
+          userFilter: { type: "admin" },
+          channels: [channel],
+          query: {
+            table: "records",
+            filter: { $and: [] },
+            select: { title: 0 },
+          },
+          template: { title: "Slots", body: "{{rows.length}} slots", data: {} },
+        },
+      },
+    },
+  } satisfies SchemaConfig;
+  const deployment = await createTestDeployment({
+    configId: config.id,
+    configPath: createConfigTestProject(
+      config,
+      test.info().outputPath("config"),
+    ),
+  });
+  try {
+    const admin = await deployment.connectProjectAs("admin");
+    const { db: state } = await deployment.connectStateAs("admin");
+    const records = admin.db.records!;
+    const rule = await admin.db.alerts!.findOne!({ config_key: ruleKey });
+    const alertId: unknown = rule?.id;
+    if (typeof alertId !== "string") {
+      throw new Error("Missing configured alert");
+    }
+    const send = () => admin.methods!.sendTestAlert!({ alertId, channel });
+    await records.insertMany!(
+      Array.from({ length: MAX_ALERT_RECORDS }, (_, slot) => ({
+        account_id: 7,
+        slot,
+        title: slot ? `Slot ${slot}` : "Original evidence",
+      })),
+    );
+    await send();
+    await expect
+      .poll(() =>
+        state.alerts!.count({ message: `${MAX_ALERT_RECORDS} slots` }),
+      )
+      .toBe(1);
+
+    /* A larger delivery keeps the full count without storing any record keys. */
+    await records.insert!({ account_id: 7, slot: -1, title: "New evidence" });
+    await send();
+    await expect
+      .poll(() =>
+        state.alerts!.findOne(
+          { message: `${MAX_ALERT_RECORDS + 1} slots` },
+          { select: ["data"] },
+        ),
+      )
+      .toEqual({ data: { recordLimit: MAX_ALERT_RECORDS } });
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    await page.getByRole("button", { name: "Alerts", exact: true }).click();
+    const panel = page.getByTestId("Alerts");
+    await expect(panel).toContainText(
+      `up to ${MAX_ALERT_RECORDS.toLocaleString("en-US")} matches`,
+    );
+    await panel.getByRole("button", { name: "View records" }).click();
+
+    /* Filtering from page two returns to the first page of the original set. */
+    const dialog = page.getByRole("dialog").last();
+    const header = dialog.getByTestId("Popup.header");
+    const recordCount = header.getByRole("status", { name: "Record count" });
+    await dialog.getByTestId("Pagination.nextPage").click();
+    await expect(dialog.getByTestId("Pagination.page")).toHaveValue("2");
+    await expect(recordCount).toHaveText(
+      MAX_ALERT_RECORDS.toLocaleString("en-US"),
+    );
+    await header.getByTestId("SmartCardList.toggleFilterBar").click();
+    const search = header.locator(".SmartSearch input");
+    await search.fill("evidence");
+    const suggestions = dialog.getByTestId("SearchList.List");
+    await expect(suggestions).toContainText("Original evidence");
+    await expect(suggestions).not.toContainText("New evidence");
+    await search.press("Enter");
+    const card = dialog.locator(".SmartCard");
+    await expect(card).toHaveCount(1);
+    await expect(recordCount).toHaveText("1");
+    await expect(search).toBeFocused();
+    await expect(card).toContainText("Original evidence");
+
+    /* Editing slot zero must leave other slots intact and refresh the card. */
+    await card.getByTestId("SmartCard.viewEditRow").click();
+    const form = page.getByTestId("SmartForm");
+    await form.locator('[data-key="title"] input').fill("Updated evidence");
+    await form.getByTestId("SmartForm.update").click();
+    await page.getByTestId("SmartForm.update.confirm").click();
+    await expect(form).toBeHidden();
+    await expect(card).toContainText("Updated evidence");
+    expect(await records.count!({ title: "Updated evidence" })).toBe(1);
+    await card.getByTestId("SmartCard.viewEditRow").click();
+    await form.getByTestId("SmartForm.delete").click();
+    await page.getByTestId("SmartForm.delete.confirm").click();
+    await expect(form).toBeHidden();
+    await expect(dialog).toContainText("No records available");
+    await expect(recordCount).toHaveText("0");
+    expect(await records.count!()).toBe(MAX_ALERT_RECORDS);
+  } finally {
+    await deployment.dispose();
+  }
+});
+
 test("CLI in-app alerts share the bell, isolate recipients and retain read state", async ({
+  browser,
   page,
 }) => {
   const configPath = createConfigTestProject(
@@ -1085,6 +1218,7 @@ test("CLI in-app alerts share the bell, isolate recipients and retain read state
           planning: {
             name: "Planning reminders",
             enabled: false,
+            deduplicate: { key: ["title"], for: "24h" },
             query: {
               table: "records",
               filter: { $and: [] },
@@ -1176,6 +1310,7 @@ module.exports.tableHooks = {
     expect(admin.db.email_outbox).toBeUndefined();
     await admin.db.records!.insertMany!([
       { owner: aliceId, title: "Alice <evidence>" },
+      { owner: aliceId, title: "Alice <evidence>" },
       { owner: bobId, title: "Bob's evidence" },
     ]);
     /* A serialized CLI rule serves all users matching its filter. */
@@ -1187,6 +1322,7 @@ module.exports.tableHooks = {
     const deliveryFilter = { alert_id: { $in: alertIds } };
     for (const alert of alerts) {
       expect(alert.definition).toEqual({
+        deduplicate: { key: ["title"], for: "24h" },
         query: { table: "records", filter: { $and: [] }, select: ["title"] },
         template: {
           title: "Planning reminder",
@@ -1204,9 +1340,12 @@ module.exports.tableHooks = {
     await page.goto(deployment.dashboardUrl);
     await page.getByRole("button", { name: "Alerts", exact: true }).click();
     const panel = page.getByTestId("Alerts");
+    const header = panel.getByTestId("Popup.header");
+    const headerCount = header.getByRole("status", { name: "Record count" });
     await expect(
       panel.getByText("No unread notifications", { exact: true }),
     ).toBeVisible();
+    await expect(headerCount).toHaveText("0");
     /* The shared bell shows admin system notices and supports marking them read. */
     const systemNotification = await stateAdmin.db.alerts!.insert(
       {
@@ -1220,6 +1359,7 @@ module.exports.tableHooks = {
     await expect(
       panel.getByText("System warning", { exact: true }),
     ).toBeVisible();
+    await expect(headerCount).toHaveText("1");
     const connectionDetailsHref =
       "/connection-config/in-app-alerts-e2e?section=details";
     await expect(
@@ -1231,25 +1371,54 @@ module.exports.tableHooks = {
     await expect(
       panel.getByText("No unread notifications", { exact: true }),
     ).toBeVisible();
+    await expect(headerCount).toHaveText("0");
+    await header.getByRole("button", { name: "Read", exact: true }).click();
+    await expect(headerCount).toHaveText("1");
     expect(await alice.db.alerts!.count({ id: systemNotification.id })).toBe(0);
     /* Admins manage rules and delivery history from the same panel. */
     await panel.getByText("Rules", { exact: true }).click();
     await expect(
       panel.getByText("Planning reminders", { exact: true }).first(),
     ).toBeVisible();
+    await expect(headerCount).toHaveText(String(alerts.length));
     await expect(
       panel.getByRole("heading", { name: "Alert recipients" }),
     ).toHaveCount(0);
+    await header.getByTestId("SmartCardList.toggleFilterBar").click();
+    const ruleSearch = header.locator(".SmartSearch input");
+    await ruleSearch.fill("No matching rule");
+    await ruleSearch.press("Enter");
+    await expect(headerCount).toHaveText("0");
     await panel.getByText("Delivery history", { exact: true }).click();
     await expect(
       panel.getByText("No deliveries yet", { exact: true }),
     ).toBeVisible();
+    await expect(headerCount).toHaveText("0");
+
+    /* Bob receives the banner above an open dialog without losing his unread alert. */
+    const bobPage = await browser.newPage({
+      storageState: deployment.storageStateAs("bob"),
+    });
+    await bobPage.clock.install();
+    await bobPage.goto(deployment.dashboardUrl);
+    await bobPage.getByRole("button", { name: "Alerts", exact: true }).click();
+    const bobPanel = bobPage.getByTestId("Alerts");
+    await expect(bobPanel).toContainText("No unread notifications");
 
     /* Retrying a failed success update creates only one notification per recipient. */
     await admin.db.reminders!.update!(
       { id: { $in: alertIds } },
       { enabled: true },
     );
+    const banner = bobPage.getByRole("status", { name: "New alert" });
+    await expect(banner).toContainText("Bob's evidence", { timeout: 45_000 });
+    await banner
+      .getByRole("button", { name: "Dismiss alert" })
+      .click({ trial: true });
+    await bobPage.clock.fastForward(7000);
+    await expect(banner).toBeHidden();
+    await expect(bobPanel).toContainText("Bob's evidence");
+    await bobPage.close();
     await expect
       .poll(
         () =>
@@ -1300,6 +1469,7 @@ module.exports.tableHooks = {
       .getByTitle("Open Jobs", { exact: true })
       .first();
     await expect(deliveryJobButton).toBeVisible();
+    await expect(headerCount).toHaveText(String(deliveries.length));
     await deliveryJobButton.click();
     await expect(
       page
@@ -1320,6 +1490,7 @@ module.exports.tableHooks = {
     await expect(
       alicePanel.getByText("Alice <evidence>", { exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole("status", { name: "New alert" })).toBeHidden();
     await expect(
       alicePanel.getByRole("link", { name: "Go to issue" }),
     ).toHaveAttribute("href", connectionDetailsHref);
@@ -1330,6 +1501,33 @@ module.exports.tableHooks = {
       alicePanel.getByText("Bob's evidence", { exact: true }),
     ).toHaveCount(0);
     await expect(alicePanel.getByText("Rules", { exact: true })).toHaveCount(0);
+    /* Only the original deduplicated record opens, even after edits and new matches. */
+    await admin.db.records!.update!(
+      { owner: aliceId },
+      { title: "Renamed evidence" },
+    );
+    await admin.db.records!.insert!({ owner: aliceId, title: "New evidence" });
+    const viewRecords = alicePanel.getByRole("button", {
+      name: "View records",
+    });
+    await viewRecords.click();
+    const recordsDialog = page.getByRole("dialog").last();
+    const cards = recordsDialog
+      .getByTestId("SmartCardList")
+      .locator(".SmartCard");
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText("Renamed evidence");
+    await recordsDialog.getByTestId("Popup.close").click();
+
+    /* The original ID no longer gives Alice access after ownership changes. */
+    await admin.db.records!.update!(
+      { title: "Renamed evidence" },
+      { owner: bobId },
+    );
+    await viewRecords.click();
+    await expect(recordsDialog).toContainText("No records available");
+    await recordsDialog.getByTestId("Popup.close").click();
+
     /* Read state is per recipient, survives reloads and can be reset to unread. */
     await alicePanel
       .getByRole("button", { name: "Mark as read", exact: true })
@@ -1361,6 +1559,7 @@ module.exports.tableHooks = {
     await expect(
       alicePanel.getByText("Alice <evidence>", { exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole("status", { name: "New alert" })).toBeHidden();
     /* Recipients can view delivery history without gaining access to its jobs. */
     await alicePanel.getByText("Delivery history", { exact: true }).click();
     await expect(

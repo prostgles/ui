@@ -16,7 +16,6 @@ export const AuthenticationNotificationPopup = ({
     <Popup
       data-command="AuthNotifPopup"
       onClose={onClose}
-      clickCatchStyle={{ opacity: 1 }}
       footerButtons={[
         {
           label: "OK",

@@ -135,7 +135,6 @@ export const JSONBSchemaArray = ({
           title={"Add new item"}
           anchorEl={newItem.anchorEl}
           positioning="beneath-left"
-          clickCatchStyle={{ opacity: 1 }}
           onClose={() => setNewItem(undefined)}
           footerButtons={[
             {

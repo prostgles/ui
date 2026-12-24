@@ -133,7 +133,9 @@ export const SearchListItems = forwardRef<
       data-command={props["data-command"]}
       data-key={props["data-key"]}
     >
-      {isSearch && !!renderedItems.length && <ClickCatchOverlay />}
+      {isSearch && !!renderedItems.length && (
+        <ClickCatchOverlay style={{ opacity: 0 }} />
+      )}
       <FlexCol
         className={
           "f-1 max-h-fit min-h-0 min-w-0 rounded-b" +
