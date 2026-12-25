@@ -1,19 +1,21 @@
-import type { DB } from "prostgles-server/dist/initProstgles";
-import { PRGL_PASSWORD, PRGL_USERNAME } from "../envVars";
-import type { DBS, Users } from "..";
+import { USER_TYPES } from "@common/authTypesAndConstants";
+import { envNames } from "@common/envNames";
 import {
   ELECTRON_USER_AGENT,
   PASSWORDLESS_ADMIN_USERNAME,
 } from "@common/OAuthUtils";
-import { getPasswordHash } from "../authConfig/authUtils";
-import { getElectronConfig } from "../electronConfig";
-import { makeSession } from "../authConfig/sessionUtils";
 import { YEAR } from "@common/utils";
+import type { DB } from "prostgles-server/dist/initProstgles";
+import type { DBS, Users } from "..";
+import { makeSession } from "../authConfig/sessionUtils";
+import { getElectronConfig } from "../electronConfig";
+import { adminPassword, adminUsername } from "../envVars";
+import { getPasswordHash } from "@src/authConfig/authUtils";
 
 const EMPTY_PASSWORD = "";
 
 const NoInitialAdminPasswordProvided = Boolean(
-  !PRGL_USERNAME || !PRGL_PASSWORD,
+  !adminUsername || !adminPassword,
 );
 export const activePasswordlessAdminFilter = {
   username: PASSWORDLESS_ADMIN_USERNAME,
@@ -41,8 +43,9 @@ export const getPasswordlessAdmin = async (
  *
  */
 export const initUsers = async (db: DBS, _db: DB) => {
-  let username = PRGL_USERNAME,
-    password = PRGL_PASSWORD;
+  let username = adminUsername,
+    password = adminPassword;
+
   if (NoInitialAdminPasswordProvided) {
     username = PASSWORDLESS_ADMIN_USERNAME;
     password = EMPTY_PASSWORD;
@@ -54,7 +57,7 @@ export const initUsers = async (db: DBS, _db: DB) => {
   if (!(await db.users.count({ username }))) {
     if (NoInitialAdminPasswordProvided) {
       console.warn(
-        `PRGL_USERNAME or PRGL_PASSWORD missing. Creating a passwordless admin user: ${username}`,
+        `${envNames.adminUsername} or ${envNames.adminPassword} missing. Creating a passwordless admin user: ${username}`,
       );
     }
 
@@ -63,7 +66,7 @@ export const initUsers = async (db: DBS, _db: DB) => {
         {
           username,
           password,
-          type: "admin",
+          type: USER_TYPES.ADMIN,
           passwordless_admin: Boolean(NoInitialAdminPasswordProvided),
         },
         { returning: "*" },
@@ -74,7 +77,7 @@ export const initUsers = async (db: DBS, _db: DB) => {
           id: initialAdmin.id,
         },
         {
-          password: password && getPasswordHash(initialAdmin, password),
+          password: getPasswordHash(initialAdmin, password),
           status: "active",
         },
       );
@@ -93,7 +96,9 @@ export const initUsers = async (db: DBS, _db: DB) => {
   const electron = getElectronConfig();
   if (electron?.isElectron) {
     const user = await getPasswordlessAdmin(db);
-    if (!user) throw `Unexpected: Electron passwordless_admin misssing`;
+    if (!user) {
+      throw `Unexpected: Electron passwordless_admin misssing`;
+    }
     await db.sessions.delete({});
     await makeSession(
       user,

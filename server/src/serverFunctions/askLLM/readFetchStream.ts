@@ -36,7 +36,6 @@ export const readFetchStream = async (response: Response) => {
   const decoder = new TextDecoder();
   let buffer = "";
   try {
-    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;

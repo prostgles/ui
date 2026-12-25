@@ -1,8 +1,6 @@
 import React from "react";
-import { isDefined } from "src/utils/utils";
 
 export const getSearchListMatchAndHighlight = (args: {
-  ranking?: number;
   term: string;
   text: string;
   key?: any;
@@ -13,7 +11,6 @@ export const getSearchListMatchAndHighlight = (args: {
   rootStyle?: React.CSSProperties;
 }): { node: React.ReactNode; rank: number } => {
   const getNode = (r: {
-    ranking?: number;
     term: string;
     text: string;
     key?: any;
@@ -49,7 +46,7 @@ export const getSearchListMatchAndHighlight = (args: {
         strm = matchCase ? term : term.toLowerCase();
       let idx = lbl.indexOf(strm);
 
-      rank = r.ranking ?? idx;
+      rank = idx === -1 ? Infinity : idx;
       if (idx > -1) {
         let prevLines: string[] | undefined;
         let nextLines: string[] | undefined;
@@ -108,8 +105,6 @@ export const getSearchListMatchAndHighlight = (args: {
             )}
           </div>
         );
-      } else {
-        rank = Infinity;
       }
     }
 
@@ -130,9 +125,8 @@ export const getSearchListMatchAndHighlight = (args: {
     style,
     subLabelStyle,
     rootStyle,
-    ranking,
   } = args;
-  const titleNode = getNode({ term, text, key, matchCase, style, ranking });
+  const titleNode = getNode({ term, text, key, matchCase, style });
 
   const result = titleNode;
   if (subLabel) {
@@ -150,9 +144,8 @@ export const getSearchListMatchAndHighlight = (args: {
         {subTitleNode.node}
       </div>
     );
-    let rank = ranking ?? Math.min(titleNode.rank, subTitleNode.rank + 5);
-    if (isDefined(ranking)) {
-    } else if (titleNode.rank !== Infinity && subTitleNode.rank !== Infinity) {
+    let rank = Math.min(titleNode.rank, subTitleNode.rank + 5);
+    if (titleNode.rank !== Infinity && subTitleNode.rank !== Infinity) {
       rank /= 2;
     }
 

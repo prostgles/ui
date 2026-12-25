@@ -7,9 +7,9 @@ import { FlexRow } from "@components/Flex";
 import PopupMenu from "@components/PopupMenu";
 import Btn from "@components/Btn";
 import { MapOSMQuery } from "../W_Map/controls/MapOSMQuery";
-import type { Extent } from "../Map/DeckGLMap";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { SvgIcon } from "@components/SvgIcon";
+import type { Extent } from "@common/ColumnConfig/mapConstants";
 
 export const defaultWorldExtent: Extent = [-180, -90, 180, 90];
 
@@ -33,14 +33,20 @@ export const AddChartLayer = (props: MapLayerManagerProps) => {
           return chartCols.map((c) => ({
             key: `${t.name}.${c.name}`,
             tableName: t.name,
+            tableLabel: t.label || t.name,
             column: c.name,
+            columnLabel: c.label || c.name,
             icon: t.icon,
           }));
         }
         return undefined;
       })
       .filter(isDefined)
-      .sort((a, b) => a.key.localeCompare(b.key));
+      .sort(
+        (a, b) =>
+          a.tableLabel.localeCompare(b.tableLabel) ||
+          a.columnLabel.localeCompare(b.columnLabel),
+      );
   }, [tables, isMap]);
 
   return (
@@ -55,8 +61,8 @@ export const AddChartLayer = (props: MapLayerManagerProps) => {
         }}
         fullOptions={chartTables.map((t) => ({
           key: t.key,
-          label: t.tableName,
-          subLabel: t.column,
+          label: t.tableLabel,
+          subLabel: t.columnLabel,
           leftContent: (
             <SvgIcon className="text-1" icon={t.icon || "Table"} size={20} />
           ),
@@ -92,7 +98,6 @@ export const AddChartLayer = (props: MapLayerManagerProps) => {
                   },
                 ],
               },
-              last_updated: undefined as unknown as string,
               user_id: undefined as unknown as string,
             })
             .catch((e) => {
@@ -129,7 +134,6 @@ export const AddChartLayer = (props: MapLayerManagerProps) => {
                     columns: [],
                     dataSource: { type: "osm", osmLayerQuery },
                   },
-                  last_updated: undefined as unknown as string,
                   user_id: undefined as unknown as string,
                 });
               }}

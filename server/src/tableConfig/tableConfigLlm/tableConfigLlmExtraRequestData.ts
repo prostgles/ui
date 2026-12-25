@@ -1,4 +1,4 @@
-import type { ColumnConfig } from "prostgles-server/dist/TableConfig/TableConfig";
+import type { ColumnConfig } from "prostgles-server/dist/TableConfig/TableConfigTypes";
 
 export const extraRequestData = {
   extra_headers: {
@@ -20,7 +20,6 @@ export const extraRequestData = {
         optional: true,
       },
       think: { type: "boolean", optional: true },
-      /* OpenRouter */
       reasoning: {
         optional: true,
         oneOfType: [

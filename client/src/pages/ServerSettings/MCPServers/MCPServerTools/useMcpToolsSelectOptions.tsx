@@ -1,4 +1,5 @@
 import { getJsonSchemaAsTs } from "@common/getJsonSchemaAsTs";
+import { getMcpToolKey } from "@common/mcp/mcpToolAccess";
 import { SvgIcon } from "@components/SvgIcon";
 import React from "react";
 import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
@@ -19,7 +20,9 @@ export const useMcpToolsSelectOptions = () => {
         );
       const icon = getIcon(t.server_name, t.name);
       return {
-        key: t.id,
+        key: getMcpToolKey(t.server_name, t.name),
+        server_name: t.server_name,
+        tool_name: t.name,
         label: `${t.server_name} ${t.name}`,
         subLabel: [
           t.description,
@@ -29,5 +32,5 @@ export const useMcpToolsSelectOptions = () => {
       };
     });
   }, [getIcon, tools]);
-  return { tools, options, getIcon };
+  return options;
 };

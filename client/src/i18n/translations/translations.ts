@@ -426,6 +426,7 @@ export const translations = {
     "Pin/Unpin": undefined,
   },
   W_QuickMenu: {
+    "Running jobs": undefined,
     "Show/Hide filtering": undefined,
     "Restore minimised charts": undefined,
     "Cross filter tables": undefined,

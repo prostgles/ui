@@ -2,25 +2,13 @@ import ErrorComponent from "@components/ErrorComponent";
 import Loading from "@components/Loader/Loading";
 import { CellBarchart } from "@components/ProgressBar";
 import { Table } from "@components/Table/Table";
-import type { AnyObject } from "prostgles-types";
 import React from "react";
 import type { CommonWindowProps } from "../Dashboard/Dashboard";
-import type { WindowSyncItem } from "../Dashboard/dashboardUtils";
-import { type ActiveRow } from "../W_Table/W_Table";
 import Window from "../Window/Window";
 import { useBarchartData } from "./useBarchartData";
 import { kFormatter } from "../W_Table/tableUtils/kFormatter";
 
-export type W_BarchartProps = Omit<CommonWindowProps, "w"> & {
-  onClickRow: (
-    row: AnyObject | undefined,
-    tableName: string,
-    values: ActiveRow["barChart"],
-  ) => void;
-  myActiveRow: ActiveRow | undefined;
-  activeRowColor: string | undefined;
-  w: WindowSyncItem<"barchart">;
-};
+export type W_BarchartProps = CommonWindowProps<"barchart">;
 
 export const W_Barchart = ({
   w,
@@ -39,7 +27,7 @@ export const W_Barchart = ({
       getMenu={undefined}
       childWindow={undefined}
       w={w}
-      connection={prgl.connection}
+      tables={prgl.tables}
       layoutMode={workspace.layout_mode ?? "editable"}
     >
       {!barChartData ?
@@ -87,7 +75,6 @@ export const W_Barchart = ({
               udt_name: "int4",
               onRender: ({ value }) => (
                 <CellBarchart
-                  style={{ marginTop: "6px" }}
                   min={barChartData.min}
                   max={barChartData.max}
                   barColor={`rgb(${barChartData.colorArr.slice(0, 3).join(",")})`}

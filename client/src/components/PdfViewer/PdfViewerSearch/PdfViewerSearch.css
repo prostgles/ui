@@ -1,0 +1,28 @@
+.pdf-viewer-search {
+  width: 16rem;
+}
+
+input.pdf-viewer-search__input {
+  padding: 0.375rem 0.25rem;
+}
+
+.pdf-viewer-search__count {
+  min-width: 2rem;
+  text-align: center;
+}
+
+.PdfViewer .textLayer {
+  mix-blend-mode: multiply;
+}
+
+.PdfViewer .textLayer ::highlight(pdf-viewer-search),
+.PdfViewer .textLayer ::highlight(pdf-viewer-search-active) {
+  color: transparent;
+}
+
+::highlight(pdf-viewer-search) {
+  background-color: rgb(255 212 59 / 45%);
+}
+::highlight(pdf-viewer-search-active) {
+  background-color: rgb(255 107 0 / 55%);
+}

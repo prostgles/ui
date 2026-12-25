@@ -48,7 +48,6 @@ export const TableAccessAdvancedOptionsMenu = ({
         <Popup
           title={`${ruleType.toUpperCase()} rule options for ${JSON.stringify(table.name)}`}
           positioning="center"
-          clickCatchStyle={{ opacity: 1 }}
           onClose={() => setShow(false)}
           contentClassName="flex-col gap-1 p-1"
         >

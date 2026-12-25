@@ -1,0 +1,64 @@
+import { sliceText } from "@common/utils";
+import Btn from "@components/Btn";
+import { useMediaFile } from "@components/MediaViewer/useMediaFile";
+import { PdfViewerWithFileTableContext } from "@components/PdfViewer/PdfViewerWithFileTableContext";
+import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
+import React from "react";
+import { RenderValue } from "../../SmartForm/SmartFormField/RenderValue";
+import { isFileAnnotationPreview } from "./fileAnnotation";
+
+export const FileAnnotationViewer = ({
+  value,
+  fallbackValue,
+  tableName,
+  maxCellChars,
+}: {
+  value: unknown;
+  fallbackValue: unknown;
+  tableName: string;
+  maxCellChars: number;
+}) => {
+  const prgl = usePrgl();
+  const openRowPopup = useOpenRowPopup();
+  const joinedValue: unknown = Array.isArray(value) ? value[0] : value;
+  const annotation =
+    isFileAnnotationPreview(joinedValue) ? joinedValue : undefined;
+  const annotationTable = prgl.tables.find(({ name }) => name === tableName);
+  const { url, withCredentials } = useMediaFile(
+    annotation ? { fileId: annotation.file_id } : { url: undefined },
+  );
+
+  if (!annotation || !annotationTable || !url) {
+    return <RenderValue column={undefined} value={fallbackValue} />;
+  }
+
+  return (
+    <Btn
+      variant="inline"
+      color="action"
+      className="max-w-full font-normal italic"
+      title={annotation.text}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        openRowPopup((onClose) => (
+          <PdfViewerWithFileTableContext
+            fallbackTitle={sliceText(annotation.text, 100)}
+            onClose={onClose}
+            url={url}
+            fileId={annotation.file_id}
+            withCredentials={withCredentials}
+            context={{
+              table: annotationTable,
+              columnName: "file_id",
+              row: annotation,
+            }}
+          />
+        ));
+      }}
+    >
+      {sliceText(annotation.text, maxCellChars)}
+    </Btn>
+  );
+};

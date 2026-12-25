@@ -14,16 +14,16 @@ export const apiUIDoc = {
   Code snippets are provided to help you get started with using the API in your applications.
   You can also manage API tokens for authentication and access control.
   
-  You can set the URL path for the API, manage allowed origins for CORS requests, and create or view API tokens for accessing the API. The API supports both WebSocket and HTTP protocols.`,
+  On a shared port, project API URLs use the connection UUID.`,
   docOptions: "asSeparateFile",
   children: [
     {
       type: "input",
       inputType: "text",
       selector: "input#url_path",
-      title: "API URL Path",
+      title: "Dashboard URL path",
       description:
-        "Set the URL path for the API. This is the base path for all API endpoints.",
+        "Set the URL path used to open this connection in the dashboard.",
     },
     {
       type: "popup",

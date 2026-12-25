@@ -1,0 +1,9 @@
+.SmartCardListCount {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  padding: 2px 6px;
+  line-height: 16px;
+}
+
+.SmartCardListCount:empty {
+  display: none;
+}

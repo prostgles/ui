@@ -1,0 +1,50 @@
+.popup-component-root {
+  --row-card-radius: 1em;
+}
+
+.card:is(.SmartCard, .CardView_Item) {
+  border-radius: var(--row-card-radius, 0);
+  overflow: hidden;
+}
+
+.SmartCard .SmartCardHeaderRow,
+.CardView_Item .CardHeader {
+  padding: 1.25em 0.875em 0.75em 1.25em;
+  text-align: left;
+}
+
+:is(.SmartCardHeaderRow, .SmartCardHeader, .CardHeader):not(
+  :has(.RecordSummary_subHeader)
+) {
+  align-items: safe center;
+}
+
+:is(.SmartCardHeader, .CardHeader) .RecordSummary_subHeader {
+  justify-content: flex-start;
+}
+
+.SmartCard .SmartCardContent,
+.CardView_Item .CardBody {
+  padding: 0.75em 1.25em 1.25em;
+}
+
+.gap-card-fields {
+  gap: 0.75em 1em;
+}
+
+.CardFieldValue {
+  line-height: 1.5;
+  /* Keep chips and buttons as tall as one line of card text, including borders. */
+  --column-chip-font-size: 14px;
+  --column-chip-line-height: 18px;
+  --column-chip-padding-block: 3px;
+  --column-chip-bordered-padding-block: 2px;
+}
+
+.CardFieldValue .btn-inline {
+  vertical-align: top;
+}
+
+.SmartCard .SmartCardFooter {
+  padding: 0.75em 1.25em 0.75em 0.75em;
+}

@@ -127,6 +127,6 @@ Your server will be running on [localhost:3004](http://localhost:3004).
 
 ### Testing
 
-Ensure the app is running in development mode and:
+Run the test suite from the repository root.
 
-    cd e2e && npm test-local
+    npm test

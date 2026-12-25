@@ -103,7 +103,7 @@ export const SelectTriggerButton = <
         position: "relative",
         /* Ensure the dropdown end icon is aligned with end when no value is selected */
         justifyContent: "space-between",
-        minHeight: "32px",
+        minHeight: "var(--small-control-size)",
 
         ...selectStyle,
         ...(fixedBtnWidth && { width: `${fixedBtnWidth}px` }),

@@ -20,7 +20,9 @@ export const ComparablePGPolicies = ({
 }) => {
   const policies = usePromise(async () => {
     const { tables, db } = prgl;
-    const userTypes = rule.access_control_user_types[0]?.ids ?? [];
+    const userTypes = rule.access_control_user_types.map(
+      ({ user_type }) => user_type,
+    );
     const r = rule.dbPermissions;
     if (r.type === "Run SQL") {
       return [""];
@@ -151,7 +153,6 @@ export const ComparablePGPolicies = ({
       className="ComparablePGPolicies mt-1"
       positioning="fullscreen"
       title="Comparable Postgres Policies"
-      clickCatchStyle={{ opacity: 0.5 }}
       button={
         <Btn color="action" data-command="ComparablePGPolicies">
           Comparable PG Policies

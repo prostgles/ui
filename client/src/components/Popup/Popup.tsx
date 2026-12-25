@@ -72,13 +72,18 @@ export type PopupProps = TestSelectors & {
       | React.MouseEvent<HTMLButtonElement, MouseEvent>,
   ) => void;
   title?: React.ReactNode | ((rootDiv: HTMLDivElement) => React.ReactNode);
+  /** Stays with the title when the header controls wrap. */
+  titleSuffix?: React.ReactNode;
   subTitle?: string;
+  headerIcon?: React.ReactNode;
+  headerLeftContent?: React.ReactNode;
   headerRightContent?: React.ReactNode;
   content?: React.ReactNode;
   footer?: React.ReactNode;
   contentClassName?: string;
   rootChildClassname?: string;
   contentStyle?: React.CSSProperties;
+  footerStyle?: React.CSSProperties;
 
   children?: React.ReactNode;
   clickCatchStyle?: React.CSSProperties;
@@ -89,8 +94,7 @@ export type PopupProps = TestSelectors & {
    * */
   onClickClose?: boolean;
   footerButtons?:
-    | FooterButton[]
-    | ((popupClose: PopupProps["onClose"]) => FooterButton[]);
+    FooterButton[] | ((popupClose: PopupProps["onClose"]) => FooterButton[]);
   anchorEl?: HTMLElement | Element;
   /**
    * Number of pixels to offset from anchor
@@ -130,6 +134,7 @@ export type PopupProps = TestSelectors & {
       };
   showFullscreenToggle?: {
     defaultValue?: boolean;
+    onChange?: (fullscreen: boolean) => void;
     getStyle?: (fullscreen: boolean) => React.CSSProperties;
     getContentStyle?: (fullscreen: boolean) => React.CSSProperties;
   };
@@ -209,6 +214,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
   };
 
   rObserver?: ResizeObserver;
+
   onMount() {
     this.el.classList.add("w-fit", "h-fit");
     if (modalRoot) modalRoot.appendChild(this.el);
@@ -271,6 +277,15 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
     if (deltaS && "fullScreen" in deltaS) {
       this.toggledFullScreen = Date.now();
     }
+    /* Content can outgrow a constrained popup without resizing its root. */
+    if (
+      deltaP &&
+      ("positioning" in deltaP ||
+        (!this.props.persistInitialSize &&
+          ("children" in deltaP || "content" in deltaP)))
+    ) {
+      this.checkPosition();
+    }
     this.setMainNodeVisibility(this.state.fullScreen !== true);
   }
 
@@ -316,6 +331,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
   };
   checkPosition = popupCheckPosition.bind(this);
   prevStateStyles: PopupState["stateStyle"][] = [];
+
   render() {
     const defaultContentClassName = "p-1";
     const {
@@ -323,7 +339,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
       positioning,
       content,
       children,
-      clickCatchStyle = {},
+      clickCatchStyle,
       rootStyle = {},
       rootChildStyle = {},
       rootChildClassname,
@@ -360,19 +376,16 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
     const contentFullScreenStyle = showFullscreenToggle?.getContentStyle?.(
       Boolean(fullScreen),
     );
+    const canClickOutside =
+      !fullScreen && positioning !== "fullscreen" && positioning !== "tooltip";
 
     const result = (
       <PopupPresenceContext.Provider value={true}>
         <>
           {/* Used to improve UX for onWaitForContentFinish */}
-          {onClose && style.opacity !== 0 && (
+          {onClose && canClickOutside && style.opacity !== 0 && (
             <ClickCatchOverlay
-              style={{
-                position: "fixed",
-                opacity: 0,
-                zIndex: POPUP_ZINDEX,
-                ...clickCatchStyle,
-              }}
+              style={{ zIndex: POPUP_ZINDEX, ...clickCatchStyle }}
               className="flex-col"
               onClick={onClose}
             />
@@ -387,16 +400,6 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
                 this.ref = r;
               }
             }}
-            onClick={
-              !(onClickClose && onClose) ? undefined : (
-                (e) => {
-                  if (window.getSelection()?.toString()) {
-                    return;
-                  }
-                  onClose(e);
-                }
-              )
-            }
             style={{
               boxSizing: "content-box",
               ...style,
@@ -424,6 +427,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
                     this.position = undefined;
                   }
                   this.setState({ fullScreen: newFullScreen });
+                  showFullscreenToggle?.onChange?.(newFullScreen);
                 }}
                 toggleContent={toggleContent}
                 collapsed={collapsed}
@@ -442,6 +446,16 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
                     ...contentFullScreenStyle,
                   }}
                   data-command={"Popup.content" satisfies Command}
+                  onClick={
+                    !(onClickClose && onClose) ? undefined : (
+                      (e) => {
+                        if (window.getSelection()?.toString()) {
+                          return;
+                        }
+                        onClose(e);
+                      }
+                    )
+                  }
                 >
                   <ErrorTrap>{content || children}</ErrorTrap>
                 </div>
@@ -454,6 +468,7 @@ export default class Popup extends RTComp<PopupProps, PopupState> {
                 "footer",
                 "onClose",
               ] satisfies (keyof FooterButtonsProps)[])}
+              style={this.props.footerStyle}
               data-command="Popup.footer"
             />
           </div>

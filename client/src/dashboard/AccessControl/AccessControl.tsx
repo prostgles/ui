@@ -1,6 +1,9 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import React from "react";
+import { defineJoin } from "prostgles-types";
 
 import type { DBSSchema } from "@common/publishUtils";
+import type { DBS } from "../Dashboard/DBS";
 import type { Prgl } from "../../App";
 import Btn from "@components/Btn";
 import { FlexCol, FlexRow } from "@components/Flex";
@@ -19,24 +22,13 @@ type P = ReturnType<typeof useAccessControlSearchParams> & {
 };
 
 export type AccessRule = Required<DBSSchema["access_control"]> & {
-  access_control_user_types: {
-    ids: DBSSchema["user_types"]["id"][];
-  }[];
-  isApplied: boolean | undefined;
-  published_methods: Required<DBSSchema["published_methods"]>[];
-  access_control_allowed_llm: Omit<
-    Required<DBSSchema["access_control_allowed_llm"]>,
-    "access_control_id"
-  >[];
-  access_control_methods: Omit<
-    Required<DBSSchema["access_control_methods"]>,
-    "access_control_id"
-  >[];
+  userTypes: DBSSchema["user_types"]["id"][];
+  isApplied: boolean;
+  published_methods: Pick<DBSSchema["published_methods"], "name">[];
 };
 
-export type EditedAccessRule = Omit<
-  AccessRule,
-  "database_id" | "id" | "isApplied"
+export type EditedAccessRule = NonNullable<
+  Awaited<ReturnType<typeof getRuleForEditing>>
 >;
 
 export type AccessControlAction =
@@ -55,7 +47,7 @@ export type AccessControlAction =
     };
 
 export const AccessControl = (props: P) => {
-  const { workspaces, connection, rules, dbsConnection, database_config } =
+  const { workspaces, rules, dbsConnection, database_config } =
     useGetAccessRules(props.prgl);
   const { className, prgl, action, setAction } = props;
 
@@ -69,18 +61,35 @@ export const AccessControl = (props: P) => {
       </InfoRow>
     );
   }
-  if (!connection || !dbsConnection || !database_config || !rules)
+  if (!database_config || !rules || !workspaces) {
     return <Loading />;
+  }
+  /* Only other rules applied to this connection can claim a user type. */
+  const assignedUserTypes = new Set(
+    rules.flatMap((rule) =>
+      rule.isApplied && rule.id !== action?.selectedRuleId ?
+        rule.userTypes
+      : [],
+    ),
+  );
 
   return (
     <div className={"flex-col f-1 " + className}>
+      {database_config.config_sync?.type === "cli" && (
+        <InfoRow color="warning" className="mb-1">
+          This is a CLI app. Changes made here are not saved to the source code
+          and may be overwritten when the app restarts or syncs. Update the
+          source configuration to keep them.
+        </InfoRow>
+      )}
       <div className="f-1 flex-row min-h-0 ">
         {action ?
           <AccessControlRuleEditor
             {...props}
             database_config={database_config}
             action={action}
-            connection={connection}
+            assignedUserTypes={assignedUserTypes}
+            workspaces={workspaces}
             dbsConnection={dbsConnection}
             onCancel={() => {
               setAction(undefined);
@@ -99,7 +108,9 @@ export const AccessControl = (props: P) => {
               >
                 Create new rule
               </Btn>
-              <UserSyncConfig {...props.prgl} />
+              {prgl.user?.type === USER_TYPES.ADMIN && (
+                <UserSyncConfig {...props.prgl} />
+              )}
 
               <Btn
                 iconPath={mdiAccountCog}
@@ -112,7 +123,8 @@ export const AccessControl = (props: P) => {
             </FlexRow>
 
             <AccessControlRules
-              workspaces={workspaces ?? []}
+              assignedUserTypes={assignedUserTypes}
+              workspaces={workspaces}
               rules={rules}
               prgl={prgl}
               onSelect={(r) => {
@@ -128,37 +140,86 @@ export const AccessControl = (props: P) => {
 
 const useGetAccessRules = (prgl: Prgl) => {
   const { connectionId, dbs } = prgl;
-  const { data: appliedRules } = dbs.access_control_connections.useSubscribe({
-    connection_id: connectionId,
-  });
+  /* Include inactive database rules so they can be enabled here. */
   const { data: _rules } = dbs.access_control.useSubscribe(
     {
       database_id: prgl.databaseId,
     },
-    ACCESS_CONTROL_SELECT,
+    {
+      select: {
+        ...ACCESS_CONTROL_SELECT.select,
+        access_control_connections: defineJoin({
+          $leftJoin: "access_control_connections",
+          filter: { connection_id: connectionId },
+          select: { connection_id: 1 },
+        }),
+        published_methods: { name: 1 },
+      },
+    },
   );
-  const rules = _rules?.map((r) => ({
-    ...r,
-    isApplied: appliedRules?.some((ar) => ar.access_control_id === r.id),
+  const rules = _rules?.map(({ access_control_connections, ...rule }) => ({
+    ...withRuleUserTypes(rule),
+    isApplied: !!access_control_connections.length,
   }));
-  const { data: connection } = dbs.connections.useFindOne({ id: connectionId });
   const { data: dbsConnection } = dbs.connections.useFindOne({
     is_state_db: true,
   });
   const { data: database_config } = dbs.database_configs.useFindOne({
     id: prgl.databaseId,
   });
-  const { data: workspaces } = dbs.workspaces.useFind();
+  const { data: workspaces } = dbs.workspaces.useSubscribe(
+    { published: true, deleted: false, connection_id: connectionId },
+    {
+      select: {
+        id: 1,
+        name: 1,
+        windows: defineJoin({
+          $leftJoin: "windows",
+          filter: { type: "table" },
+          select: { table_name: 1, columns: 1 },
+        }),
+      },
+    },
+  );
 
-  return { workspaces, connection, rules, dbsConnection, database_config };
+  return { workspaces, rules, dbsConnection, database_config };
 };
 
 export const ACCESS_CONTROL_SELECT = {
   select: {
     "*": 1,
-    access_control_user_types: { ids: { $array_agg: ["user_type"] } },
-    published_methods: "*",
-    access_control_allowed_llm: "*",
-    access_control_methods: "*",
+    access_control_user_types: { userTypes: { $array_agg: ["user_type"] } },
   },
 } as const;
+
+export const withRuleUserTypes = <
+  Rule extends { access_control_user_types: Pick<AccessRule, "userTypes">[] },
+>({
+  access_control_user_types,
+  ...rule
+}: Rule) => ({
+  ...rule,
+  userTypes: access_control_user_types[0]?.userTypes ?? [],
+});
+
+export const getRuleForEditing = (dbs: DBS, id: number) =>
+  dbs.access_control.findOne(
+    { id },
+    {
+      select: {
+        name: 1,
+        dbPermissions: 1,
+        dbsPermissions: 1,
+        llm_budget: 1,
+        access_control_user_types: { user_type: 1 },
+        access_control_methods: { published_method_id: 1 },
+        access_control_llm_credentials: { credential_id: 1 },
+        access_control_llm_prompts: { prompt_id: 1 },
+        access_control_mcp_tools: {
+          tool_name: 1,
+          server_config_id: 1,
+          server_name: 1,
+        },
+      },
+    },
+  );

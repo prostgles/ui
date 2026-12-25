@@ -1,13 +1,12 @@
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
 import { isObject } from "@common/publishUtils";
-import { ROUTES } from "@common/utils";
+import { getConnectionPaths, ROUTES } from "@common/utils";
 import Btn from "@components/Btn";
 import ErrorComponent, { getErrorMessage } from "@components/ErrorComponent";
 import { FlexCol } from "@components/Flex";
 import { Icon } from "@components/Icon/Icon";
 import { InfoRow } from "@components/InfoRow";
-import Loading from "@components/Loader/Loading";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import { Section } from "@components/Section";
 import { SwitchToggle } from "@components/SwitchToggle";
@@ -19,7 +18,8 @@ import {
   mdiPlus,
 } from "@mdi/js";
 import React from "react";
-import { NavLink, useNavigate, useParams } from "react-router";
+import { NavLink, useNavigate } from "react-router";
+import { omitKeys } from "prostgles-types";
 import type { AppContextProps, Prgl } from "../../App";
 import { PostgresInstallationInstructions } from "../../components/PostgresInstallationInstructions";
 import { CodeConfirmation } from "../../dashboard/BackupAndRestore/CodeConfirmation";
@@ -86,7 +86,7 @@ export const DEFAULT_CONNECTION = {
 type NewConnectionProps = {
   db: Prgl["db"] | undefined;
   sql: Prgl["sql"] | undefined;
-  connectionId: string | undefined;
+  initialConnection: DBSSchema["connections"] | undefined;
   prglState: Pick<
     AppContextProps,
     | "dbs"
@@ -107,12 +107,10 @@ type NewConnectionState = {
   error?: unknown;
   nameErr: string;
   connection: Connection;
-  originalConnection?: DBSSchema["connections"];
   validationWarning?: string;
   status: string;
   statusOK: boolean;
-  conNotFound: boolean;
-  mode: "clone" | "edit" | "insert" | "loading";
+  mode: "clone" | "edit" | "insert";
   wasEdited: boolean;
   dropDatabase: boolean;
   activeTabKey?: string;
@@ -123,40 +121,13 @@ class NewConnectionManager extends RTComp<
   NewConnectionState
 > {
   state: NewConnectionState = {
-    conNotFound: false,
     nameErr: "",
-    connection: DEFAULT_CONNECTION,
+    connection: this.props.initialConnection ?? DEFAULT_CONNECTION,
     wasEdited: false,
     status: "",
     statusOK: false,
     dropDatabase: false,
-    mode: "loading",
-  };
-
-  get conId() {
-    return this.props.connectionId;
-  }
-
-  onMount = async () => {
-    const { prglState: pgrlState } = this.props;
-    if (this.conId) {
-      const { dbs } = pgrlState;
-      const connection = await dbs.connections.findOne({ id: this.conId });
-      if (connection && this.mounted) {
-        this.setState({
-          originalConnection: connection,
-          connection,
-          mode: "edit",
-        });
-      } else {
-        this.setState({
-          conNotFound: true,
-          mode: "edit",
-        });
-      }
-    } else {
-      this.setState({ mode: "insert" });
-    }
+    mode: this.props.initialConnection ? "edit" : "insert",
   };
 
   testConnection = async () => {
@@ -204,17 +175,17 @@ class NewConnectionManager extends RTComp<
       connection: c,
       status,
       statusOK,
-      conNotFound,
       mode,
       error,
-      originalConnection: origCon,
       dropDatabase,
     } = this.state;
-    const { prglState, onUpserted, contentOnly, showTitle = true } = this.props;
-
-    if (mode === "loading") {
-      return <Loading className="m-auto" />;
-    }
+    const {
+      prglState,
+      onUpserted,
+      contentOnly,
+      showTitle = true,
+      initialConnection: origCon,
+    } = this.props;
 
     const { dbsMethods, dbs } = prglState;
     if (!dbsMethods.createConnection || !dbsMethods.deleteConnection) {
@@ -222,15 +193,6 @@ class NewConnectionManager extends RTComp<
         <InfoRow color="warning" className="mt-2">
           {t.common["You do not have sufficient privileges to access this"]}
         </InfoRow>
-      );
-    }
-
-    if (conNotFound) {
-      return (
-        <FlexCol className="m-auto">
-          <p>{t.NewConnection["Connection not found"]}</p>
-          <NavLink to="/">{t.NewConnection["Go back to connections"]}</NavLink>
-        </FlexCol>
       );
     }
 
@@ -408,7 +370,7 @@ class NewConnectionManager extends RTComp<
                         style={{ padding: 0 }}
                         db={prglState.dbs}
                         sql={prglState.dbsSql}
-                        rowFilter={[{ fieldName: "id", value: this.conId }]}
+                        rowFilter={[{ fieldName: "id", value: origCon?.id }]}
                         showRelated="descendants"
                         tableName={"connections"}
                         tables={prglState.dbsTables}
@@ -469,10 +431,19 @@ class NewConnectionManager extends RTComp<
                 size="default"
                 iconPath={mdiContentDuplicate}
                 onClick={() => {
-                  if (c.name)
-                    void updateConnection({ name: c.name + " (copy)" });
-                  void updateConnection({ created: null, is_state_db: null });
-                  this.setState({ mode: "clone" });
+                  this.setState({
+                    mode: "clone",
+                    connection: {
+                      ...omitKeys(c, [
+                        "id",
+                        "url_path",
+                        "created",
+                        "port",
+                        "is_state_db",
+                      ]),
+                      name: c.name + " (copy)",
+                    },
+                  });
                 }}
               >
                 {t.common.Clone}
@@ -496,14 +467,12 @@ class NewConnectionManager extends RTComp<
               }
               onClickMessage={async (e, setMsg) => {
                 try {
-                  const conn = { ...c };
-                  if (mode !== "edit") delete conn.id;
                   setMsg({ loading: 1 });
                   if (
                     c.name &&
                     (await dbs.connections.findOne({
                       name: c.name,
-                      id: { "<>": conn.id },
+                      ...(c.id && { id: { "<>": c.id } }),
                     }))
                   ) {
                     this.setState({
@@ -514,7 +483,7 @@ class NewConnectionManager extends RTComp<
                   }
 
                   const { connection } = await dbsMethods.createConnection!({
-                    connection: conn,
+                    connection: c,
                     origin: window.location.origin,
                   });
 
@@ -542,17 +511,15 @@ class NewConnectionManager extends RTComp<
 }
 
 export const NewConnection = (props: NewConnectionProps) => {
-  const params = useParams();
   const navigate = useNavigate();
   return (
     <NewConnectionManager
       {...props}
-      connectionId={props.connectionId ?? params.id}
       onDeleted={() => {
         navigate("/");
       }}
-      onUpserted={({ id }) => {
-        navigate(ROUTES.CONNECTIONS + "/" + id);
+      onUpserted={(connection) => {
+        navigate(getConnectionPaths(connection).dashboard);
       }}
     />
   );

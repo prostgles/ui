@@ -8,14 +8,10 @@ import { registerSuggestions } from "./SQLCompletion/monacoSQLSetup/registerSugg
 export const LANG = "sql";
 
 let monacoPromise:
-  | Promise<typeof import("monaco-editor/esm/vs/editor/editor.api")>
-  | undefined;
-/**
- * This option seems to start downloading monaco (870.js) from the start: webpackPrefetch: true
- */
+  Promise<typeof import("monaco-editor/esm/vs/editor/editor.api")> | undefined;
 export const getMonaco = async () => {
   monacoPromise ??= import(
-    /* webpackChunkName: "monaco_editor" */ /*  webpackPrefetch: 99 */ "monaco-editor/esm/vs/editor/editor.api"
+    /* webpackChunkName: "monaco_editor" */ "monaco-editor/esm/vs/editor/editor.api"
   );
   const monaco = await monacoPromise;
   return monaco;
@@ -194,7 +190,7 @@ import type { SQLHandler } from "prostgles-types";
 import { isEmpty, isEqual, omitKeys } from "prostgles-types";
 import { SECOND } from "../Charts";
 import type { DashboardState } from "../Dashboard/Dashboard";
-import type { WindowData } from "../Dashboard/dashboardUtils";
+import type { WindowData } from "@common/ColumnConfig/WindowData";
 import RTComp from "../RTComp";
 import type { editor } from "../W_SQL/monacoEditorTypes";
 import type { TopKeyword } from "./SQLCompletion/KEYWORDS";
@@ -310,7 +306,10 @@ export class W_SQLEditor extends RTComp<P, S> {
       sqlOptions,
     } = { ...this.props };
     const EOL = this.editor?.getModel()?.getEOL() || "\n";
-    const monaco = await getMonaco();
+    const [monaco, { getMatch }] = await Promise.all([
+      getMonaco(),
+      import("./SQLCompletion/getMatch"),
+    ]);
     if (value && this.curVal === undefined) {
       this.curVal = value;
       this.setState({ value });
@@ -336,6 +335,7 @@ export class W_SQLEditor extends RTComp<P, S> {
       this.loadedSuggestions = { ...suggestions };
       registerSuggestions({
         ...suggestions,
+        getMatch,
         sql,
         editor: this.editor,
         monaco,

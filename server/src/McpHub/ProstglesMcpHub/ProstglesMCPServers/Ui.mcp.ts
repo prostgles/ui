@@ -1,10 +1,16 @@
 import type { GeneratedFunctionSchema } from "@common/DBGeneratedSchema";
+import {
+  getMCPFullToolName,
+  getProstglesMCPFullToolName,
+} from "@common/mcpUtils";
+import { getMcpToolKey, type McpToolGrant } from "@common/mcp/mcpToolAccess";
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
-import { connectionManager } from "@src/index";
+import type { DBS } from "@src/index";
 import { statePrgl } from "@src/init/startProstgles";
-import { isEmpty, pickKeys } from "prostgles-types";
+import { isEmpty, isObject, pickKeys } from "prostgles-types";
 import { getDockerMCPServerProxy } from "../../DockerSandbox/dockerMCPServerProxy/dockerMCPServerProxy";
 import type {
+  McpCallContext,
   ProstglesMcpServerDefinition,
   ProstglesMcpServerHandler,
   ProstglesMcpServerHandlerTyped,
@@ -17,12 +23,13 @@ import { getToolTypescriptSchemas } from "./Prostgles/agenticWorkflow/runtimeSet
 import { fetchTools } from "./Prostgles/fetchTools";
 import { runCodeInSandboxContainer } from "./Prostgles/runCodeInSandboxContainer";
 import { startAgent } from "./Prostgles/startAgent";
-import {
-  getMCPFullToolName,
-  getProstglesMCPFullToolName,
-} from "@common/mcpUtils";
-import type { WorkspaceInsertModel } from "@common/DashboardTypes";
 import { validateCreateDashboards } from "./Prostgles/validateCreateDashboards";
+import { glob } from "glob";
+import { DIRECTORIES } from "@src/electronConfig";
+import { validateDatabaseAccessDefinitions } from "./Prostgles/agenticWorkflow/definitionValidation/validateDatabaseAccessDefinitions";
+import { getCreateAgentInputWithDefaults } from "@src/serverFunctions/askLLM/getCreateAgentInputWithDefaults";
+import { mergeTableMetadata } from "./Prostgles/mergeTableMetadata";
+import { getMcpToolAccessFilter } from "../../getMcpToolAccessFilter";
 
 const serverName = "prostgles-ui" as const;
 const tools = PROSTGLES_MCP_SERVERS_AND_TOOLS[serverName];
@@ -73,14 +80,14 @@ const handler = {
           return "" as any;
         },
         create_agent: async (
-          { name, autoApproveAllTools, tools, timeout, ...config },
-          { clientReq, connection_id, toolUseId, user_id, chat, messageId },
+          input,
+          { connection_id, user_id, chat, messageId },
         ) => {
           if (!statePrgl) {
             throw new Error("Prostgles state is not initialized");
           }
           const { clientMethods } = await statePrgl.getClientDBHandlers(
-            clientReq,
+            { userId: user_id },
             {
               methods: { askLLM: true },
             },
@@ -91,6 +98,14 @@ const handler = {
             };
           };
 
+          const {
+            name,
+            firstMessage,
+            autoApproveAllTools,
+            tools,
+            timeout,
+            ...config
+          } = await getCreateAgentInputWithDefaults(input, chat.id, dbs);
           const configWithDefaults = await getAgentConfigWithDefaults(
             {
               agentName: name,
@@ -102,140 +117,140 @@ const handler = {
             },
             dbs,
           );
-          try {
-            const toolsWithInfo =
-              tools &&
-              (await getValidatedMcpServerToolsAllowed(dbs, tools, undefined));
+          const toolsWithInfo =
+            tools &&
+            (await getValidatedMcpServerToolsAllowed(
+              dbs,
+              tools,
+              configWithDefaults.mcpServerConfigs,
+              user_id,
+            ));
 
-            const createAgentFullToolName = getProstglesMCPFullToolName(
-              "prostgles-ui",
-              "create_agent",
+          const createAgentFullToolName = getProstglesMCPFullToolName(
+            "prostgles-ui",
+            "create_agent",
+          );
+          const createAgentTool = toolsWithInfo?.find(
+            (t) =>
+              getMCPFullToolName(t.server_name, t.name) ===
+              createAgentFullToolName,
+          );
+          if (createAgentTool) {
+            throw new Error(
+              `Tool "${createAgentFullToolName}" cannot be used as a tool within an agent created by the "${createAgentFullToolName}" tool to prevent privilege escalation and infinite recursion.`,
             );
-            const createAgentTool = toolsWithInfo?.find(
-              (t) =>
-                getMCPFullToolName(t.server_name, t.name) ===
-                createAgentFullToolName,
-            );
-            if (createAgentTool) {
-              throw new Error(
-                `Tool "${createAgentFullToolName}" cannot be used as a tool within an agent created by the "${createAgentFullToolName}" tool to prevent privilege escalation and infinite recursion.`,
-              );
-            }
-
-            const rawRes = await startAgent(
-              undefined,
-              {
-                name: `Agent for toolUseId ${toolUseId}`,
-                toolsWithInfo,
-                configWithDefaults,
-                autoApproveAllTools,
-                requestTimestamp: new Date(),
-              },
-              {
-                askLLM: dbsClientFunctions.askLLM.run,
-                userId: user_id,
-                connectionId: connection_id,
-                dbs,
-                signal: undefined,
-                started: Date.now(),
-                timeout,
-                chatId: chat.id,
-                messageId,
-              },
-            );
-            const res = rawRes as {
-              result: string | Record<string, unknown>;
-            };
-            return {
-              success: true,
-              result:
-                typeof res.result === "string" ?
-                  res.result
-                : JSON.stringify(res),
-            };
-          } catch (error) {
-            return {
-              success: false,
-              error: error instanceof Error ? error.message : "Unknown error",
-            } as const;
           }
+
+          const agentOutput = await startAgent(
+            firstMessage,
+            {
+              name,
+              toolsWithInfo,
+              configWithDefaults,
+              autoApproveAllTools,
+              requestTimestamp: new Date(),
+            },
+            {
+              askLLM: dbsClientFunctions.askLLM.run,
+              userId: user_id,
+              connectionId: connection_id,
+              dbs,
+              signal: undefined,
+              started: Date.now(),
+              timeout,
+              chatId: chat.id,
+              messageId,
+              workflowRunId: chat.parent_agentic_workflow_run_id ?? undefined,
+            },
+          );
+          if (
+            !isObject(agentOutput) ||
+            typeof agentOutput.result !== "string"
+          ) {
+            throw new Error("Expected create_agent to return a string result");
+          }
+          return { success: true, result: agentOutput.result };
         },
         request_tool_access: async (
           { databaseAccess, mcpServerTools },
-          { connection_id },
+          context,
         ) => {
+          const { connection_id } = context;
           const validatedTools =
             mcpServerTools &&
-            (await getValidatedMcpServerToolsAllowed(
-              dbs,
-              mcpServerTools,
-              undefined,
-            ));
+            (await getRequestedMcpTools(dbs, mcpServerTools, context));
           if (mcpServerTools && !validatedTools?.length) {
             throw new Error(
               `mcpServerTools is empty. Either exclude it or provide valid tool server names.`,
             );
           }
 
-          const tablePermissions =
-            databaseAccess?.mode === "custom" ?
-              databaseAccess.tablePermissions
-            : undefined;
+          const customAccess =
+            databaseAccess?.mode === "custom" ? databaseAccess : undefined;
 
-          if (tablePermissions) {
-            if (isEmpty(tablePermissions)) {
-              throw new Error(
-                `Custom database access must have at least one table permission defined`,
-              );
-            }
-            const connPrgl =
-              connectionManager.getActiveConnectionSilentFail(connection_id);
-            if (!connPrgl) {
-              throw new Error(`Connection with id ${connection_id} not found`);
-            }
-            Object.keys(tablePermissions).forEach((tableName) => {
-              const matchingTable = connPrgl.prgl.db[tableName];
-              if (!matchingTable || !matchingTable.find) {
-                const allTables = Object.keys(connPrgl.prgl.db)
-                  .filter((k) => connPrgl.prgl.db[k]?.find)
-                  .join(", ");
-                throw new Error(
-                  `Table ${tableName} not found in current schema. Available tables: ${allTables}`,
-                );
-              }
-            });
-          }
+          await validateDatabaseAccessDefinitions({
+            connection_id,
+            usedTables: [],
+            databaseAccessDefinitions: customAccess,
+          });
           if (!mcpServerTools && !databaseAccess) {
             throw new Error(
               `At least one of mcpServerTools or databaseAccess must be provided`,
             );
           }
 
-          return {
-            validatedTools:
-              validatedTools?.map((t) => ({
-                id: t.id,
-                server_name: t.server_name,
-                config_id: t.configId ?? null,
-              })) ?? [],
-          };
+          return { validatedTools: validatedTools ?? [] };
         },
         create_agentic_workflow: createAgenticWorkflow,
-        get_tool_list: async (_) => {
+        get_tool_list: async (_, context) => {
+          const options = await getRestrictedMcpToolOptions(dbs, context);
+          if (options) {
+            return options.map(({ server_name, tool_name }) => ({
+              server_name,
+              tool_name,
+            }));
+          }
           const mcpTools = await getValidatedMcpServerToolsAllowed(
             dbs,
             "*",
+            undefined,
             undefined,
           );
           return mcpTools.map(({ server_name, name }) => {
             return { server_name, tool_name: name };
           });
         },
-        get_specific_tool_schemas: async ({ mcpServerTools, infoLevel }) => {
+        get_specific_tool_schemas: async (
+          { mcpServerTools, infoLevel },
+          context,
+        ) => {
+          const options = await getRestrictedMcpToolOptions(dbs, context);
+          if (options) {
+            /* Check every tool before reading the shared schemas. */
+            const allowed = new Set(
+              options.map(({ server_name, tool_name }) =>
+                getMcpToolKey(server_name, tool_name),
+              ),
+            );
+            if (
+              Object.entries(mcpServerTools).some(([server_name, tools]) =>
+                Object.keys(tools).some(
+                  (tool_name) =>
+                    !allowed.has(getMcpToolKey(server_name, tool_name)),
+                ),
+              )
+            ) {
+              throw new Error(
+                "MCP tool access is required to retrieve its schema",
+              );
+            }
+          }
           return getToolTypescriptSchemas(
             dbs,
             mcpServerTools, // ?? "*",
+            "llm",
             infoLevel,
+            context.user_id,
           );
         },
         create_dashboards: async ({ prostglesWorkspaces }, ctx) => {
@@ -266,15 +281,33 @@ const handler = {
           if (!con) {
             throw new Error(`Connection with id ${connection_id} not found`);
           }
+          const tableOptions = mergeTableMetadata(
+            con.table_options,
+            metadata,
+          ) as NonNullable<typeof con.table_options>;
           await dbs.connections.update(
             { id: connection_id },
             {
-              table_options: {
-                ...con.table_options,
-                ...(metadata as typeof con.table_options),
-              },
+              table_options: tableOptions,
             },
           );
+        },
+        find_icons: async ({ query }) => {
+          const results = await glob("**/*.svg", {
+            cwd: DIRECTORIES.CLIENT_ICONS,
+            nodir: true,
+            signal: AbortSignal.timeout(5_000),
+          });
+
+          return results
+            .map((filePath) => {
+              return filePath.slice(0, -4); // remove .svg extension
+            })
+            .filter((filePath) => {
+              return (
+                !query || filePath.toLowerCase().includes(query.toLowerCase())
+              );
+            });
         },
       },
       fetchTools,
@@ -285,4 +318,61 @@ const handler = {
 export const ProstglesUiMCPServer = {
   definition,
   handler: handler as ProstglesMcpServerHandler,
+};
+
+const getRequestedMcpTools = async (
+  dbs: DBS,
+  requested: Record<string, Record<string, 1>>,
+  context: McpCallContext,
+) => {
+  if (isEmpty(requested)) {
+    return [];
+  }
+  const options = await getRestrictedMcpToolOptions(dbs, context);
+  if (options) {
+    return options.filter(
+      ({ server_name, tool_name }) => requested[server_name]?.[tool_name] === 1,
+    );
+  }
+
+  /* Unrestricted requests use the newest config per server. */
+  const latestConfigs = await dbs.mcp_server_configs.find(
+    { server_name: { $in: Object.keys(requested) } },
+    { select: { server_name: 1, configId: { $max: ["id"] } } },
+  );
+  const requestedTools = await getValidatedMcpServerToolsAllowed(
+    dbs,
+    requested,
+    Object.fromEntries(
+      latestConfigs.map(({ server_name, configId }) => [
+        server_name,
+        { configId: Number(configId) },
+      ]),
+    ),
+    context.user_id,
+  );
+  return requestedTools.map(({ grant }) => grant);
+};
+
+const getRestrictedMcpToolOptions = async (
+  dbs: DBS,
+  context: McpCallContext,
+) => {
+  const access = await getMcpToolAccessFilter(dbs, context);
+  if (!access) {
+    return null;
+  }
+  /* Default each tool to its newest permitted configuration. */
+  const grants = await dbs.access_control_mcp_tools.find(access, {
+    select: {
+      server_name: 1,
+      tool_name: 1,
+      latest: { $max: ["server_config_id"] },
+    },
+  });
+  return grants.map(({ server_name, tool_name, latest }): McpToolGrant => ({
+    server_name,
+    tool_name,
+    server_config_id: latest === null ? null : Number(latest),
+  }));
 };

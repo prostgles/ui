@@ -13,16 +13,14 @@ export const saveSVGScreenshot = async (
   svgifScene: SVGifScene | undefined,
 ) => {
   const start = Date.now();
-  const svgStrings: { light: string; dark: string } = await page.evaluate(
-    async () => {
-      //@ts-ignore
-      const result = await window.toSVG(document.body);
-      return result as { light: string; dark: string };
-    },
+  const svgStrings = await page.evaluate(
+    (animations) => window.toSVG(document.body, undefined, animations),
+    svgifScene?.animations,
   );
-
+  if (!svgStrings?.light || !svgStrings.dark) {
+    throw new Error("SVG missing");
+  }
   const { light, dark } = svgStrings;
-  if (!light || !dark) throw "SVG missing";
   const dir = svgifScene ? SVGIF_SCENES_DIR : SVG_SCREENSHOT_DIR;
   fs.mkdirSync(dir, { recursive: true });
   /**
@@ -64,4 +62,5 @@ export const saveSVGScreenshot = async (
     `Saved SVG screenshot (${(Date.now() - start).toLocaleString()}ms): ${fileName}.svg`,
   );
   await page.waitForTimeout(100);
+  return svgStrings;
 };

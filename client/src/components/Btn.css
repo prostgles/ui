@@ -196,29 +196,36 @@ button.fade-in,
   background: var(--bg-color-0);
 }
 .btn-outline:hover {
-  background: var(--filled-bg);
-  border-color: var(--filled-bg) !important;
-  color: white;
+  background: var(--faded-bg);
 }
 
-:root {
-  --btn-hover-bg: #dbdbdb;
+.btn-select {
+  background: var(--bg-color-0);
+  border: 1px solid var(--gray-300);
+  color: var(--text-0);
 }
-:root.dark-theme {
-  --btn-hover-bg: var(--li-hover-bg);
+.dark-theme .btn-select {
+  border-color: var(--b-default);
 }
 
 .btn-default,
 .btn-icon,
+.btn-inline,
 .btn-text {
   color: var(--color);
 }
-.btn-default:hover {
-  filter: brightness(1.5);
+.btn-default:hover,
+.btn-icon:hover {
+  background: color-mix(in srgb, currentColor 15%, transparent);
 }
 
-.btn-icon:hover {
-  background: var(--btn-hover-bg);
+.btn-card {
+  border: 1px solid var(--b-color);
+  border-radius: 0.5em;
+  color: inherit;
+}
+.btn-card:hover {
+  border-color: var(--active);
 }
 
 .btn-faded {
@@ -230,6 +237,24 @@ button.fade-in,
   background-color: var(--faded-bg-hover);
 }
 
+.btn-inline {
+  text-underline-offset: 0.15em;
+}
+
+/* Keep slanted letters inside the clipping boundary. */
+.btn-inline.italic > .text-ellipsis {
+  padding-inline: 0.15em;
+}
+
+.btn-inline.btn-color-action {
+  color: color-mix(in srgb, var(--blue) 55%, var(--text-0p5));
+}
+
+.btn-inline.btn-color-action:not(.disabled):hover {
+  color: var(--blue);
+}
+
+.btn-inline:not(.disabled):hover,
 .underline-on-hover:hover {
   text-decoration: underline;
 }

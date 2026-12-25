@@ -1,14 +1,16 @@
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
-import { isDefined } from "prostgles-types";
+import Loading from "@components/Loader/Loading";
+import { usePromise } from "prostgles-client";
+import { isDefined, isObject } from "prostgles-types";
 import React, { useMemo } from "react";
 import { SmartCardList } from "../../SmartCardList/SmartCardList";
 import { SmartCardListJoinedNewRecords } from "../../SmartCardList/SmartCardListJoinedNewRecords";
 import { NewRowDataHandler } from "../SmartFormNewRowDataHandler";
 import type { JoinedRecordsProps } from "./JoinedRecords";
 import type { JoinedRecordSection } from "./useJoinedRecordsSections";
-import { useJoinedSectionFieldConfigs } from "./useJoinedSectionFieldConfigs";
+import { getTableCardFieldConfigs } from "../SmartFormField/getTableCardFieldConfigs";
 import { JoinedRecordsAddRow } from "./JoinedRecordsAddRow";
 
 export const JoinedRecordsSection = ({
@@ -22,14 +24,12 @@ export const JoinedRecordsSection = ({
   descendants: JoinedRecordsProps["tables"];
 }) => {
   return (
-    <FlexCol className=" px-1 pb-1 pt-p5 " data-command="JoinedRecords.Section">
-      {section.error && (
-        <ErrorComponent
-          error={section.error}
-          variant="outlined"
-          className=" f-1"
-        />
-      )}
+    <FlexCol data-command="JoinedRecords.Section">
+      <ErrorComponent
+        error={section.error}
+        variant="outlined"
+        className=" f-1"
+      />
       <JoinedRecordsSectionCardList
         {...props}
         section={section}
@@ -57,7 +57,6 @@ const JoinedRecordsSectionCardList = (
     isInsert,
     descendants,
     newRowDataHandler,
-    tableName,
     tablesToShow,
     sql,
   } = props;
@@ -86,14 +85,13 @@ const JoinedRecordsSectionCardList = (
     [newRowData],
   );
 
-  const fieldConfigs = useJoinedSectionFieldConfigs({
-    sectionTable: s.table,
-    tables,
-    tableName,
-    tablesToShow,
-  });
-
-  const { count } = s;
+  const fieldConfigs = usePromise(async () => {
+    const tableOptions = tablesToShow?.[s.tableName];
+    if (isObject(tableOptions) && tableOptions.fieldConfigs) {
+      return tableOptions.fieldConfigs;
+    }
+    return getTableCardFieldConfigs({ table: s.table, tables, db, methods });
+  }, [s.table, s.tableName, tablesToShow, tables, db, methods]);
 
   const noDataComponent = (
     <InfoRow
@@ -119,7 +117,6 @@ const JoinedRecordsSectionCardList = (
     </InfoRow>
   );
 
-  const limit = 20;
   if (isInsert) {
     if (!descendantInsertTables.includes(s.tableName)) {
       return null;
@@ -132,7 +129,6 @@ const JoinedRecordsSectionCardList = (
         methods={methods}
         table={s.table}
         tables={tables}
-        className="px-1"
         excludeNulls={true}
         onSuccess={onSuccess}
         data={nestedInsertData?.[s.tableName] ?? []}
@@ -145,26 +141,24 @@ const JoinedRecordsSectionCardList = (
     );
   }
 
+  if (!fieldConfigs) return <Loading />;
+
   return (
-    <div className="flex-col gap-p25">
-      {count > 20 && <div className="text-2">Showing top {limit} records</div>}
-      <SmartCardList
-        key={s.path.join(".")}
-        db={db}
-        sql={sql}
-        tables={tables}
-        methods={methods}
-        tableName={s.tableName}
-        filter={s.joinFilter}
-        className="px-1"
-        onSuccess={onSuccess}
-        realtime={true}
-        excludeNulls={true}
-        showTopBar={false}
-        noDataComponent={noDataComponent}
-        noDataComponentMode="hide-all"
-        fieldConfigs={fieldConfigs}
-      />
-    </div>
+    <SmartCardList
+      key={s.path.join(".")}
+      db={db}
+      sql={sql}
+      tables={tables}
+      methods={methods}
+      tableName={s.tableName}
+      filter={s.joinFilter}
+      onSuccess={onSuccess}
+      realtime={true}
+      excludeNulls={true}
+      showTopBar={false}
+      noDataComponent={noDataComponent}
+      noDataComponentMode="hide-all"
+      fieldConfigs={fieldConfigs}
+    />
   );
 };

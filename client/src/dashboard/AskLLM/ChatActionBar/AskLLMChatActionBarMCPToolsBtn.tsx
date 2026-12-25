@@ -7,15 +7,15 @@ import { mdiClose, mdiTools } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { FilterItem } from "prostgles-types";
 import React, { useEffect, useMemo, useState } from "react";
-import { MCPServerConfig } from "../../../pages/ServerSettings/MCPServers/MCPServerConfig/MCPServerConfig";
+import { MCPServerConfigEditor } from "../../../pages/ServerSettings/MCPServers/MCPServerConfig/MCPServerConfigEditor";
 import { ChatActionBarBtnStyleProps } from "./AskLLMChatActionBar";
 
 export const AskLLMChatActionBarMCPToolsBtn = ({
   activeChat,
-  loading,
+  isAdmin,
   ...btnProps
 }: {
-  loading: boolean;
+  isAdmin: boolean;
   activeChat: DBSSchema["llm_chats"];
 } & Pick<BtnProps, "onClick" | "data-command">) => {
   const { dbs, dbsMethods } = usePrgl();
@@ -50,12 +50,12 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
       name: { $in: allowedMcpServerNames },
     },
     {},
-    { deps: [serverToConfigure] },
+    { deps: [serverToConfigure], skip: !isAdmin },
   );
 
   useEffect(() => {
     const canBeEnabledServers = mcpServersThatNeedEnabling?.filter(
-      (server) => !server.config_schema,
+      (server) => !Object.keys(server.config_schema ?? {}).length,
     );
     if (!canBeEnabledServers?.length) {
       return;
@@ -69,7 +69,7 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
   }, [dbs.mcp_servers, mcpServersThatNeedEnabling]);
 
   const mcpServersThatConfiguring = mcpServersThatNeedEnabling?.filter(
-    (server) => server.config_schema,
+    (server) => Object.keys(server.config_schema ?? {}).length,
   );
 
   const btnRef = React.useRef<HTMLButtonElement>(null);
@@ -91,8 +91,9 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
           : undefined
         }
         iconPath={mdiTools}
-        loading={loading}
-        disabledInfo={!dbsMethods.getMcpHostInfo ? "Must be admin" : undefined}
+        disabledInfo={
+          isAdmin && !dbsMethods.getMcpHostInfo ? "Must be admin" : undefined
+        }
         children={allowedTools?.length || null}
         {...btnProps}
       />
@@ -107,7 +108,6 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
             }}
             positioning="center"
             anchorEl={btnRef.current}
-            clickCatchStyle={{ opacity: 1 }}
           >
             <div className="ta-start font-18">
               Some of the MCP servers allowed for this chat are not configured.
@@ -152,7 +152,7 @@ export const AskLLMChatActionBarMCPToolsBtn = ({
           </Popup>
         )}
       {serverToConfigure && (
-        <MCPServerConfig
+        <MCPServerConfigEditor
           chatId={activeChat.id}
           existingConfig={undefined}
           onDone={() => {

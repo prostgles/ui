@@ -5,139 +5,171 @@ import {
   type AnyObject,
   type ValidatedColumnInfo,
 } from "prostgles-types";
+import { getValueAsText } from "@components/SearchList/SearchListContent";
+import { getSearchHighlight } from "./getSearchHighlight";
+import {
+  getMappedMatches,
+  type SmartSearchColumn,
+} from "./getSmartSearchColumns";
 import type { Prgl } from "src/App";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
-import type { ColumnConfig } from "../../W_Table/ColumnMenu/ColumnMenu";
+import type { ColumnConfig } from "@common/ColumnConfig/ColumnConfig";
 import {
   getComputedColumnSelect,
   getTableSelect,
 } from "../../W_Table/tableUtils/getTableSelect";
 
 type Args = {
-  currentlySearchedColumn: string;
+  searchColumn: SmartSearchColumn;
   term: string;
   matchCase: boolean;
   db: Prgl["db"];
-  tableName: string;
-  columns: Pick<ValidatedColumnInfo, "name" | "is_pkey" | "udt_name">[];
   detailedFilter: DetailedFilter[];
   extraFilters: AnyObject[] | undefined;
   column?: string | ColumnConfig | undefined;
   selectedColumns: ColumnConfig[] | undefined;
   tables: DBSchemaTableWJoins[];
 };
-export type SmartSearchResultRows = {
-  prgl_term_highlight: string[];
-}[];
-export const getRows = async (args: Args, limit = 3, matchStart = false) => {
+export type SmartSearchResultRows = (AnyObject & {
+  prgl_term_highlight: Record<string, (string | string[])[]> | null;
+})[];
+
+export const getSmartSearchRows = async (
+  args: Args,
+): Promise<SmartSearchResultRows> => {
   const {
     db,
-    currentlySearchedColumn,
+    searchColumn: { name, expression, mapping, tableName, info: columnInfo },
     matchCase,
     term,
-    tableName,
-    columns,
     detailedFilter,
     extraFilters,
     column,
     selectedColumns,
     tables,
   } = args;
-  const getLikeFilter = (notLike = false) => ({
-    [currentlySearchedColumn]: {
-      [`$${notLike ? "n" : ""}${matchCase ? "" : "i"}like`]: `${term}%`,
-    },
-  });
-
-  /** If single column then include it to later extract exact value */
-  let computedCol: ColumnConfig | undefined;
-  let isAggregate = false;
-  const prgl_term_highlight = {
-    $term_highlight: [
-      [currentlySearchedColumn],
-      term,
-      { matchCase, edgeTruncate: 30, returnType: "object" },
-    ],
-  };
-  let select: { prgl_term_highlight: AnyObject } = { prgl_term_highlight };
-  if (column) {
-    if (isObject(column)) {
-      if (column.computedConfig) {
-        computedCol = column;
-        isAggregate = !!column.computedConfig.funcDef.isAggregate;
-        select[column.name] = getComputedColumnSelect(column.computedConfig);
-        if (selectedColumns) {
-          const { select: fullSelect } = await getTableSelect(
-            { table_name: tableName, columns: selectedColumns },
-            tables,
-            db,
-            {},
-            true,
-          );
-          select = {
-            ...select,
-            ...fullSelect,
-          };
-        }
-        select.prgl_term_highlight = getComputedColumnSelect(
-          column.computedConfig,
-        );
-      } else {
-        select[column.name] = 1;
-      }
-    } else {
-      select[column] = 1;
-    }
+  const computedConfig = isObject(column) ? column.computedConfig : undefined;
+  const computedExpression =
+    expression ?? (computedConfig && getComputedColumnSelect(computedConfig));
+  const isAggregate = !!computedConfig?.funcDef.isAggregate;
+  const highlightLocally = Boolean(computedExpression || mapping);
+  const skipRawSearch =
+    (columnInfo.tsDataType === "number" && /[a-z]/i.test(term)) ||
+    isFruitlessSearch(term, columnInfo);
+  const { prefix, substring } = getMappedMatches(mapping, term, matchCase);
+  if (skipRawSearch && !prefix.length && !substring.length) {
+    return [];
   }
 
-  const searchFilters =
-    !term.length ? []
-    : isAggregate ? [{ [currentlySearchedColumn]: term }]
-    : matchStart ? [getLikeFilter()]
-    : [
-        getLikeFilter(true),
-        {
+  let select: AnyObject =
+    highlightLocally ?
+      { [name]: computedExpression ?? 1 }
+    : {
+        prgl_term_highlight: {
           $term_highlight: [
-            [currentlySearchedColumn],
+            [name],
+            term,
+            { matchCase, edgeTruncate: 30, returnType: "object" },
+          ],
+        },
+        ...(column && { [isObject(column) ? column.name : column]: 1 }),
+      };
+  if (computedConfig && selectedColumns) {
+    const { select: fullSelect } = await getTableSelect(
+      { table_name: tableName, columns: selectedColumns },
+      tables,
+      db,
+      {},
+      true,
+    );
+    select = { ...fullSelect, ...select };
+  }
+
+  const like = (pattern: string, exclude = false) => {
+    const operator = `$${exclude ? "n" : ""}${matchCase ? "" : "i"}like`;
+    return computedExpression ?
+        { $filter: [computedExpression, operator, pattern] }
+      : { [name]: { [operator]: pattern } };
+  };
+  const getSearchFilters = (matchStart: boolean, keys: string[]) => {
+    if (!term) {
+      return [];
+    }
+    if (isAggregate) {
+      return [{ [name]: term }];
+    }
+    const mappedFilter = { [name]: { $in: keys } };
+    if (skipRawSearch) {
+      return [mappedFilter];
+    }
+    const rawFilter =
+      matchStart ? like(`${term}%`)
+      : highlightLocally ? like(`%${term}%`)
+      : {
+          $term_highlight: [
+            [name],
             term,
             { matchCase, edgeTruncate: 30, returnType: "boolean" },
           ],
-        },
-      ];
-
-  const finalFilter = {
-    $and: [
-      ...(extraFilters ?? []),
-      ...(isAggregate ? [] : searchFilters),
-      ...(detailedFilter.length ? [getSmartGroupFilter(detailedFilter)] : []),
-    ],
+        };
+    const match = keys.length ? { $or: [rawFilter, mappedFilter] } : rawFilter;
+    if (matchStart) {
+      return [match];
+    }
+    /* A title and its stored value can match in different passes. */
+    return [
+      match,
+      like(`${term}%`, true),
+      ...(prefix.length ? [{ [name]: { $nin: prefix } }] : []),
+    ];
   };
-  const having = isAggregate ? { $and: searchFilters } : undefined;
 
-  const columnInfo = columns.find((c) => c.name === currentlySearchedColumn);
-  /** Group increases query time considerably. Must try not to use it when not crucial */
-  const groupBy = !columnInfo?.is_pkey && columnInfo?.udt_name !== "uuid";
-  const skipSearch = isFruitlessSearch(term, columnInfo);
-  const items =
-    skipSearch ?
-      []
-    : ((await db[tableName]?.find?.(finalFilter, {
+  const filters = [
+    ...(extraFilters ?? []),
+    ...(detailedFilter.length ? [getSmartGroupFilter(detailedFilter)] : []),
+  ];
+  const getRows = async (
+    matchStart: boolean,
+    limit: number,
+  ): Promise<AnyObject[]> => {
+    const keys = matchStart ? prefix : substring;
+    if (skipRawSearch && !keys.length) {
+      return [];
+    }
+    const searchFilters = getSearchFilters(matchStart, keys);
+    const filter = {
+      $and: isAggregate ? filters : [...filters, ...searchFilters],
+    };
+    return (
+      (await db[tableName]?.find?.(filter, {
         select,
         limit,
-        having,
-        groupBy,
-      })) ?? []);
-  const computedColName = computedCol?.name;
-  const result =
-    computedColName ?
-      items.map((d) => ({
-        ...d,
-        prgl_term_highlight: {
-          [computedColName]: [d[computedColName].toString()],
-        },
-      }))
-    : items;
-  return { result, isAggregate };
+        having: isAggregate ? { $and: searchFilters } : undefined,
+        groupBy: !columnInfo.is_pkey && columnInfo.udt_name !== "uuid",
+      })) ?? []
+    );
+  };
+
+  const limit = 3;
+  const items = await getRows(true, limit);
+  if (term && items.length < limit && !isAggregate) {
+    items.push(...(await getRows(false, limit - items.length)));
+  }
+  return items.map((row) => {
+    if (!highlightLocally) {
+      return { ...row, prgl_term_highlight: row.prgl_term_highlight };
+    }
+    const value = getValueAsText(row[name]) ?? "";
+    const title =
+      mapping && Object.hasOwn(mapping, value) && mapping[value]?.title;
+    const text = title && title !== value ? `${title} (${value})` : value;
+    return {
+      ...row,
+      prgl_term_highlight: {
+        [name]: getSearchHighlight(text, term, matchCase),
+      },
+    };
+  });
 };
 
 /**
@@ -256,22 +288,3 @@ testCases.forEach(({ term, columnInfo, expected }) => {
     throw new Error("isFruitlessSearch failed");
   }
 });
-
-export const getSmartSearchRows = async (
-  args: Args,
-): Promise<SmartSearchResultRows> => {
-  /* First we try to match the start. If not enough matches then match any part of text */
-  try {
-    const { result, isAggregate } = await getRows(args, undefined, true);
-    const remaining = 3 - result.length;
-    if (remaining > 0 && !isAggregate) {
-      const moreRows = await getRows(args, remaining);
-      return [...result, ...moreRows.result];
-    }
-    return result;
-  } catch (e) {
-    console.error(e);
-  }
-
-  return [];
-};

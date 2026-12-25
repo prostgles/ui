@@ -1,5 +1,8 @@
 import type { SVGContext } from "../containers/elementToSVG";
 
+export const hasNamedAnimation = ({ animationName }: CSSStyleDeclaration) =>
+  Boolean(animationName) && animationName !== "none";
+
 /**
  * Extracts and clones CSS animations and keyframes from an element
  */
@@ -7,7 +10,7 @@ const getAnimationKeyframeRules = (element: Element) => {
   const computedStyle = window.getComputedStyle(element);
   const animationName = computedStyle.animationName;
 
-  if (!animationName || animationName === "none") {
+  if (!hasNamedAnimation(computedStyle)) {
     return;
   }
 
@@ -56,7 +59,7 @@ const copyAnimationStylesToSvg = (
     "animationPlayState",
   ] as const;
 
-  if (!source.animationName || source.animationName === "none") {
+  if (!hasNamedAnimation(source)) {
     return false;
   }
   animationProperties.forEach((prop) => {

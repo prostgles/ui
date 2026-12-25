@@ -7,7 +7,6 @@ import PopupMenu from "@components/PopupMenu";
 import { SwitchToggle } from "@components/SwitchToggle";
 import { mdiDelete, mdiLanguageTypescript, mdiPencil, mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import type { DBHandlerClient } from "prostgles-client";
 import { isDefined } from "prostgles-types";
 import React, { useMemo, useState } from "react";
 import { SectionHeader } from "../AccessControl/AccessControlRuleEditor";
@@ -32,8 +31,7 @@ export const PublishedMethods = ({
   accessRuleId,
   editedRule,
 }: P) => {
-  const { dbsMethods, dbsMethodSchema, dbsTables, dbs, connectionId, dbsSql } =
-    usePrgl();
+  const { dbsMethodSchema, dbsTables, dbs, connectionId, dbsSql } = usePrgl();
   const { listProps, action, setAction } = useSmartCardListProps({
     dbs,
     connectionId,
@@ -44,8 +42,9 @@ export const PublishedMethods = ({
     <FlexCol className={className} style={style}>
       <SectionHeader icon={mdiLanguageTypescript}>Functions</SectionHeader>
       <div className={`flex-col gap-1 pl-2 `}>
-        <p className="p-0 m-0">Server-side user triggered functions</p>
+        <p className="m-0">Server-side user triggered functions</p>
         <SmartCardList
+          className="w-full max-w-700"
           sql={dbsSql}
           db={dbs}
           methods={dbsMethodSchema}
@@ -117,7 +116,6 @@ const useSmartCardListProps = ({
 
   const listProps = useMemo(() => {
     const filter = { connection_id: connectionId };
-    const style = { width: "fit-content" };
     const rowProps = {
       className: "trigger-hover",
     };
@@ -183,7 +181,6 @@ const useSmartCardListProps = ({
                   />
                 }
                 onClickClose={false}
-                clickCatchStyle={{ opacity: 1 }}
                 render={(pClose) => (
                   <ConfirmationDialog
                     acceptBtn={{
@@ -207,7 +204,6 @@ const useSmartCardListProps = ({
     return {
       filter,
       fieldConfigs,
-      style,
       rowProps,
     };
   }, [connectionId, editedRule, dbs.published_methods]);

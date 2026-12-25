@@ -23,15 +23,15 @@ export const LLMGroupedToolCallsMessage = ({
     return getMessageContentItems({ messages });
   }, [messages]);
 
-  const { sql } = usePrgl();
-  const { getIconFromFullName } = useMcpServerIcons();
+  const { sql, tables } = usePrgl();
+  const { getIconFromFullName } = useMcpServerIcons(tables);
   const { icons, toolCallCount } = useMemo(() => {
     let toolCallCount = 0;
     const iconPaths = messageContentItems
       .map((m) => {
         if (m.type === "tool_use") {
           toolCallCount++;
-          return getIconFromFullName(m.name);
+          return getIconFromFullName(m.name, m.input);
         }
       })
       .filter(isDefined);
@@ -62,23 +62,35 @@ export const LLMGroupedToolCallsMessage = ({
   }, [messages]);
 
   const textMessages = useMemo(() => {
-    const textMessages = messageContentItems
-      .map((m) => {
-        if (m.type === "text" && "text" in m && m.text) {
-          return m;
-        }
-      })
-      .filter(isDefined);
-    return textMessages;
-  }, [messageContentItems]);
+    return messages.flatMap(({ message }) =>
+      message.message.flatMap((content) =>
+        content.type === "text" && "text" in content && content.text ?
+          [{ message, content }]
+        : [],
+      ),
+    );
+  }, [messages]);
   const firstTextMessage = textMessages[0];
   const lastTextMessage = textMessages.at(-1);
+
+  const someToolUseMessagesNeedResult = useMemo(() => {
+    return messages.some(({ message, nextMessage }) => {
+      return message.message.some(
+        (m) =>
+          m.type === "tool_use" &&
+          !nextMessage?.message.some(
+            (m) => m.type === "tool_result" && m.tool_use_id === m.tool_use_id,
+          ),
+      );
+    });
+  }, [messages]);
 
   return (
     <>
       {firstTextMessage && (
         <LLMChatMessageContentText
-          messageContent={firstTextMessage}
+          message={firstTextMessage.message}
+          messageContent={firstTextMessage.content}
           sqlHandler={sql}
           loadedSuggestions={loadedSuggestions}
         />
@@ -89,15 +101,19 @@ export const LLMGroupedToolCallsMessage = ({
         color={allMessagesAreErrored ? "danger" : undefined}
         onClick={onToggle}
         data-command="ToolUseMessage.toggleGroup"
+        loading={someToolUseMessagesNeedResult ? "allow-clicking" : undefined}
       >
-        {icons.map((iconName) => {
-          return <LLMToolCallIcon key={iconName} iconName={iconName} />;
-        })}
+        {someToolUseMessagesNeedResult ? null : (
+          icons.map((iconName) => {
+            return <LLMToolCallIcon key={iconName} iconName={iconName} />;
+          })
+        )}
         {toolCallCount} tool calls
       </Btn>
       {textMessages.length > 1 && lastTextMessage && (
         <LLMChatMessageContentText
-          messageContent={lastTextMessage}
+          message={lastTextMessage.message}
+          messageContent={lastTextMessage.content}
           sqlHandler={sql}
           loadedSuggestions={loadedSuggestions}
         />

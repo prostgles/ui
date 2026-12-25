@@ -1,0 +1,25 @@
+/* Keep the body and actions reachable when a long title wraps on mobile. */
+.DetailedCardPopup .SmartCardHeader,
+.DetailedCardPopup .SmartCardFooter {
+  max-height: 35vh;
+  overflow-y: auto;
+}
+
+.DetailedCardPopup .SmartCardSections {
+  /* Let the fields contribute to the popup's intrinsic width. */
+  container-type: normal;
+}
+
+@media (max-width: 480px) {
+  .DetailedCardPopup .SmartCardSectionFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .DetailedCardPopup .SmartCardSectionFields > * {
+    grid-column: 1 / -1;
+  }
+}
+
+.DetailedCardPopup .NestedColumnRenderRecords {
+  padding-inline-end: 0.5em;
+}

@@ -1,26 +1,34 @@
-import type { DBSSchema } from "@common/publishUtils";
+import { tableMightBeUndefinedDueToAccessControl } from "@common/utils";
 import Btn from "@components/Btn";
-import { FlexCol, FlexRow } from "@components/Flex";
-import { InfoRow } from "@components/InfoRow";
+import ErrorComponent from "@components/ErrorComponent";
 import PopupMenu from "@components/PopupMenu";
-import { mdiBellBadgeOutline, mdiDelete } from "@mdi/js";
-import React, { useMemo } from "react";
-import { NavLink } from "react-router";
-import type { FieldConfig } from "../dashboard/SmartCard/SmartCard";
-import { SmartCardList } from "../dashboard/SmartCardList/SmartCardList";
-import { StyledInterval } from "../dashboard/W_SQL/customRenderers";
+import { SegmentedToggle } from "@components/SegmentedToggle";
+import { mdiBellBadgeOutline, mdiBellOutline } from "@mdi/js";
+import { useFetch } from "prostgles-client";
+import React, { useCallback, useMemo, useState } from "react";
+import { useSmartCardListPopup } from "../dashboard/SmartCardList/useSmartCardListPopup";
+import { useSubscribeOrFind } from "../hooks/useSubscribeOrFind";
+import { useAlertBanners } from "./Alerts/useAlertBanners";
+import { AlertNotifications } from "./Alerts/AlertNotifications";
+import { ManagedAlerts } from "./Alerts/ManagedAlerts";
 import { usePrgl } from "./ProjectConnection/PrglContextProvider";
+import { USER_TYPES } from "@common/authTypesAndConstants";
 
 export const Alerts = () => {
-  const { connectionId, dbs, user, dbsSql, dbsMethodSchema, dbsTables } =
-    usePrgl();
-  const user_id = user?.id;
-  const alertsFilter = useMemo(() => {
-    return {
+  const { connectionId, dbs, db, tables, user } = usePrgl();
+  const [section, setSection] = useState<string>();
+  const { popupProps, listProps } = useSmartCardListPopup({
+    label: "Alerts",
+    icon: undefined,
+  });
+  const { headerTargets } = listProps;
+  const userId = user?.id;
+  const alerts = tableMightBeUndefinedDueToAccessControl(dbs.alerts);
+  const subscribe = alerts?.subscribe;
+  const filters = useMemo(() => {
+    const connectionFilter = {
       $and: [
-        {
-          $notExistsJoined: { alert_viewed_by: { user_id } },
-        } as Record<string, any>,
+        { user_id: { $in: [userId, null] } },
         {
           $or: [
             { connection_id: { $in: [connectionId, null] } },
@@ -33,148 +41,138 @@ export const Alerts = () => {
         },
       ],
     };
-  }, [connectionId, user_id]);
-  const { data: alerts } = dbs.alerts.useSubscribe(alertsFilter);
-  const highestSeverityColor = useMemo(() => {
-    let hasWarning = false;
-    for (const alertItem of alerts ?? []) {
-      if (alertItem.severity === "error") return "danger";
-      if (alertItem.severity === "warning") hasWarning = true;
-    }
-    return hasWarning ? "warn" : "action";
-  }, [alerts]);
-
-  const listProps = useMemo(() => {
-    const fieldConfigs = [
-      {
-        name: "severity",
-        hide: true,
-      },
-      {
-        name: "title",
-        hide: true,
-      },
-      {
-        name: "age",
-        select: {
-          $ageNow: ["created"],
-        },
-        hide: true,
-      },
-      {
-        name: "ui_path",
-        hide: true,
-      },
-      {
-        name: "connection_id",
-        hide: true,
-      },
-      {
-        name: "message",
-        renderMode: "full",
-        render: (message, row) => {
-          const {
-            severity,
-            title,
-            age,
-            id: alert_id,
-            connection_id,
-            ui_path,
-          } = row as DBSSchema["alerts"] & { age: any };
-          return (
-            <FlexRow className="ai-start">
-              <InfoRow
-                variant="naked"
-                color={
-                  severity === "error" ? "danger"
-                  : severity === "warning" ?
-                    "warning"
-                  : "info"
-                }
-              >
-                <FlexCol className="gap-p5">
-                  <StyledInterval
-                    value={age}
-                    style={{ color: "var(--text-0)" }}
-                  />
-                  {title && <div className="bold">{title}</div>}
-                  <div>{message}</div>
-                  {ui_path && (
-                    <NavLink
-                      to={`${ui_path.page}/${connection_id || ""}?section=${ui_path.section}`}
-                    >
-                      Go to issue
-                    </NavLink>
-                  )}
-                </FlexCol>
-              </InfoRow>
-              <Btn
-                iconPath={mdiDelete}
-                onClickPromise={() =>
-                  dbs.alert_viewed_by.insert({
-                    alert_id,
-                    user_id,
-                  })
-                }
-              />
-            </FlexRow>
-          );
-        },
-      },
-      {
-        name: "id",
-        hide: true,
-      },
-    ] satisfies FieldConfig[];
-    const rowProps = {
-      className: "ai-center",
-    };
     return {
-      fieldConfigs,
-      rowProps,
+      connectionFilter,
+      unread: {
+        $and: [
+          ...connectionFilter.$and,
+          { $notExistsJoined: { alert_viewed_by: { user_id: userId } } },
+        ],
+      },
+      read: {
+        $and: [
+          ...connectionFilter.$and,
+          { $existsJoined: { alert_viewed_by: { user_id: userId } } },
+        ],
+      },
     };
-  }, [dbs, user_id]);
+  }, [connectionId, userId]);
+  const skip = !subscribe || !userId;
+  /* Include read alerts in the starting ID so marking them unread can't replay them. */
+  const getLatestId = useCallback(async () => {
+    const latest = await dbs.alerts.findOne(filters.connectionFilter, {
+      select: { id: 1 },
+      orderBy: { id: -1 },
+    });
+    return BigInt(latest?.id ?? 0);
+  }, [dbs, filters]);
+  const initialId = useFetch(getLatestId, [], { skip });
+  const { data: unread, error } = useSubscribeOrFind(
+    alerts,
+    filters.unread,
+    {
+      select: { id: 1, severity: 1, delivery_id: 1 },
+      orderBy: { id: 1 },
+      limit: null,
+    },
+    { skip },
+  );
+  const { banner, dismissBanners } = useAlertBanners(unread, initialId.data);
+  const rules = tables.find(
+    (table) => table.managedTableType === "alerts" && db[table.name]?.find,
+  );
+  const deliveries = tables.find(
+    (table) =>
+      table.managedTableType === "alert-deliveries" && db[table.name]?.find,
+  );
+  if (
+    !userId ||
+    (!subscribe && !rules && !deliveries) ||
+    user.type === USER_TYPES.PUBLIC
+  ) {
+    return null;
+  }
+  const sections: Record<string, { label: string; content: React.ReactNode }> =
+    {
+      ...(subscribe && {
+        notifications: {
+          label: "Notifications",
+          content: (
+            <AlertNotifications
+              filters={filters}
+              headerTargets={headerTargets}
+            />
+          ),
+        },
+      }),
+      ...(rules && {
+        rules: {
+          label: "Rules",
+          content: (
+            <ManagedAlerts table={rules} headerTargets={headerTargets} />
+          ),
+        },
+      }),
+      ...(deliveries && {
+        deliveries: {
+          label: "Delivery history",
+          content: (
+            <ManagedAlerts table={deliveries} headerTargets={headerTargets} />
+          ),
+        },
+      }),
+    };
+  const [defaultSection] = Object.keys(sections);
+  const activeSection = section && sections[section] ? section : defaultSection;
+  const color =
+    unread?.some((notification) => notification.severity === "error") ? "danger"
+    : unread?.some((notification) => notification.severity === "warning") ?
+      "warn"
+    : "action";
 
-  if (!alerts?.length) return null;
-
-  return (
+  const menu = (
     <PopupMenu
+      key={connectionId}
       data-command="Alerts"
-      button={
-        <div>
-          <Btn
-            variant="faded"
-            color={highestSeverityColor}
-            iconPath={mdiBellBadgeOutline}
-            size="default"
+      {...popupProps}
+      headerLeftContent={
+        Object.keys(sections).length > 1 && (
+          <SegmentedToggle
+            value={activeSection}
+            onChange={setSection}
+            options={Object.fromEntries(
+              Object.entries(sections).map(([key, { label }]) => [
+                key,
+                { title: label, children: label, iconPath: "" },
+              ]),
+            )}
           />
-        </div>
+        )
+      }
+      button={
+        <Btn
+          title="Alerts"
+          aria-label="Alerts"
+          onClick={dismissBanners}
+          variant="faded"
+          color={color}
+          iconPath={unread?.length ? mdiBellBadgeOutline : mdiBellOutline}
+        >
+          {unread?.length || undefined}
+        </Btn>
       }
       positioning="beneath-center"
-      // contentStyle={{
-      //   background: "var(--bg-color-0)",
-      // }}
-      // contentClassName="bg-color-0 shadow"
       onClickClose={false}
-      // rootStyle={{
-      //   border: "unset",
-      //   boxShadow: "unset",
-      //   background: "transparent",
-      // }}
+      contentStyle={{ width: "min(900px, 90vw)", maxHeight: "75vh" }}
     >
-      {!!alerts.length && (
-        <SmartCardList
-          db={dbs}
-          sql={dbsSql}
-          methods={dbsMethodSchema}
-          tables={dbsTables}
-          tableName={"alerts"}
-          realtime={true}
-          filter={alertsFilter}
-          showEdit={false}
-          {...listProps}
-        />
-      )}
+      <ErrorComponent error={error ?? initialId.error} />
+      {activeSection && sections[activeSection]?.content}
     </PopupMenu>
+  );
+  return (
+    <>
+      {menu}
+      {banner}
+    </>
   );
 };

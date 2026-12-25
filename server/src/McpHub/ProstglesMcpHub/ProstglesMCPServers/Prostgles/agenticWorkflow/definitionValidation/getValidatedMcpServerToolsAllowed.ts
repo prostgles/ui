@@ -1,4 +1,6 @@
+import type { McpToolGrant } from "@common/mcp/mcpToolAccess";
 import type { DBSSchema } from "@common/publishUtils";
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import { getEntries } from "@common/utils";
 import type { DBS } from "@src/index";
 import { getProstglesMcpHub } from "@src/McpHub/ProstglesMcpHub/ProstglesMcpHub";
@@ -13,6 +15,7 @@ export const getValidatedMcpServerToolsAllowed = async (
   serverConfigs: NonNullable<
     DBSSchema["agentic_workflows"]["definition_override"]
   >["orchestratorMcpServerConfigs"],
+  userId: string | undefined,
 ) => {
   if (isEmpty(toolsFilter)) return [];
 
@@ -29,7 +32,8 @@ export const getValidatedMcpServerToolsAllowed = async (
     );
   const requestedServerNames =
     toolsFilter === "*" ? undefined : getKeys(toolsFilter);
-  if (requestedServerNames) {
+  /* Only admins may briefly enable a server to discover its tools. */
+  if (requestedServerNames && userId) {
     const serversWithNoTools = await dbs.mcp_servers.find({
       name: { $in: requestedServerNames },
       enabled: false,
@@ -38,7 +42,10 @@ export const getValidatedMcpServerToolsAllowed = async (
       },
     });
     const serversWithNoToolsNames = serversWithNoTools.map((s) => s.name);
-    if (serversWithNoToolsNames.length) {
+    if (
+      serversWithNoToolsNames.length &&
+      (await dbs.users.findOne({ id: userId, type: USER_TYPES.ADMIN }))
+    ) {
       await dbs.mcp_servers.update(
         { name: { $in: serversWithNoToolsNames } },
         {
@@ -63,7 +70,6 @@ export const getValidatedMcpServerToolsAllowed = async (
       },
     {
       select: {
-        id: 1,
         name: 1,
         server_name: 1,
         inputSchema: 1,
@@ -91,10 +97,7 @@ export const getValidatedMcpServerToolsAllowed = async (
           }
           const toolSchemas = await prglMcpServer.server.fetchTools(dbs, {
             mcpTools: serverToolsWithDefaultDescriptions,
-            toolsAllowed: serverToolsWithDefaultDescriptions.map((t) => ({
-              tool_id: t.id,
-              tool_name: t.name,
-            })),
+            toolsAllowed: serverToolsWithDefaultDescriptions,
           });
           return [serverName, toolSchemas] as const;
         }),
@@ -143,13 +146,12 @@ export const getValidatedMcpServerToolsAllowed = async (
         .flat()
     );
 
-  const toolsWithServerConfig = workflowToolsWithInfo.map((tool) => {
-    const configForServer = serverConfigs?.[tool.server_name];
-
-    return {
-      ...tool,
-      ...configForServer,
-    };
-  });
-  return toolsWithServerConfig;
+  return workflowToolsWithInfo.map((tool) => ({
+    ...tool,
+    grant: {
+      server_name: tool.server_name,
+      tool_name: tool.name,
+      server_config_id: serverConfigs?.[tool.server_name]?.configId ?? null,
+    } satisfies McpToolGrant,
+  }));
 };

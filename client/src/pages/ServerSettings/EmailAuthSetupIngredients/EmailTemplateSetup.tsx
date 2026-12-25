@@ -97,7 +97,6 @@ export const EmailTemplateSetup = ({
         <Popup
           title="Preview"
           positioning="center"
-          clickCatchStyle={{ opacity: 1 }}
           onClose={() => setShowPreview(false)}
         >
           <div

@@ -1,8 +1,12 @@
-import type { PageWIds } from "utils/utils";
+import {
+  scrollElementIntoView,
+  TWENTY_SECONDS_OR_MORE,
+  type PageWIds,
+} from "utils/utils";
 import type { SVGifScene } from "./constants";
 import { saveSVGScreenshot } from "./saveSVGScreenshot";
 import type { Locator } from "@playwright/test";
-import type { SVGif } from "Testing";
+import { getDataLabel, type SVGif } from "Testing";
 
 export const getSceneUtils = (
   page: PageWIds,
@@ -10,7 +14,6 @@ export const getSceneUtils = (
   svgifScenes: SVGifScene[],
 ) => {
   const addScene = async (partialScene?: Partial<SVGifScene>) => {
-    svgifScenes ??= [];
     const sceneFileName = [
       fileName,
       svgifScenes.length.toString().padStart(2, "0"),
@@ -30,7 +33,7 @@ export const getSceneUtils = (
       animations,
     };
     svgifScenes.push(scene);
-    await saveSVGScreenshot(page, sceneFileName, scene);
+    return saveSVGScreenshot(page, sceneFileName, scene);
   };
 
   const addSceneAnimation = async (
@@ -57,6 +60,7 @@ export const getSceneUtils = (
           };
       extraAnimations?: SVGif.Animation[];
       svgFileName?: string;
+      caption?: SVGifScene["caption"];
     },
   ) => {
     const {
@@ -84,10 +88,14 @@ export const getSceneUtils = (
       Number.isFinite(nth) ?
         page.locator(playwrightSelector).nth(nth!)
       : page.locator(playwrightSelector);
-    await playwrightLocator.scrollIntoViewIfNeeded({ timeout: 20_000 });
+    await playwrightLocator.waitFor({
+      state: "visible",
+      ...TWENTY_SECONDS_OR_MORE,
+    });
+    await scrollElementIntoView(playwrightLocator);
 
     const elementIsVisible = await playwrightLocator.evaluate((n) => {
-      const hoverParent = n.closest(`[class*="hover"]`) as HTMLElement | null;
+      const hoverParent = n.closest<HTMLElement>(`[class*="hover"]`);
       const parentIsNotVisible =
         hoverParent && getComputedStyle(hoverParent).opacity == "0";
       const isVisible =
@@ -102,6 +110,7 @@ export const getSceneUtils = (
 
     await addScene({
       svgFileName,
+      caption: opts?.caption,
       animations: [
         {
           type: "wait",
@@ -114,6 +123,7 @@ export const getSceneUtils = (
         {
           type: elementIsVisible ? "click" : "clickAppearOnHover",
           elementSelector: svgifSelector,
+          nth,
           duration:
             duration === "faster" ? 400
             : duration === "fast" ? 700
@@ -185,6 +195,14 @@ export const getSceneUtils = (
     addSceneAnimation,
     svgifScenes,
   };
+};
+
+/* Carry the Playwright target through to both exported SVGs. */
+export const labelTarget = async (target: Locator, label: string) => {
+  await target.evaluate((element, value) => {
+    element.dataset.label = value;
+  }, label);
+  return getDataLabel(label);
 };
 
 const moveCursorToElement = async (page: PageWIds, el: Locator) => {

@@ -6,21 +6,24 @@ import { getContainerToolSchemas } from "./schemas/getContainerToolSchemas";
 import { prostglesUiToolSchemas } from "./schemas/prostglesUiToolSchemas";
 import { suggestDashboardsToolSchema } from "./schemas/suggestDashboardsToolSchema";
 
+const dockerTools = [
+  "run_code_in_sandbox",
+  "run_typescript_in_nodejs",
+  "create_agentic_workflow",
+] as const satisfies (keyof (typeof PROSTGLES_MCP_SERVERS_AND_TOOLS)["prostgles-ui"])[];
+
 export const fetchTools: ProstglesMcpServerHandlerTypedFetchTools<
   (typeof PROSTGLES_MCP_SERVERS_AND_TOOLS)["prostgles-ui"]
 > = async (dbs, { mcpTools, toolsAllowed }) => {
+  /* Skip Docker setup unless an allowed tool needs the sandbox. */
   const { createContainerToolSchema, suggestAgenticWorkflowSchema } =
     await (async () => {
       if (
-        !toolsAllowed.find((t) => {
-          const toolName =
-            t.tool_name as keyof (typeof PROSTGLES_MCP_SERVERS_AND_TOOLS)["prostgles-ui"];
-          return (
-            toolName === "run_code_in_sandbox" ||
-            toolName === "run_typescript_in_nodejs" ||
-            toolName === "create_agentic_workflow"
-          );
-        })
+        !toolsAllowed.some(
+          ({ server_name, name }) =>
+            server_name === "prostgles-ui" &&
+            dockerTools.some((tool) => tool === name),
+        )
       ) {
         return {};
       }

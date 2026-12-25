@@ -38,7 +38,9 @@ export const BackupsInProgress = ({
           name: "created_ago" as "created",
           label: "Started",
           select: { $ageNow: ["created", null, "second"] },
-          render: (value: PG_Interval) => <StyledInterval value={value} />,
+          render: (value: PG_Interval) => (
+            <StyledInterval value={value} showAgo />
+          ),
         },
         {
           name: "status",
@@ -84,7 +86,7 @@ export const BackupsInProgress = ({
       methods={dbsMethodSchema}
       tableName="backups"
       btnColor="gray"
-      title="Backup in progress:"
+      title="Backup in progress"
       showTopBar={false}
       tables={dbsTables}
       realtime={true}

@@ -8,6 +8,7 @@ import {
   useMCPServerEnable,
   type MCPServerChatContext,
 } from "../MCPServerConfig/useMCPServerEnable";
+import type { MCPServerListTool } from "../useMCPServersListProps";
 
 export const MCPServerTools = ({
   server,
@@ -18,7 +19,7 @@ export const MCPServerTools = ({
   server: DBSSchema["mcp_servers"] & {
     mcp_server_configs: DBSSchema["mcp_server_configs"][];
   };
-  tools: DBSSchema["mcp_server_tools"][];
+  tools: MCPServerListTool[];
   chatContext: MCPServerChatContext | undefined;
 } & Pick<Prgl, "dbs">) => {
   const { onToggleTools } = useMCPServerEnable({
@@ -43,13 +44,14 @@ export const MCPServerTools = ({
       data-command="MCPServerTools"
       className="gap-p25 flex-row-wrap o-auto no-scroll-bar"
     >
-      {toolsSortedByReadonly.map((tool, i) => {
+      {toolsSortedByReadonly.map((tool) => {
         const allowedTool = llm_chats_allowed_mcp_tools?.find(
-          (at) => at.tool_id === tool.id,
+          ({ server_name, tool_name }) =>
+            server_name === server.name && tool_name === tool.name,
         );
         return (
           <Chip
-            key={`${tool.name}${i}`}
+            key={tool.name}
             title={tool.description}
             className={"pointer " + (allowedTool ? "noselect" : "")}
             leftIcon={
@@ -79,7 +81,7 @@ export const MCPServerTools = ({
                 async () => {
                   const checked = !allowedTool;
                   await onToggleTools(
-                    [tool.id],
+                    [tool.name],
                     checked ? "approve" : "remove",
                   );
                 }

@@ -122,7 +122,6 @@ export const AddContextFilter = ({
         </Btn>
       }
       positioning="beneath-left"
-      clickCatchStyle={{ opacity: 0 }}
       render={(pClose) => (
         <div className="flex-col gap-2">
           <ContextFilter

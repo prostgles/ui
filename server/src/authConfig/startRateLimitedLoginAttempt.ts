@@ -5,6 +5,7 @@ import type { LoginClientInfo } from "prostgles-server/dist/Auth/AuthTypes";
 import type { DBOFullyTyped } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
 import { type AuthResponse, isEmpty, pickKeys } from "prostgles-types";
 import { waitForDatabaseConfig } from "./subscribeToAuthSetupChanges";
+import { getLoginIp } from "./sessionUtils";
 
 type FailedAttemptsInfo =
   | {
@@ -28,10 +29,9 @@ export const getFailedTooManyTimes = async (
 ): Promise<FailedAttemptsInfo | AuthResponse.AuthFailure> => {
   const lastHour = new Date(Date.now() - 1 * HOUR).toISOString();
   const database_config = await waitForDatabaseConfig();
-  const { ip, ipFromMatchByFilterKey, matchByFilterKey } = getIPsFromClientInfo(
-    clientInfo,
-    database_config,
-  );
+  const loginIPs = getIPsFromClientInfo(clientInfo, database_config);
+  if (loginIPs.disabled) return loginIPs;
+  const { ip, ipFromMatchByFilterKey, matchByFilterKey } = loginIPs;
   if (!ipFromMatchByFilterKey) {
     return {
       success: false,
@@ -60,7 +60,13 @@ export const getFailedTooManyTimes = async (
     1,
     database_config.login_rate_limit.maxAttemptsPerHour,
   );
-  if (previousFails.length >= maxAttemptsPerHour) {
+  // Concurrent session checks can log the same missing SID more than once.
+  const failedAttemptCount = new Set(
+    previousFails.map(({ auth_type, sid, id }) =>
+      auth_type === "session-id" && sid ? `session:${sid}` : `attempt:${id}`,
+    ),
+  ).size;
+  if (failedAttemptCount >= maxAttemptsPerHour) {
     return { ip, matchByFilter, failedTooManyTimes: true };
   }
 
@@ -175,27 +181,23 @@ export const getIPsFromClientInfo = (
   >,
 ) => {
   const { ip_address } = clientInfo;
+  const { column: matchByFilterKey, ip: ipFromMatchByFilterKey } = getLoginIp(
+    clientInfo,
+    groupBy,
+  );
 
   if (!login_rate_limit_enabled) {
     return {
       ip:
+        ipFromMatchByFilterKey ||
         ip_address ||
         clientInfo.ip_address_remote ||
         clientInfo.x_real_ip ||
         "",
       failedTooManyTimes: false,
       disabled: true,
-    };
+    } satisfies FailedAttemptsInfo;
   }
-  const matchByFilterKey = (
-    {
-      ip: "ip_address",
-      "x-real-ip": "x_real_ip",
-      remote_ip: "ip_address_remote",
-    } as const
-  )[groupBy];
-
-  const ipFromMatchByFilterKey = clientInfo[matchByFilterKey];
   const ip = ipFromMatchByFilterKey ?? ip_address;
   return { ip, ipFromMatchByFilterKey, matchByFilterKey };
 };

@@ -1,9 +1,10 @@
 import { includes } from "prostgles-types";
 import { tout } from "src/utils/utils";
+import { addOverflowClipPath } from "./containers/addOverflowClipPath";
 import { elementToSVG, type SVGContext } from "./containers/elementToSVG";
+import { BORDER_ELEMENT_SELECTOR } from "./containers/rectangleToSVG";
 import type { SVGScreenshotNodeType } from "./domToThemeAwareSVG";
 import { renderSvg, wrapAllSVGText } from "./text/textToSVG";
-import { BORDER_ELEMENT_TYPES } from "./containers/rectangleToSVG";
 
 export const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
@@ -69,26 +70,45 @@ export const domToSVG = async (node: HTMLElement) => {
   // deduplicateSVGPaths(svg);
   // await addFragmentViewBoxes(svg, 10);
 
-  repositionAbsoluteFixedAndSticky(svg);
+  const body = repositionAbsoluteFixedAndSticky(svg);
+  /* Capture paint order before overflow clips wrap the body layers. */
+  const layers = Array.from(body.children).filter(
+    (child) => child instanceof SVGGElement,
+  );
+  svg.querySelectorAll("g").forEach((g) => addOverflowClipPath(g, context));
   moveBordersToTop(svg);
   removeOverflowedElements(svg);
   repositionMasks(svg);
+  removeDoubleSpaceBidiBugForIOS(svg);
   remove();
   await tout(100);
 
-  const xmlSerializer = new XMLSerializer();
-  const svgString = xmlSerializer.serializeToString(svg);
-  const [firstG, otherChild] = Array.from(svg.children).filter(
-    (c) => c instanceof SVGGElement,
-  );
-  if (!firstG) {
-    throw new Error("No SVG content generated");
-  }
-  if (otherChild) {
-    throw new Error("Unexpected SVG structure - multiple root elements");
-  }
-  firstG.setAttribute("id", rootId);
-  return { svgString, svg, rootId };
+  body.id = rootId;
+  return { svg, rootId, layers, defs };
+};
+
+/** Replace multi space with single space to prevent ios bidi bug */
+const removeDoubleSpaceBidiBugForIOS = (svg: SVGElement) => {
+  // svg.querySelectorAll("text").forEach((text) => {
+  //   text.textContent = text.textContent.replace(/\s+/g, " ");
+  // });
+  svg.querySelectorAll("text, tspan").forEach((node) => {
+    const isTextWithChildren =
+      node instanceof SVGTextElement && node.children.length > 0;
+    if (isTextWithChildren) {
+      return;
+    }
+
+    if (node.closest(`[data-command="MonacoEditor"]`)) {
+      return;
+    }
+
+    const content = node.textContent;
+    if (!content) return;
+
+    // Collapse only repeated regular spaces (not all whitespace/newlines)
+    node.textContent = content.replace(/ {2,}/g, " ");
+  });
 };
 
 /**
@@ -143,26 +163,18 @@ const removeOverflowedElements = (svg: SVGGElement) => {
   });
 };
 
-/**
- * Hacky (because bg+border case is not handled) approach to ensure row card foreign key select fields rounded border corners are visible
- */
+/* Only standalone borders can be drawn on top without covering the contents. */
 const moveBordersToTop = (svg: SVGGElement) => {
   svg
-    .querySelectorAll<SVGScreenshotNodeType>(BORDER_ELEMENT_TYPES.join(","))
+    .querySelectorAll<SVGScreenshotNodeType>(BORDER_ELEMENT_SELECTOR)
     .forEach((path) => {
-      if (!path._purpose || !(path.parentElement instanceof SVGGElement)) {
-        return;
-      }
-      const { background, border, shadow } = path._purpose;
-      if (border && !background) {
+      if (
+        path._purpose?.border &&
+        !path._purpose.background &&
+        path.parentElement instanceof SVGGElement
+      ) {
         path.parentElement.appendChild(path);
       }
-      // else if (
-      //   (shadow || background) &&
-      //   path.parentElement.parentElement instanceof SVGGElement
-      // ) {
-      //   path.parentElement.parentElement.prepend(path);
-      // }
     });
 };
 
@@ -195,6 +207,7 @@ const repositionAbsoluteFixedAndSticky = (svg: SVGGElement) => {
       g.parentElement.appendChild(g);
     }
   });
+  return gBody;
 };
 
 const getClosestRelativeOrAbsoluteParent = (g: SVGGElement) => {

@@ -55,7 +55,6 @@ export const AskLLMChatActionBarPromptSelector = (
       {webDevAlert && (
         <Popup
           title="WebDev MCP Server requires a templated web app"
-          clickCatchStyle={{ opacity: 1 }}
           onClose={async () => {
             await dbs.llm_chats_allowed_mcp_tools.delete({
               server_name: "webdev",
@@ -81,9 +80,8 @@ export const AskLLMChatActionBarPromptSelector = (
         positioning="above-center"
         data-command="LLMChatOptions.Prompt"
         showFullscreenToggle={{}}
-        clickCatchStyle={{ opacity: 1 }}
         onClickClose={false}
-        contentClassName="p-2 flex-col gap-1 f-1"
+        contentClassName="p-2 flex-col gap-1 f-1 max-w-700"
         rootChildClassname="f-1"
         button={
           <Btn title="Prompt" {...ChatActionBarBtnStyleProps}>
@@ -99,7 +97,6 @@ export const AskLLMChatActionBarPromptSelector = (
             className="ta-start"
             codeHeader={undefined}
             loadedSuggestions={undefined}
-            prgl={undefined}
             sqlHandler={undefined}
             content={agent_info.prompt}
           />
@@ -133,6 +130,7 @@ export const AskLLMChatActionBarPromptSelector = (
                           style={{
                             padding: 0,
                           }}
+                          data-key={name}
                           color={isActive ? "action" : "default"}
                           variant="text"
                           iconPath={isActive ? mdiCheck : mdiCircleOutline}

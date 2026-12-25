@@ -1,11 +1,10 @@
 import type { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
+import type { DBSSchema } from "@common/publishUtils";
 import type { RequiredKeepUndefined } from "@common/utils";
 import { SuccessMessage } from "@components/Animations";
 import Btn from "@components/Btn";
 import { CompactTabs } from "@components/CompactTabs/CompactTabs";
 import ErrorComponent from "@components/ErrorComponent";
-import { InfoRow } from "@components/InfoRow";
-import { MonacoLogs } from "@components/MonacoLogs/MonacoLogs";
 import { MonacoLogsWithFullscreen } from "@components/MonacoLogs/MonacoLogsWithFullscreen";
 import { mdiBookmark, mdiBookmarkOutline } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
@@ -15,9 +14,13 @@ import { AgenticWorkflowActions } from "./AgenticWorkflowActions";
 import { AgenticWorkflowActivity } from "./AgenticWorkflowActivity/AgenticWorkflowActivity";
 import { AgenticWorkflowDefinition } from "./AgenticWorkflowDefinition";
 import { AgenticWorkflowDetails } from "./AgenticWorkflowDetails";
+import { AgenticWorkflowLogs } from "./AgenticWorkflowLogs";
 import { useAgenticWorkflowState } from "./hooks/useAgenticWorkflowState";
+import { useAgenticWorkflowChat } from "./hooks/useAgenticWorkflowChat";
 import { useUserInput } from "./hooks/useUserInput";
 import Loading from "@components/Loader/Loading";
+import { MonacoEditor } from "@components/MonacoEditor/MonacoEditor";
+import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
 
 export type CreateAgenticWorkflowToolUseArgs = RequiredKeepUndefined<
   JSONB.GetObjectType<
@@ -25,14 +28,7 @@ export type CreateAgenticWorkflowToolUseArgs = RequiredKeepUndefined<
   >
 >;
 
-export const AgenticWorkflow = ({
-  validatedWorkflowDataIsValid,
-  workflowValidationError,
-  workflow_id,
-  chatId: propsChatId,
-  inputData,
-  tool_use_id: toolUseIdFromProps,
-}: {
+type AgenticWorkflowProps = {
   chatId: number | undefined;
   tool_use_id: string | undefined;
   inputData: CreateAgenticWorkflowToolUseArgs | undefined;
@@ -48,7 +44,42 @@ export const AgenticWorkflow = ({
         readonly error?: undefined;
       }
     | undefined;
-} & Parameters<typeof useAgenticWorkflowState>[0]) => {
+} & Parameters<typeof useAgenticWorkflowState>[0];
+
+export const AgenticWorkflow = (props: AgenticWorkflowProps) => {
+  const { dbs } = usePrglCore();
+  const { workflow_id, workflowRunId } = props;
+  const { data: workflow } = dbs.agentic_workflows.useSubscribeOne(
+    { id: workflow_id },
+    undefined,
+    { skip: workflow_id === undefined },
+  );
+  const workflowChat = useAgenticWorkflowChat(workflow);
+
+  return (
+    <AgenticWorkflowView
+      key={workflowRunId}
+      {...props}
+      workflow={workflow}
+      workflowChat={workflowChat}
+    />
+  );
+};
+
+const AgenticWorkflowView = ({
+  validatedWorkflowDataIsValid,
+  workflowValidationError,
+  workflow_id,
+  workflowRunId,
+  chatId: propsChatId,
+  inputData,
+  tool_use_id: toolUseIdFromProps,
+  workflow,
+  workflowChat,
+}: AgenticWorkflowProps & {
+  workflow: DBSSchema["agentic_workflows"] | undefined;
+  workflowChat: ReturnType<typeof useAgenticWorkflowChat>;
+}) => {
   const { dbs, user } = usePrgl();
   const [showSuccessMessage, setShowSuccessMessage] = useState(false);
   const successDuration = useMemo(
@@ -60,18 +91,18 @@ export const AgenticWorkflow = ({
     }),
     [],
   );
-  const { activeTab, setActiveTab, latestRun, workflow } =
-    useAgenticWorkflowState({
-      validatedWorkflowDataIsValid,
-      workflow_id,
-    });
+  const { activeTab, setActiveTab, latestRun } = useAgenticWorkflowState({
+    validatedWorkflowDataIsValid,
+    workflow_id,
+    workflowRunId,
+  });
 
   const userInputState = useUserInput(
     workflow?.definition_data.userInput,
     latestRun?.user_input_value,
   );
 
-  const chatId = propsChatId ?? workflow?.chat_id;
+  const chatId = propsChatId ?? workflowChat.chatId;
   const workflow_function_definition =
     inputData?.workflow_function_definition ?? workflow?.definition;
   const workflow_function_definition_summary =
@@ -82,11 +113,11 @@ export const AgenticWorkflow = ({
     workflow?.package_dependencies ??
     undefined;
   const tool_use_id = toolUseIdFromProps ?? workflow?.tool_use_id;
+  if (workflow_id && !workflow) return <Loading />;
+  if (workflowChat.isLoading) return <Loading />;
   if (
-    !chatId ||
     !workflow_function_definition ||
-    !workflow_function_definition_summary ||
-    !tool_use_id
+    (!workflow && (!chatId || !tool_use_id))
   ) {
     return (
       <ErrorComponent error={"Missing required data to display the workflow"} />
@@ -105,7 +136,8 @@ export const AgenticWorkflow = ({
         minHeight: "400px",
       }}
       titleEndContent={
-        workflow && (
+        workflow &&
+        !workflow.source_key && (
           <Btn
             iconPath={workflow.saved ? mdiBookmark : mdiBookmarkOutline}
             title={"Save workflow to workspace."}
@@ -145,10 +177,11 @@ export const AgenticWorkflow = ({
               workflowId={workflow?.id}
               chatId={chatId}
               workflow_function_definition_summary={
-                workflow_function_definition_summary
+                workflow_function_definition_summary ?? ""
               }
               workflow_function_definition={workflow_function_definition}
-              tool_use_id={tool_use_id}
+              tool_use_id={tool_use_id ?? undefined}
+              sourceKey={workflow?.source_key ?? undefined}
               package_dependencies={package_dependencies}
             />
           ),
@@ -156,10 +189,10 @@ export const AgenticWorkflow = ({
         ...(workflow && {
           Activity: {
             label: "Activity",
-            content: (
+            content: activeTab === "Activity" && (
               <AgenticWorkflowActivity
-                chatId={chatId}
-                messageId={workflow.message_id}
+                key={latestRun?.id}
+                workflowRunId={latestRun?.id}
                 finishedAt={
                   latestRun?.finished ? new Date(latestRun.finished) : undefined
                 }
@@ -167,20 +200,26 @@ export const AgenticWorkflow = ({
             ),
           },
         }),
+        ...(workflowRunId !== undefined &&
+          latestRun?.definition &&
+          latestRun.definition !== workflow?.definition && {
+            RunDefinition: {
+              label: "Run definition",
+              content: (
+                <MonacoEditor
+                  language="typescript"
+                  value={latestRun.definition}
+                  loadedSuggestions={undefined}
+                  options={{ readOnly: true }}
+                />
+              ),
+            },
+          }),
         Logs: {
           label: "Logs",
-          content:
-            !latestRun ?
-              <InfoRow variant="filled" color="info" className="m-1 h-fit">
-                No logs yet. Logs will appear here once the workflow starts
-                running.
-              </InfoRow>
-            : <MonacoLogs
-                logs={latestRun.log.map((l) => l.text).join("")}
-                maxHeight={0}
-                minHeight={400}
-                style={{ border: "unset" }}
-              />,
+          content: activeTab === "Logs" && (
+            <AgenticWorkflowLogs workflowRunId={latestRun?.id} />
+          ),
         },
       }}
       footer={
@@ -216,8 +255,9 @@ export const AgenticWorkflow = ({
                 setActiveTab("Details");
               }}
               onSuccess={() => setShowSuccessMessage(true)}
-              messageId={workflow.message_id}
+              messageId={workflowChat.messageId}
               latestRun={latestRun}
+              isRunView={workflowRunId !== undefined}
             />
           )}
           {workflowValidationError &&

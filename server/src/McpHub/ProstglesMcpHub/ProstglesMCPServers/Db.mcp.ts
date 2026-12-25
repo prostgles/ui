@@ -1,10 +1,8 @@
 import type { ProstglesDbTools } from "@common/mcpUtils";
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
-import type { DBSSchema } from "@common/publishUtils";
 import { fromEntries, getEntries } from "@common/utils";
 import type { McpTool } from "@src/McpHub/AnthropicMcpHub/McpTypes";
 import { connectionManager } from "@src/index";
-import { getTemplateUserConnection } from "@src/serverFunctions/askLLM/prostglesLLMTools/getTemplateUserConnection";
 import {
   getJSONBSchemaAsJSONSchema,
   type JSONB,
@@ -19,6 +17,7 @@ import type {
 import type { ProxyDbCallData } from "./Prostgles/agenticWorkflow/runtimeSdk/defineAgenticWorkflowHandlers.types";
 import { getClientDBHandlersForChat } from "./getClientDBHandlersForChat";
 import { getExistingTablesSchema } from "./getExistingTablesSchema";
+import { runSqlTool } from "./runSqlTool";
 
 const serverName = "db" as const;
 const definition = {
@@ -35,11 +34,7 @@ const handler = {
       stop: async () => {},
       tools: {
         execute_readonly_sql: async (args, context) => {
-          const rows = await runSqlTool(args, {
-            toolName: "execute_readonly_sql",
-            connectionId: context.connection_id,
-            chat: context.chat,
-          });
+          const rows = await runSqlTool("execute_readonly_sql", args, context);
           const ROW_LIMIT = 4000;
           if (rows.length > ROW_LIMIT) {
             throw new Error(
@@ -48,13 +43,8 @@ const handler = {
           }
           return rows;
         },
-        execute_sql: async (args, context) => {
-          return runSqlTool(args, {
-            toolName: "execute_sql",
-            connectionId: context.connection_id,
-            chat: context.chat,
-          });
-        },
+        execute_sql: (args, context) =>
+          runSqlTool("execute_sql", args, context),
         get_existing_tables_schema: async (
           { tableNames, tableNameRegex },
           ctx,
@@ -72,21 +62,20 @@ const handler = {
 
           return schema || "No tables found matching the criteria";
         },
-        count: async ({ tableName, filter }, context) => {
+        count: async ({ tableName, filter, ...params }, context) => {
           const tableHandler = await getTableHandlerWithScope(
             tableName,
             context,
           );
-          const result = await tableHandler.count(filter);
+          const result = await tableHandler.count(filter, params);
           return result;
         },
-        find: async ({ tableName, filter, select, ...params }, context) => {
+        find: async ({ tableName, filter, ...params }, context) => {
           const tableHandler = await getTableHandlerWithScope(
             tableName,
             context,
           );
           const result = await tableHandler.find(filter, {
-            select: select as {},
             limit: 10,
             ...params,
           });
@@ -98,7 +87,7 @@ const handler = {
             context,
           );
           const result = await tableHandler.delete(filter, {
-            returning: returning as "*",
+            returning: returning as unknown as "*",
           });
           return result;
         },
@@ -109,7 +98,7 @@ const handler = {
           );
           const result = await tableHandler.insert(data, {
             ...params,
-            returning: returning as "*",
+            returning: returning as unknown as "*",
           });
           return result;
         },
@@ -123,7 +112,7 @@ const handler = {
           );
           const result = await tableHandler.insertMany(data, {
             ...params,
-            returning: returning as "*",
+            returning: returning as unknown as "*",
           });
           return result;
         },
@@ -136,7 +125,7 @@ const handler = {
             context,
           );
           const result = await tableHandler.update(filter, data, {
-            returning: returning as "*",
+            returning: returning as unknown as "*",
             ...params,
           });
           return result;
@@ -205,11 +194,12 @@ const handler = {
 
 const getTableHandlerWithScope = async (
   tableName: string,
-  { chat, clientReq, connection_id }: McpCallContext,
+  { chat, user_id, connection_id, jobRunId }: McpCallContext,
 ) => {
   const { clientDb } = await getClientDBHandlersForChat(
     { ...chat, connection_id },
-    clientReq,
+    user_id,
+    jobRunId,
   );
   const tableHandler = clientDb[tableName] as TableHandler | undefined;
   if (!tableHandler) {
@@ -221,53 +211,8 @@ const getTableHandlerWithScope = async (
   return tableHandler;
 };
 
-const runSqlTool = async (
-  args: JSONB.GetObjectType<ProstglesDbTools["execute_sql"]["schema"]["type"]>,
-  {
-    toolName,
-    connectionId,
-    chat,
-  }: {
-    toolName: "execute_sql" | "execute_readonly_sql";
-    connectionId: string;
-    chat: DBSSchema["llm_chats"];
-  },
-) => {
-  const { sql, query_timeout = 30, query_params } = args;
-  if (!sql) {
-    throw new Error("SQL query is required");
-  }
-
-  const dbAccess = chat.db_data_permissions;
-  const mode = dbAccess?.mode;
-  if (!mode || mode === "custom") {
-    throw new Error(
-      `Chat does not have permissions to run SQL queries. Please check the chat's database permissions.`,
-    );
-  }
-
-  if (mode !== toolName) {
-    if (toolName === "execute_sql") {
-      throw new Error(
-        `Chat does not have permissions to run SQL queries with commit. Please check the chat's database permissions.`,
-      );
-    }
-  }
-
-  const db = await getTemplateUserConnection(connectionId, dbAccess);
-  const queryWithTimeout =
-    query_timeout && Number.isInteger(query_timeout) ?
-      [`SET LOCAL statement_timeout to '${query_timeout}s'`, sql].join(";\n")
-    : sql;
-  const result = await db.any<Record<string, any>>(
-    queryWithTimeout,
-    query_params,
-  );
-  return result;
-};
-
 /**
- * Hacky type check to ensure ProxyDbCallData is in sync with the actual tool schemas defined in getAllowedDBToolSchemas.
+ * Ensure supported workflow parameters remain accepted by the MCP schemas.
  */
 const sdkCheck = {} as ProxyDbCallData;
 sdkCheck satisfies {

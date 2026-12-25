@@ -43,7 +43,9 @@ export const getTextForSVG = (
       } catch {}
     }
     const isPlaceholder = !element.value;
-    if (!textContent.trim()) return;
+    if (!textContent.trim()) {
+      return;
+    }
     const paddingLeft = parseFloat(style.paddingLeft) || 0;
     const paddingTop = parseFloat(style.paddingTop) || 0;
     const paddingBottom = parseFloat(style.paddingBottom) || 0;
@@ -82,9 +84,14 @@ export const getTextForSVG = (
 
   return Array.from(element.childNodes)
     .map((childTextNode) => {
-      if (!isTextNode(childTextNode)) return;
+      if (!isTextNode(childTextNode)) {
+        return;
+      }
+      if (!childTextNode.textContent.trim()) {
+        return;
+      }
+
       const textContent = childTextNode.textContent;
-      if (!textContent || !textContent.trim()) return;
 
       const range = document.createRange();
       range.selectNodeContents(childTextNode);
@@ -104,21 +111,12 @@ export const getTextForSVG = (
       if (visibleTextWidth && visibleTextHeight) {
         const edgeRects = getTextEdgeRects(childTextNode, textContent.length);
         const textIndent = edgeRects.startCharRect.left - textRect.x;
-        const NON_COLLAPSING_WHITE_SPACE = new Set([
-          "pre",
-          "pre-wrap",
-          "break-spaces",
-        ]);
         const res: TextForSVG = {
           style: {
-            // eslint-disable-next-line @typescript-eslint/no-misused-spread
             ...style,
-            /** This is done to preserve leading spaces between spans of the same text block */
+            /* A separate SVG text node would collapse a visible space between adjacent text runs. */
             whiteSpace:
-              (
-                textContent.startsWith(" ") &&
-                NON_COLLAPSING_WHITE_SPACE.has(style.whiteSpace)
-              ) ?
+              textContent.startsWith(" ") && edgeRects.startCharRect.width ?
                 "pre"
               : style.whiteSpace,
           },

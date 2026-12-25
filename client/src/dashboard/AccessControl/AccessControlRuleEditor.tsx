@@ -1,5 +1,9 @@
+import {
+  canManageBusinessAccess,
+  USER_TYPES,
+} from "@common/authTypesAndConstants";
 import type { PropsWithChildren } from "react";
-import React, { useState } from "react";
+import React from "react";
 
 import {
   mdiAccount,
@@ -32,6 +36,7 @@ import { AccessRuleEditorFooter } from "./AccessRuleEditorFooter";
 import { PAllTables } from "./PermissionTypes/PAllTables";
 import { PCustomTables } from "./PermissionTypes/PCustomTables";
 import { PRunSQL } from "./PermissionTypes/PRunSQL";
+import type { PublishedWorkspace } from "./resolveWorkspaceAccess";
 import { PublishedWorkspaceSelector } from "./PublishedWorkspaceSelector";
 import { ComparablePGPolicies } from "./RuleTypeControls/ComparablePGPolicies";
 import { UserStats } from "./UserStats";
@@ -44,7 +49,7 @@ import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 
 const ACCESS_TYPES = ["Custom", "All views/tables", "Run SQL"] as const;
 export type PermissionEditProps = Pick<
-  UserGroupRuleEditorProps,
+  AccessControlRuleEditorProps,
   "prgl" | "dbsConnection"
 > & {
   action: AccessControlAction;
@@ -55,21 +60,24 @@ export type PermissionEditProps = Pick<
 
 export type TableErrors = Record<string, TableRulesErrors> | string;
 
-type UserGroupRuleEditorProps = Pick<CommonWindowProps, "prgl"> & {
+type AccessControlRuleEditorProps = Pick<CommonWindowProps, "prgl"> & {
   action: AccessControlAction;
-  connection: DBSSchema["connections"];
+  assignedUserTypes: ReadonlySet<string>;
+  workspaces: PublishedWorkspace[];
   database_config: DBSSchema["database_configs"];
-  dbsConnection: DBSSchema["connections"];
+  dbsConnection: DBSSchema["connections"] | undefined;
   onCancel: VoidFunction;
 };
 
 export const AccessControlRuleEditor = ({
   action,
+  assignedUserTypes,
+  workspaces,
   database_config,
   prgl,
   dbsConnection,
   onCancel,
-}: UserGroupRuleEditorProps) => {
+}: AccessControlRuleEditorProps) => {
   const {
     dbs,
     sql,
@@ -79,15 +87,18 @@ export const AccessControlRuleEditor = ({
     tables,
     dbsMethodSchema,
   } = prgl;
-  const editedRule = useEditedAccessRule({ action, prgl });
+  const editedRule = useEditedAccessRule({
+    action,
+    prgl,
+    assignedUserTypes,
+    workspaces,
+  });
   const { setAction } = useAccessControlSearchParams();
-  const [wspErrors, setWspErrors] = useState<string>();
 
   const currentSQLUser = usePromise(
     async () =>
       (await sql?.(`SELECT "current_user"()`, {}, { returnType: "value" })) as
-        | string
-        | undefined,
+        string | undefined,
     [sql],
   );
   const type = editedRule?.type;
@@ -145,7 +156,7 @@ export const AccessControlRuleEditor = ({
     connection,
     userTypes,
     onChange: (newDBPerm: AccessRule["dbPermissions"]) =>
-      onChange({ ...rule, dbPermissions: newDBPerm }),
+      onChange({ dbPermissions: newDBPerm }),
     rule,
     editedRule,
   };
@@ -177,14 +188,14 @@ export const AccessControlRuleEditor = ({
         <div className="pl-2">
           <UserTypeSelect
             data-command={"config.ac.edit.user"}
-            connectionId={connection.id}
-            database_id={database_config.id}
-            userTypes={editedRule.userTypes}
-            fromEditedRule={editedRule.initialUserTypes}
+            userTypes={userTypes}
+            assignedUserTypes={assignedUserTypes}
             dbs={dbs}
-            onChange={(newUserGroupNames) => {
-              editedRule.onChange({
-                access_control_user_types: [{ ids: newUserGroupNames }],
+            onChange={(newUserTypes) => {
+              onChange({
+                access_control_user_types: newUserTypes.map((user_type) => ({
+                  user_type,
+                })),
               });
             }}
           />
@@ -204,7 +215,11 @@ export const AccessControlRuleEditor = ({
           <div className="pl-2 mt-p5 " {...dataCommand("config.ac.edit.type")}>
             <ButtonGroup
               value={(newRule ?? rule)?.dbPermissions?.type}
-              options={ACCESS_TYPES}
+              options={ACCESS_TYPES.filter(
+                (accessType) =>
+                  prgl.user?.type === USER_TYPES.ADMIN ||
+                  accessType !== "Run SQL",
+              )}
               onChange={(accessType) => {
                 let dbPermissions: EditedAccessRule["dbPermissions"] = {
                   type: "Custom",
@@ -224,8 +239,6 @@ export const AccessControlRuleEditor = ({
                   dbPermissions,
                   dbsPermissions,
                 });
-
-                setWspErrors(undefined);
               }}
             />
           </div>
@@ -234,7 +247,8 @@ export const AccessControlRuleEditor = ({
               {dbPermissions.type === "Run SQL" ?
                 <FlexCol className="gap-p25">
                   <span>
-                    The selected user groups will be allowed to run SQL queries.
+                    Users of the selected types will be allowed to run SQL
+                    queries.
                   </span>
                   <span>
                     This is the same level of access to the database as the
@@ -256,31 +270,10 @@ export const AccessControlRuleEditor = ({
               (dbPermissions.type === "Custom" ? " f-1 " : " f-0 ")
             }
           >
-            {/* {dbPermissions.type !== "Run SQL" &&  <- no point. Must allow sharing dashboards with any user */}
             <PublishedWorkspaceSelector
-              tables={tables}
-              className="mb-1"
-              prgl={prgl}
+              workspaces={workspaces}
               dbsPermissions={dbsPermissions ?? null}
-              onSetError={(err) => {
-                setWspErrors(err);
-              }}
-              wspError={wspErrors}
-              dbPermissions={dbPermissions}
-              onChange={(newDbsPermissions) => {
-                onChange({
-                  dbsPermissions: {
-                    ...dbsPermissions,
-                    ...newDbsPermissions,
-                  },
-                });
-              }}
-              onChangeRule={(newRule) => {
-                onChange({
-                  ...rule,
-                  ...newRule,
-                } as AccessRule);
-              }}
+              onChange={editedRule.onWorkspaceChange}
             />
 
             {dbPermissions.type !== "Run SQL" && (
@@ -302,7 +295,7 @@ export const AccessControlRuleEditor = ({
                   {...permEditorProps}
                   dbPermissions={dbPermissions}
                   onChange={(newDBPerm) =>
-                    onChange({ ...rule, dbPermissions: newDBPerm })
+                    onChange({ dbPermissions: newDBPerm })
                   }
                 />
               }
@@ -319,13 +312,12 @@ export const AccessControlRuleEditor = ({
               }
             />
 
-            <AskLLMAccessControl
-              {...prgl}
-              editedRule={editedRule}
-              accessRuleId={
-                action.type === "edit" ? action.selectedRuleId : undefined
-              }
-            />
+            {canManageBusinessAccess(prgl.user?.type) && (
+              <AskLLMAccessControl
+                editedRule={editedRule}
+                connectionId={connection.id}
+              />
+            )}
           </FlexCol>
         )}
       </ScrollFade>
@@ -333,11 +325,10 @@ export const AccessControlRuleEditor = ({
         <AccessRuleEditorFooter
           editedRule={editedRule}
           dbs={dbs}
+          dbsMethods={dbsMethods}
           database_id={database_config.id}
-          action={action}
           onCancel={onCancel}
           connectionId={connection.id}
-          error={wspErrors}
         />
       )}
     </FlexCol>

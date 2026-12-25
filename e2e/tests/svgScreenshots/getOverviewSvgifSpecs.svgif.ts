@@ -49,7 +49,7 @@ export const getOverviewSvgifSpecs = async () => {
         ...sliceScenes("ai_assistant_agentic_workflow_gov_api", 5, 6),
         ...sliceScenes("table_timechart", 8, 9),
         ...sliceScenes("timechart", 6),
-        ...sliceScenes("map", 6),
+        ...sliceScenes("map", 0),
       ],
     },
     {
@@ -64,6 +64,19 @@ export const getOverviewSvgifSpecs = async () => {
         // ...sliceScenes("ai_assistant_agentic_workflow", 0, 1),
         // ...sliceScenes("ai_assistant_agentic_workflow", 12, 15),
         ...sliceScenes("table_timechart", 8, 9),
+      ],
+    },
+    {
+      fileName: "governed_ai",
+      usedExternally: true,
+      scenes: [
+        ...sliceScenes("ai_assistant", 6, 13),
+        ...sliceScenes(
+          "ai_assistant_agentic_workflow_gov_api",
+          0,
+          undefined,
+          true,
+        ),
       ],
     },
     {
@@ -238,7 +251,7 @@ export const getOverviewSvgifSpecs = async () => {
       //       [...scene.animations]
       //     : [...scene.animations, { type: "wait", duration: 4000 }],
       // })),
-    } as typeof sceneInfo;
+    };
   });
 
   const svgifCovers: { fileName: string; svgSceneFileName: string }[] = [

@@ -1,35 +1,39 @@
-import { FlexRow } from "@components/Flex";
+import { COLOR_PALETTE } from "@common/ColumnConfig/COLOR_PALETTE";
+import { FlexRowWrap } from "@components/Flex";
 import { IconPalette } from "@components/IconPalette/IconPalette";
 import PopupMenu from "@components/PopupMenu";
 import { Select } from "@components/Select/Select";
 import React, { useMemo } from "react";
-import type { LinkSyncItem } from "../../Dashboard/dashboardUtils";
+import type {
+  DBSchemaTableWJoins,
+  MapLinkOptions,
+} from "../../Dashboard/dashboardUtils";
 import { ColorCircle, ColorPicker } from "../../W_Table/ColumnMenu/ColorPicker";
+import { getLinkColor } from "../../W_Map/fetchData/getMapLayerQueries";
+import type { LayerQuery } from "../../W_Map/W_Map";
 import type { LayerColorPickerProps } from "./LayerColorPicker";
 import type { ChartLinkOptions } from "./DataLayer";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { isDefined } from "@common/filterUtils";
+import { MapLayerColorRules } from "./MapLayerColorRules";
 
 type P = Pick<LayerColorPickerProps, "column" | "title" | "btnProps"> & {
-  linkOptions: Extract<LinkSyncItem["options"], { type: "map" }>;
+  linkOptions: MapLinkOptions;
+  layer: LayerQuery;
+  table: DBSchemaTableWJoins | undefined;
   onChange: (newOptions: ChartLinkOptions) => void;
 };
 export const MapLayerStyling = ({
   linkOptions,
   onChange,
   column,
+  layer,
+  table,
   title,
   btnProps,
 }: P) => {
   const { tables } = usePrgl();
-  const { dataSource } = linkOptions;
-  const tableName =
-    dataSource?.type === "table" ?
-      dataSource.joinPath?.at(-1)?.table || dataSource.tableName
-    : dataSource?.type === "local-table" ? dataSource.localTableName
-    : undefined;
-  const table =
-    !tableName ? undefined : tables.find((t) => t.name === tableName);
+  const { dataSource, mapColorMode } = linkOptions;
 
   const suggestedIcons = useMemo(() => {
     if (!table) return [];
@@ -46,7 +50,7 @@ export const MapLayerStyling = ({
       .map((t) =>
         t.icon ?
           {
-            label: t.name,
+            label: t.label || t.name,
             icon: t.icon,
           }
         : undefined,
@@ -54,33 +58,49 @@ export const MapLayerStyling = ({
       .filter(isDefined);
   }, [dataSource, table, tables]);
 
-  const linkColor = `rgba(${getLinkColor(linkOptions)})`;
+  const fallbackColor = getLinkColor(
+    mapColorMode?.type === "fixed" ?
+      mapColorMode.colorArr
+    : linkOptions.columns.find((c) => c.name === column)?.colorArr,
+  );
+  const conditionalMode =
+    mapColorMode?.type === "conditional" ? mapColorMode : undefined;
+  const swatchColor =
+    conditionalMode?.conditions[0]?.colorArr ??
+    (mapColorMode?.type === "scale" ?
+      mapColorMode.minColorArr
+    : fallbackColor.colorArr);
   return (
     <PopupMenu
       title={title}
-      button={<ColorCircle color={linkColor} />}
-      render={() => (
-        <FlexRow>
+      button={
+        <ColorCircle
+          title="Layer styling"
+          color={getLinkColor(swatchColor).colorStr}
+        />
+      }
+      render={(close) => (
+        <FlexRowWrap>
           <ColorPicker
+            palette={COLOR_PALETTE}
             style={{ flex: "none" }}
             label={{
-              label: "Layer color",
+              label: conditionalMode ? "Fallback color" : "Layer color",
               variant: "normal",
               className: "mb-p5",
             }}
             title={title}
             required={true}
             className="w-fit m-p5 text-2"
-            value={linkColor}
+            value={fallbackColor.colorStr}
             btnProps={btnProps}
             onChange={(__, _, colorArr) => {
               onChange({
                 ...linkOptions,
-                mapColorMode: {
+                mapColorMode: conditionalMode ?? {
                   type: "fixed",
                   colorArr,
                 },
-                /** Is this used only for timechart? */
                 columns: linkOptions.columns.map((c) => ({
                   ...c,
                   colorArr: c.name === column ? colorArr : c.colorArr,
@@ -137,6 +157,7 @@ export const MapLayerStyling = ({
               value={linkOptions.mapShowText?.columnName}
               fullOptions={table.columns.map((c) => ({
                 key: c.name,
+                label: c.label || c.name,
                 subLabel: c.data_type,
                 disabledInfo:
                   (
@@ -167,26 +188,30 @@ export const MapLayerStyling = ({
               }}
             />
           )}
-        </FlexRow>
+          {layer.type !== "osm" && (
+            <MapLayerColorRules
+              layer={layer}
+              table={table}
+              conditionalMode={conditionalMode}
+              onApply={(newColorMode) => {
+                const columns =
+                  mapColorMode?.type === "fixed" ?
+                    linkOptions.columns.map((columnStyle) => ({
+                      ...columnStyle,
+                      colorArr: mapColorMode.colorArr,
+                    }))
+                  : linkOptions.columns;
+                onChange({
+                  ...linkOptions,
+                  columns,
+                  mapColorMode: newColorMode,
+                });
+                close();
+              }}
+            />
+          )}
+        </FlexRowWrap>
       )}
     />
   );
-};
-
-const getLinkColor = (options: LinkSyncItem["options"]) => {
-  if (options.type === "table") {
-    return options.colorArr;
-  }
-  if (options.type === "map") {
-    if (options.mapColorMode?.type === "fixed") {
-      return options.mapColorMode.colorArr;
-    }
-    if (options.mapColorMode?.type === "scale") {
-      return options.mapColorMode.minColorArr;
-    }
-    if (options.mapColorMode?.type === "conditional") {
-      return options.mapColorMode.conditions[0]?.colorArr;
-    }
-  }
-  return options.columns[0]?.colorArr;
 };

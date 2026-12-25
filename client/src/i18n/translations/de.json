@@ -371,6 +371,7 @@
     "Pin/Unpin": "Anheften/Lösen"
   },
   "W_QuickMenu": {
+    "Running jobs": "Laufende Aufträge",
     "Show/Hide filtering": "Filterung ein-/ausblenden",
     "Restore minimised charts": "Minimierte Diagramme wiederherstellen",
     "Cross filter tables": "Tabellenübergreifende Filterung",

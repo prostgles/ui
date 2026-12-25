@@ -1,13 +1,20 @@
 import { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
-import type { DBSSchemaForInsert } from "@common/publishUtils";
+import { USER_TYPES } from "@common/authTypesAndConstants";
+import {
+  getMcpToolGrantKey,
+  getMcpToolKey,
+  type McpToolGrant,
+} from "@common/mcp/mcpToolAccess";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol } from "@components/Flex";
 import { FooterButtons } from "@components/Popup/FooterButtons";
 import { mdiCheck, mdiCheckAll } from "@mdi/js";
-import React, { useCallback, useState } from "react";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
+import React, { useState } from "react";
+import { RequestedMcpToolGrantSelect } from "src/dashboard/AskLLM/McpToolGrants/RequestedMcpToolGrantSelect";
+import { saveChatMcpGrants } from "src/dashboard/AskLLM/McpToolGrants/saveChatMcpGrants";
+import { useMcpToolGrantOptions } from "src/dashboard/AskLLM/McpToolGrants/useMcpToolGrantOptions";
 import { DatabaseAccessEditor } from "src/dashboard/DatabaseAccessEditor/DatabaseAccessEditor";
-import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
-import { tout } from "src/utils/utils";
 import type { ProstglesMCPToolsProps } from "../ProstglesToolUseMessage";
 import { McpToolAccess } from "./AgenticWorkflow/McpToolAccess";
 import { useJSONBParsedData } from "./common/useJSONBParsedData";
@@ -19,139 +26,92 @@ export const RequestToolAccess = ({
   resultContent,
   chatId,
 }: ProstglesMCPToolsProps) => {
-  const { dbs, dbsMethods } = usePrglCore();
-  const [configs, setConfigs] = useState<
-    Partial<
-      Record<
-        string,
-        {
-          configId: number;
-        }
-      >
-    >
+  const { dbs, connectionId, user } = usePrgl();
+  const isAdmin = user?.type === USER_TYPES.ADMIN;
+  const [serverConfigs, setServerConfigs] = useState<Record<string, number>>(
+    {},
+  );
+  const [selectedGrants, setSelectedGrants] = useState<
+    Record<string, McpToolGrant>
   >({});
-  const input = useJSONBParsedData(
-    toolUseContent.input,
-    PROSTGLES_MCP_SERVERS_AND_TOOLS["prostgles-ui"]["request_tool_access"][
-      "schema"
-    ],
+  const { schema, outputSchema } =
+    PROSTGLES_MCP_SERVERS_AND_TOOLS["prostgles-ui"]["request_tool_access"];
+  const input = useJSONBParsedData(toolUseContent.input, schema);
+  const result = useTypedToolUseResultDataV2(resultContent, outputSchema);
+  /* Old numeric references are display-only. */
+  const legacyResult = useTypedToolUseResultDataV2(
+    result?.error ? resultContent : undefined,
+    {
+      type: {
+        status: outputSchema.type.status,
+        validatedTools: {
+          arrayOfType: { id: "number", server_name: "string" },
+        },
+      },
+    } as const,
+  )?.data;
+  const { databaseAccess: dbAccess, mcpServerTools } = input.data ?? {};
+  const status = result?.data?.status ?? legacyResult?.status;
+  const validatedTools = result?.data?.validatedTools ?? [];
+  const needsGrantOptions = !isAdmin && !status && !!validatedTools.length;
+  const options = useMcpToolGrantOptions(
+    needsGrantOptions ? connectionId : null,
+    [],
+    "chat",
   );
-  const result = useTypedToolUseResultDataV2(
-    resultContent,
-    PROSTGLES_MCP_SERVERS_AND_TOOLS["prostgles-ui"]["request_tool_access"][
-      "outputSchema"
-    ],
+  /* Admins pick a config per server. Other users pick one per tool. */
+  const grants = validatedTools.map(
+    (grant) =>
+      selectedGrants[getMcpToolKey(grant.server_name, grant.tool_name)] ?? {
+        ...grant,
+        server_config_id:
+          serverConfigs[grant.server_name] ?? grant.server_config_id,
+      },
   );
-
-  // const compactDatabaseAccess = input.data?.databaseAccess;
-  // const dbAccess = useMemo(
-  //   () =>
-  //     typeof compactDatabaseAccess === "string" ?
-  //       {
-  //         mode: compactDatabaseAccess,
-  //       }
-  //     : compactDatabaseAccess ?
-  //       ({
-  //         mode: "custom",
-  //         tablePermissions: compactDatabaseAccess,
-  //       } as const)
-  //     : undefined,
-  //   [compactDatabaseAccess],
-  // );
-  const dbAccess = input.data?.databaseAccess;
-
-  const toolResultData = result?.data;
+  /* A grant may have been revoked since the assistant requested it. */
+  const disabledInfo =
+    !needsGrantOptions ? undefined
+    : !options ? "Loading MCP tools…"
+    : (
+      grants.some(
+        (grant) =>
+          !options.some(({ key }) => key === getMcpToolGrantKey(grant)),
+      )
+    ) ?
+      "Select an available configuration for each requested tool"
+    : undefined;
 
   const { sendToolUseResult } = useSendToolUseResult();
-  const onAddTools = useCallback(
-    async (
-      accessInfo: NonNullable<typeof toolResultData>,
-      state: "approved" | "auto_approve" | "deny",
-    ) => {
-      const onSendResult = () =>
-        sendToolUseResult({
-          chatId,
-          toolName: toolUseContent.name,
-          toolUseId: toolUseContent.id,
-          type: "tool-use-result-confirmation",
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify({
-                ...accessInfo,
-                status: state === "deny" ? "denied" : "approved",
-              } satisfies typeof accessInfo),
-            },
-          ],
-        });
-
-      if (state === "deny") {
-        return await onSendResult();
-      }
-
-      if (accessInfo.validatedTools.length) {
-        const serverNames = new Set(
-          accessInfo.validatedTools.map((t) => t.server_name),
-        );
-        await dbs.mcp_servers.update(
-          {
-            name: {
-              $in: accessInfo.validatedTools.map((t) => t.server_name),
-            },
-          },
-          {
-            enabled: true,
-          },
-        );
-
-        /** TODO: listen for actual reload finish */
-        await tout(2000);
-
-        for (const serverName of serverNames) {
-          await dbsMethods.reloadMcpServerTools?.({ serverName });
-        }
-        await dbs.llm_chats_allowed_mcp_tools.insertMany(
-          accessInfo.validatedTools.map(
-            ({ id, server_name, config_id }) =>
-              ({
-                chat_id: chatId,
-                server_name,
-                tool_id: id,
-                auto_approve: state === "auto_approve",
-                server_config_id: configs[server_name]?.configId ?? config_id,
-              }) satisfies DBSSchemaForInsert["llm_chats_allowed_mcp_tools"],
-          ),
-          {
-            onConflict: "DoUpdate",
-          },
-        );
+  const onAddTools = async (state: "approved" | "auto_approve" | "deny") => {
+    if (state !== "deny") {
+      if (grants.length) {
+        await saveChatMcpGrants(dbs, chatId, grants, state === "auto_approve");
       }
       if (dbAccess) {
         await dbs.llm_chats.update(
           { id: chatId },
-          {
-            db_data_permissions: dbAccess,
-          },
+          { db_data_permissions: dbAccess },
         );
       }
-      await tout(500);
-      await onSendResult();
-    },
-    [
+    }
+    /* Keep the reviewed configurations in the chat even on denial. */
+    await sendToolUseResult({
       chatId,
-      dbAccess,
-      dbs.llm_chats,
-      dbs.llm_chats_allowed_mcp_tools,
-      dbs.mcp_servers,
-      dbsMethods,
-      toolUseContent.id,
-      toolUseContent.name,
-      sendToolUseResult,
-      configs,
-    ],
-  );
-  const { mcpServerTools } = input.data ?? {};
-  const { status } = toolResultData ?? {};
+      toolName: toolUseContent.name,
+      toolUseId: toolUseContent.id,
+      type: "tool-use-result-confirmation",
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            status: state === "deny" ? "denied" : "approved",
+            validatedTools: grants,
+          } satisfies NonNullable<typeof result>["data"]),
+        },
+      ],
+    });
+  };
+
   return (
     <FlexCol
       data-command="RequestToolAccess"
@@ -165,7 +125,12 @@ export const RequestToolAccess = ({
             "Denied tool access"
           : "Requesting tool access"}
         </div>
-        {!status && (
+        {legacyResult && !status && (
+          <div>
+            This request has expired. Ask the assistant to request access again.
+          </div>
+        )}
+        {!legacyResult && !status && (
           <div className="text-0p5">
             The assistant is requesting access to{" "}
             {mcpServerTools ?
@@ -191,55 +156,83 @@ export const RequestToolAccess = ({
           />
         )}
 
-        {input.data?.mcpServerTools && (
-          <McpToolAccess
-            title="Mcp tools"
-            value={input.data.mcpServerTools}
-            configs={configs}
-            onConfigChange={(serverName, configId) =>
-              setConfigs((prev) => ({
-                ...prev,
-                [serverName]: { configId },
-              }))
-            }
-          />
-        )}
+        {mcpServerTools &&
+          (needsGrantOptions ?
+            grants.map((grant) => {
+              const toolKey = getMcpToolKey(grant.server_name, grant.tool_name);
+              return (
+                <RequestedMcpToolGrantSelect
+                  key={toolKey}
+                  grant={grant}
+                  options={options}
+                  onChange={(selected) =>
+                    setSelectedGrants((current) => ({
+                      ...current,
+                      [toolKey]: selected,
+                    }))
+                  }
+                />
+              );
+            })
+          : <McpToolAccess
+              title="MCP tools"
+              value={mcpServerTools}
+              configs={Object.fromEntries(
+                grants.flatMap(({ server_name, server_config_id }) =>
+                  server_config_id === null ?
+                    []
+                  : [[server_name, { configId: server_config_id }]],
+                ),
+              )}
+              onConfigChange={
+                !isAdmin || status || legacyResult ?
+                  undefined
+                : (serverName, configId) =>
+                    setServerConfigs((current) => ({
+                      ...current,
+                      [serverName]: configId,
+                    }))
+              }
+            />)}
 
         <ErrorComponent
           error={
-            resultContent?.is_error ?
-              resultContent.content
+            resultContent?.is_error ? resultContent.content
+            : legacyResult ?
+              undefined
             : (result?.error ?? input.error)
           }
         />
       </FlexCol>
-      {toolResultData && input.data && !status && (
+      {result?.data && input.data && !status && (
         <FooterButtons
           footerButtons={[
             {
               label: "Deny",
               size: "small",
-              onClickPromise: () => onAddTools(toolResultData, "deny"),
+              onClickPromise: () => onAddTools("deny"),
             },
             {
               label: "Add tools",
+              disabledInfo,
               title: "Add tools to chat",
               color: "action",
               variant: "filled",
               size: "small",
               "data-command": "RequestToolAccess.Approve",
               iconPath: mdiCheck,
-              onClickPromise: () => onAddTools(toolResultData, "approved"),
+              onClickPromise: () => onAddTools("approved"),
             },
             {
               label: "Add and auto-approve",
+              disabledInfo,
               title: "Add tools to chat and auto-approve",
               color: "action",
               variant: "filled",
               size: "small",
               iconPath: mdiCheckAll,
               "data-command": "RequestToolAccess.AutoApprove",
-              onClickPromise: () => onAddTools(toolResultData, "auto_approve"),
+              onClickPromise: () => onAddTools("auto_approve"),
             },
           ]}
         />

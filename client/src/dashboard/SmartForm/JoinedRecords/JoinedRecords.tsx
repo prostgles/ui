@@ -2,11 +2,11 @@ import { type DetailedFilter } from "@common/filterUtils";
 import { FlexCol, FlexRow, classOverride } from "@components/Flex";
 import Loading from "@components/Loader/Loading";
 import { Section } from "@components/Section";
-import { SvgIcon } from "@components/SvgIcon";
 import { type AnyObject } from "prostgles-types";
 import React, { useEffect } from "react";
-import type { Prgl } from "../../../App";
+import type { PrglCore } from "../../../App";
 import type { FieldConfig } from "../../SmartCard/SmartCard";
+import { getSmartCardListHeading } from "../../SmartCardList/SmartCardListHeading";
 import type { SmartFormProps } from "../SmartForm";
 import { ViewMoreSmartCardList } from "../SmartFormField/ViewMoreSmartCardList";
 import type { NewRow, NewRowDataHandler } from "../SmartFormNewRowDataHandler";
@@ -14,10 +14,7 @@ import { JoinedRecordsAddRow } from "./JoinedRecordsAddRow";
 import { JoinedRecordsSection } from "./JoinedRecordsSection";
 import { useJoinedRecordsSections } from "./useJoinedRecordsSections";
 
-export type JoinedRecordsProps = Pick<
-  Prgl,
-  "db" | "tables" | "methods" | "sql"
-> &
+export type JoinedRecordsProps = PrglCore &
   Pick<SmartFormProps, "onSuccess" | "parentForm"> & {
     className?: string;
     style?: React.CSSProperties;
@@ -52,15 +49,11 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
     isInsert,
   } = sectionData;
   const {
-    db,
-    tables,
-    methods,
     style,
     className = "",
     modeType: action,
     activeTabKey,
     onTabChange,
-    sql,
   } = props;
 
   /** Open errored section */
@@ -71,9 +64,7 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
     }
   }, [sections, onTabChange, activeTabKey]);
 
-  if (isLoadingSections) {
-    return <Loading className="m-1 as-center" />;
-  } else if (!sections.length) {
+  if (!sections.length) {
     return null;
   }
 
@@ -85,18 +76,26 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
     <FlexCol
       data-command="JoinedRecords"
       className={classOverride(
-        "gap-0 bt b-color min-h-0 bg-inherit f-1",
+        "gap-0 bt b-color min-h-0 bg-inherit f-1 relative",
         className,
       )}
       style={style}
     >
+      {isLoadingSections && <Loading variant="cover" />}
       {sections.map((section) => {
         const { label, path, count, table } = section;
-        const icon = table.icon;
+        const heading = getSmartCardListHeading({
+          table,
+          title: label,
+          totalRows: count,
+        });
+        const onSuccess = () => {
+          void sectionData.refreshSectionCount(section);
+        };
         return (
           <Section
             key={path.join(".")}
-            className="trigger-hover "
+            className="trigger-hover"
             btnProps={{
               ["data-command"]: "JoinedRecords.SectionToggle",
               ["data-key"]: path.join("."),
@@ -104,13 +103,11 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
             }}
             data-command="JoinedRecords.Section"
             data-key={path.join(".")}
-            titleIcon={icon && <SvgIcon icon={icon} />}
+            titleIcon={heading.headerIcon}
             title={
-              <FlexRow data-key={path.join(".")}>
-                <div>{label}</div>
-                <div className="text-2" style={{ fontWeight: "normal" }}>
-                  {count}
-                </div>
+              <FlexRow className="min-w-0 gap-p5" data-key={path.join(".")}>
+                {heading.title}
+                {heading.titleSuffix}
               </FlexRow>
             }
             titleRightContent={
@@ -118,18 +115,16 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
                 <FlexRow className="show-on-trigger-hover ml-auto gap-0">
                   {!isInsert && (
                     <ViewMoreSmartCardList
-                      db={db}
-                      methods={methods}
+                      prgl={props}
                       ftable={table}
-                      sql={sql}
                       searchFilter={section.detailedJoinFilter}
                       getActions={undefined}
-                      tables={tables}
                       rootTableName={table.name}
                     />
                   )}
                   <JoinedRecordsAddRow
                     {...props}
+                    onSuccess={onSuccess}
                     btnProps={{ size: "small" }}
                     section={section}
                     newRowDataHandler={props.newRowDataHandler}
@@ -143,6 +138,7 @@ export const JoinedRecords = (props: JoinedRecordsProps) => {
               section={section}
               descendants={descendants}
               isInsert={isInsert}
+              onSuccess={onSuccess}
             />
           </Section>
         );

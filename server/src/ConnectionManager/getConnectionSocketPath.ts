@@ -1,4 +1,3 @@
-import type { DBSSchema } from "@common/publishUtils";
 import { getConnectionApiPaths } from "@common/utils";
 import type { ConnectionHotReloadProperties } from "./getHotReloadConfigs";
 

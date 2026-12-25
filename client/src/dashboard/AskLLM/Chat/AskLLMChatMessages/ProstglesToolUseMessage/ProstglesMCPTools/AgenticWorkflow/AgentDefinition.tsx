@@ -1,8 +1,6 @@
 import { FlexCol, FlexRow } from "@components/Flex";
-import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import React, { useMemo, useState } from "react";
+import React, { useState } from "react";
 
-import { isDefined } from "@common/filterUtils";
 import type { DBSSchema } from "@common/publishUtils";
 import Btn from "@components/Btn";
 import { Marked } from "@components/Chat/Marked";
@@ -21,6 +19,7 @@ export const AgentDefinition = ({
   config,
   agentName,
   onChange,
+  readOnly = false,
 }: {
   config: NonNullable<
     DBSSchema["agentic_workflows"]["definition_data"]["agentDefinitions"]
@@ -32,9 +31,9 @@ export const AgentDefinition = ({
     >[string];
 
   agentName: string;
+  readOnly?: boolean;
   onChange: (updatedFields: Partial<typeof config>) => void | Promise<void>;
 }) => {
-  const prgl = usePrgl();
   const [expanded, setExpanded] = useState(false);
   const {
     prompt,
@@ -44,30 +43,9 @@ export const AgentDefinition = ({
     temperature,
     tools: agentTools,
   } = config;
-  const { options, tools } = useMcpToolsSelectOptions();
-
-  const agentToolsList =
-    agentTools &&
-    Object.entries(agentTools)
-      .flatMap(([mcpServerName, toolNameObj = {}]) => {
-        const toolNames = Object.keys(toolNameObj);
-        return toolNames.map((toolName) => {
-          const tool = tools?.find(
-            (t) => t.server_name === mcpServerName && t.name === toolName,
-          );
-          if (!tool) return;
-          return {
-            mcpServerName,
-            toolName,
-            id: tool.id,
-          };
-        });
-      })
-      .filter(isDefined);
-
-  const selectedToolIds = useMemo(
-    () => agentToolsList?.map((t) => t.id) ?? [],
-    [agentToolsList],
+  const options = useMcpToolsSelectOptions();
+  const selectedTools = options.filter(
+    ({ server_name, tool_name }) => agentTools?.[server_name]?.[tool_name],
   );
   return (
     <FlexCol
@@ -81,12 +59,23 @@ export const AgentDefinition = ({
           modelName={modelName}
           forAgent={true}
           value={null}
+          btnProps={{
+            disabledInfo:
+              readOnly ?
+                "Edit the workflow definition to change configuration"
+              : undefined,
+          }}
           onChange={(_, { name }) => {
             void onChange({ modelName: name });
           }}
         />
         <Btn
           size="small"
+          disabledInfo={
+            readOnly ?
+              "Edit the workflow definition to change configuration"
+            : undefined
+          }
           onClick={() => setExpanded((e) => !e)}
           iconPath={mdiCogOutline}
           variant="faded"
@@ -101,27 +90,26 @@ export const AgentDefinition = ({
       </FlexRow>
       {expanded ?
         <Select
-          value={selectedToolIds}
+          value={selectedTools.map(({ key }) => key)}
           size="small"
           multiSelect={true}
           fullOptions={options}
           btnProps={{
             children:
-              agentToolsList ?
-                `${agentToolsList.length} tool${agentToolsList.length > 1 ? "s" : ""} selected`
+              agentTools ?
+                `${selectedTools.length} tool${selectedTools.length > 1 ? "s" : ""} selected`
               : "Select tools",
             variant: "faded",
             iconPath: mdiTools,
           }}
-          onChange={(newToolIds) => {
-            const newAgentTools: Partial<
-              Record<string, Partial<Record<string, 1>>>
-            > = {};
-            tools?.forEach(({ id, server_name, name }) => {
-              if (!newToolIds.includes(id)) return;
-              newAgentTools[server_name] ??= {};
-              newAgentTools[server_name][name] = 1;
-            });
+          onChange={(keys) => {
+            const newAgentTools: NonNullable<typeof agentTools> = {};
+            for (const { key, server_name, tool_name } of options) {
+              if (keys.includes(key)) {
+                newAgentTools[server_name] ??= {};
+                newAgentTools[server_name][tool_name] = 1;
+              }
+            }
             void onChange({
               tools: newAgentTools,
             });
@@ -132,14 +120,18 @@ export const AgentDefinition = ({
           title="Agent tools"
           value={agentTools}
           configs={config.mcpServerConfigs}
-          onConfigChange={(serverName, configId) => {
-            void onChange({
-              mcpServerConfigs: {
-                ...(config.mcpServerConfigs ?? {}),
-                [serverName]: { configId },
-              },
-            });
-          }}
+          onConfigChange={
+            readOnly ? undefined : (
+              (serverName, configId) => {
+                void onChange({
+                  mcpServerConfigs: {
+                    ...(config.mcpServerConfigs ?? {}),
+                    [serverName]: { configId },
+                  },
+                });
+              }
+            )
+          }
         />
       : null}
       <ScrollFade
@@ -160,7 +152,6 @@ export const AgentDefinition = ({
             codeHeader={undefined}
             content={slicePrompt(prompt)}
             loadedSuggestions={undefined}
-            prgl={prgl}
             sqlHandler={undefined}
           />
         }

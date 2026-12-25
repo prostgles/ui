@@ -1,11 +1,14 @@
 import type { DBSSchema } from "@common/publishUtils";
+import { sliceText } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexRow } from "@components/Flex";
 import { mdiClose, mdiEye, mdiEyeOff } from "@mdi/js";
+import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useCallback } from "react";
 import { RenderFilter } from "src/dashboard/RenderFilter";
 import type { Link, LinkSyncItem } from "../../Dashboard/dashboardUtils";
 import type { LayerQuery, W_MapProps } from "../../W_Map/W_Map";
+import { getChartColumnLabel } from "../../W_Table/TableMenu/getChartCols";
 import type {
   ProstglesTimeChartLayer,
   W_TimeChartProps,
@@ -42,6 +45,7 @@ export type DataLayerProps =
     });
 export const DataLayer = (props: DataLayerProps) => {
   const { myLinks, layer, w, getLinksAndWindows, asLegend } = props;
+  const { tables } = usePrgl();
 
   const thisLink = myLinks.find((l) => l.id === layer.linkId);
   const linkOptions = thisLink?.options;
@@ -49,30 +53,29 @@ export const DataLayer = (props: DataLayerProps) => {
 
   const { dataSource } = linkOptions;
 
-  const tableName =
-    props.layer.type === "table" ? props.layer.tableName
-    : props.layer.type === "local-table" ? props.layer.localTableName
-    : undefined;
+  /* The last table in the join supplies the layer's labels and styles. */
   const joinPath =
     dataSource?.type === "table" ? dataSource.joinPath : undefined;
+  const tableName =
+    layer.type === "table" ? joinPath?.at(-1)?.table || layer.tableName
+    : layer.type === "local-table" ? layer.localTableName
+    : undefined;
+  const table = tables.find((table) => table.name === tableName);
   const column =
     props.type === "map" ? props.layer.geomColumn : props.layer.dateColumn;
+  const columnLabel = getChartColumnLabel(table, column);
   const osmOrSQLQuery =
     dataSource?.type === "osm" ? dataSource.osmLayerQuery
     : dataSource?.type === "sql" ? dataSource.sql
     : undefined;
-  const layerDesc =
-    osmOrSQLQuery ?? `${joinPath?.at(-1)?.table || tableName} (${column})`;
+  const sourceLabel = table?.label || tableName || sliceText(osmOrSQLQuery, 20);
+  const layerDesc = `${sourceLabel} (${columnLabel})`;
+  const title = osmOrSQLQuery ?? layerDesc;
 
   const updateOptions = useCallback(
     (newOptions: ChartLinkOptions) => {
       if (thisLink.options.type === "table") return;
-      thisLink.$update(
-        {
-          options: newOptions,
-        },
-        { deepMerge: true },
-      );
+      void thisLink.$update({ options: newOptions });
     },
     [thisLink],
   );
@@ -81,12 +84,14 @@ export const DataLayer = (props: DataLayerProps) => {
       key={layer._id}
       className={`LayerQuery bg-color-0 ta-left ai-center rounded ${asLegend ? "gap-p5" : "gap-p5 b b-color pl-p5"}`}
     >
-      {linkOptions.type === "map" ?
+      {props.type === "map" && linkOptions.type === "map" ?
         <MapLayerStyling
+          layer={props.layer}
+          table={table}
           linkOptions={linkOptions}
           onChange={updateOptions}
           column={column}
-          title={layerDesc}
+          title={title}
           btnProps={
             asLegend ?
               {
@@ -97,7 +102,7 @@ export const DataLayer = (props: DataLayerProps) => {
         />
       : <LayerColorPicker
           onChange={updateOptions}
-          title={layerDesc}
+          title={title}
           column={column}
           linkOptions={linkOptions}
           btnProps={
@@ -110,7 +115,7 @@ export const DataLayer = (props: DataLayerProps) => {
         />
       }
 
-      <DataLayerDataSource {...props} />
+      <DataLayerDataSource {...props} description={layerDesc} />
 
       {!asLegend && (
         <>

@@ -1,115 +1,108 @@
-import type { HoverCoords } from "../Map/DeckGLMap";
-import type { LayerQuery, LayerSQL } from "./W_Map";
+import { omitKeys, type AnyObject } from "prostgles-types";
+import type { GeoJSONFeature, HoverCoords } from "../Map/DeckGLMap";
+import type { FieldConfig } from "../SmartCard/SmartCard";
+import { getSelectForFieldConfigs } from "../SmartCard/getSelectForFieldConfigs";
+import { getTableCardFieldConfigs } from "../SmartForm/SmartFormField/getTableCardFieldConfigs";
+import { isGeoCol } from "../W_Table/TableMenu/getChartCols";
 import type W_Map from "./W_Map";
-import type { MapDataResult } from "./fetchData/getMapData";
-import { getMapFilter, getSQLHoverRow } from "./fetchData/getMapData";
-import type { AnyObject } from "prostgles-types";
-import { isObject } from "prostgles-types";
+import { getMapFilter } from "./fetchData/getMapData";
+import { IS_OSM_SOURCE_KEY } from "./OSM/getOSMData";
 
-export type HoveredObject = {
-  properties: MapDataResult & {
-    geomColumn: string;
-    radius: number;
-    tableName: string;
-    /**
-     * Aggregated count
-     */
-    c?: string;
-    layer?: LayerQuery;
-  };
-};
+export type MapHoverField = [name: string, value: unknown];
+export type MapHoverData =
+  | { fields: MapHoverField[] }
+  | {
+      row: AnyObject;
+      card: { tableName: string; fieldConfigs: FieldConfig[] };
+    };
 
 export function onMapHover(
   this: W_Map,
-  hoverObj?: AnyObject & HoveredObject,
-  hoverCoords?: HoverCoords,
+  feature?: GeoJSONFeature,
+  coords?: HoverCoords,
 ) {
-  const { prgl, tables } = this.props;
-  if (!hoverObj && !this.hovering && !this.state.hoverObj) {
-    //  || this.state.clickedItem
+  clearTimeout(this.hoverTimeout);
+  this.hoverTimeout = undefined;
+  const properties = feature?.properties;
+  if (
+    coords &&
+    properties &&
+    IS_OSM_SOURCE_KEY in properties &&
+    properties[IS_OSM_SOURCE_KEY]
+  ) {
+    const row = omitKeys(properties, [IS_OSM_SOURCE_KEY]);
+    this.setState({ hover: { coords, data: { fields: Object.entries(row) } } });
     return;
   }
 
-  this.hoveredObj = hoverObj;
-  const hoverObjStr = JSON.stringify(hoverObj);
-  if (this.hovering) {
-    if (this.hovering.hoverObjStr === hoverObjStr) {
-      return;
-    } else {
-      clearTimeout(this.hovering.timeout);
+  this.setState({ hover: undefined });
+  if (!coords || !properties?.type) return;
+  const timeout = setTimeout(async () => {
+    try {
+      const data = await getMapHoverData(this, properties);
+      if (data && this.hoverTimeout === timeout) {
+        this.setState({ hover: { coords, data } });
+      }
+    } catch (error) {
+      console.error("Could not load map hover data", error);
     }
-  }
-
-  /** If no hover then imediatelly remove existing existing hover data */
-  if (!hoverObj) {
-    this.hovering = undefined;
-    this.setState({ hoverObj, hoverCoords, hovData: undefined });
-
-    /** If hovering then wait for the cursor to settle on an object before firing data request */
-  } else {
-    if ((hoverObj.properties as any)?._is_from_osm === true) {
-      this.setState({ hoverObj, hoverCoords, hovData: hoverObj.properties });
-      return;
-    }
-
-    /** Throttle  */
-    this.hovering = {
-      hoverObj: { ...hoverObj },
-      hoverObjStr,
-      timeout: setTimeout(async () => {
-        /**
-         * Check if not stale hover and set data
-         */
-        if (
-          this.hovering?.hoverObjStr === hoverObjStr &&
-          isObject(hoverObj.properties) &&
-          hoverObj.properties.layer
-        ) {
-          const { tableName, i, layer, c } = hoverObj.properties;
-          let hovData;
-          if (layer.type === "table") {
-            if (c) {
-              hovData = { Count: c };
-            } else if (tableName) {
-              const table = tables.find((t) => t.name === tableName);
-              if (table) {
-                const selectCols = table.columns.filter((c) =>
-                  ["geography", "geometry"].includes(c.udt_name),
-                );
-                if (!selectCols.length) {
-                  return;
-                }
-                const select = selectCols.reduce(
-                  (a, v) => ({ ...a, [v.name]: 0 }),
-                  {},
-                );
-                const filter = getMapFilter(
-                  layer,
-                  table.columns,
-                  hoverObj.properties,
-                  this.props.myLinks,
-                )?.filterValue;
-                // const filter = selectData.i.$jsonb_build_object? (i as AnyObject) : {
-                //   $filter: [
-                //     selectData.i,
-                //     "=",
-                //     i
-                //   ]
-                // };
-                hovData = await prgl.db[tableName]?.findOne?.(filter, {
-                  select,
-                });
-              }
-            }
-          } else if (i && typeof i === "string") {
-            hovData = (await getSQLHoverRow(layer as LayerSQL, prgl.sql!, i))
-              ?.d;
-          }
-          this.hovering = undefined;
-
-          this.setState({ hoverObj, hoverCoords, hovData });
-        }
-      }, 300),
-    };
-  }
+  }, 300);
+  this.hoverTimeout = timeout;
 }
+
+export const getMapHoverData = async (
+  map: W_Map,
+  properties: GeoJSONFeature["properties"],
+): Promise<MapHoverData | undefined> => {
+  if (properties.type === "aggregate") {
+    return { fields: [["Count", properties.c]] };
+  }
+  if (properties.type === "sql") {
+    const rows = await properties.getHoverRows(properties.i);
+    return getSingleHoverRow(rows.map((fields) => ({ fields })));
+  }
+  if (properties.type !== "table") return;
+  const { prgl, w } = map.props;
+  const { layer } = properties;
+  const { tableName, geomColumn } = layer;
+  const table = prgl.tables.find((table) => table.name === tableName);
+  const handler = prgl.db[tableName];
+  if (!table || !handler?.find) return;
+  const filter = getMapFilter(geomColumn, properties.i);
+  /* Use the same spatial bounds as the plotted table to narrow geometry hash lookups. */
+  const bounds = w.options.extent;
+  const layerFilter =
+    typeof properties.i === "string" && bounds ?
+      map.getFilter(layer, bounds).finalFilter
+    : { $and: layer.externalFilters };
+  const spatialColumns = table.columns.filter(isGeoCol).map(({ name }) => name);
+  const fieldConfigs = (
+    await getTableCardFieldConfigs({
+      ...prgl,
+      table,
+      cardMode: "summary",
+      hideActions: true,
+      hideColumns: spatialColumns,
+    })
+  ).filter(
+    (field) =>
+      !spatialColumns.includes(typeof field === "string" ? field : field.name),
+  );
+  if (!fieldConfigs.length) return;
+  const rows = await handler.find(
+    { $and: [filter, layerFilter] },
+    {
+      select: getSelectForFieldConfigs(fieldConfigs),
+      limit: 2,
+    },
+  );
+  return getSingleHoverRow(
+    rows.map((row) => ({ row, card: { tableName, fieldConfigs } })),
+  );
+};
+
+const getSingleHoverRow = ([row, secondRow]: MapHoverData[]):
+  MapHoverData | undefined =>
+  secondRow ?
+    { fields: [["Location", "Multiple records match this feature"]] }
+  : row;

@@ -37,6 +37,13 @@
   transform: translate(0, 0);
 }
 
+.MapTopControls {
+  pointer-events: none;
+}
+.MapTopControls > * {
+  pointer-events: auto;
+}
+
 .in-map-hover-control {
   opacity: 0.45;
 }

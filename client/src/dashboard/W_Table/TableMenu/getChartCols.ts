@@ -1,13 +1,15 @@
 import type { ParsedJoinPath, ValidatedColumnInfo } from "prostgles-types";
 import { isDefined } from "../../../utils/utils";
 import type {
+  DBSchemaTableWJoins,
   DBSchemaTablesWJoins,
-  WindowData,
   WindowSyncItem,
 } from "../../Dashboard/dashboardUtils";
+import type { WindowData } from "@common/ColumnConfig/WindowData";
 import type { ChartableSQL } from "../../W_SQL/getChartableSQL";
 import { getAllJoins } from "../ColumnMenu/JoinPathSelectorV2";
-import { getColWInfo } from "../tableUtils/getColWInfo";
+import { getColumnsWithInfo } from "../tableUtils/getColumnsWithInfo";
+import { getJoinPathError } from "../tableUtils/getJoinPaths";
 
 export type ColInfo = Pick<
   ValidatedColumnInfo,
@@ -17,6 +19,7 @@ type JoinedChartColumn = {
   key: string;
   type: "joined";
   label: string;
+  displayLabel: string;
   path: ParsedJoinPath[];
   otherColumns: ColInfo[];
 } & ColInfo;
@@ -28,10 +31,15 @@ type NormalChartColumn = {
 } & ColInfo;
 
 export type ChartColumn = JoinedChartColumn | NormalChartColumn;
-export const isGeoCol = (c: ColInfo) =>
+export const isGeoCol = (c: Pick<ColInfo, "udt_name">) =>
   ["geography", "geometry"].includes(c.udt_name);
 export const isDateCol = (c: ColInfo) =>
   c.udt_name.startsWith("timestamp") || c.udt_name === "date";
+
+export const getChartColumnLabel = (
+  table: DBSchemaTableWJoins | undefined,
+  name: string,
+) => table?.columns.find((column) => column.name === name)?.label || name;
 
 type Args =
   | {
@@ -57,7 +65,6 @@ export const getChartCols = (
     return args.chartableSQL;
   }
   const { w, tables } = args;
-  const table = tables.find((t) => t.name === w.table_name);
 
   const getOtherCols = (cols: ValidatedColumnInfo[]): ColInfo[] =>
     cols.toSorted((b, a) => {
@@ -72,8 +79,10 @@ export const getChartCols = (
     tableName: w.table_name,
     tables,
     value: undefined,
-  });
-  const dateColsJoined = allJoins.allJoins
+  }).allJoins.filter(
+    (join) => !getJoinPathError(tables, w.table_name, join.path),
+  );
+  const dateColsJoined = allJoins
     .flatMap((j) =>
       j.table.columns.filter(isDateCol).map(
         (c) =>
@@ -90,7 +99,7 @@ export const getChartCols = (
       ),
     )
     .filter(isDefined);
-  const geoColsJoined = allJoins.allJoins
+  const geoColsJoined = allJoins
     .flatMap((j) =>
       j.table.columns.filter(isGeoCol).map(
         (c) =>
@@ -108,14 +117,10 @@ export const getChartCols = (
     )
     .filter(isDefined);
 
-  const cols =
-    !table ?
-      []
-    : getColWInfo(table, w.columns).map((c) => ({
-        ...c,
-        is_pkey: Boolean(c.info?.is_pkey),
-        udt_name: c.info?.udt_name || c.computedConfig?.udt_name || "text",
-      }));
+  const cols = getColumnsWithInfo(w.table_name, tables, w.columns).map((c) => ({
+    ...c,
+    is_pkey: Boolean(c.info?.is_pkey),
+  }));
 
   const windowDateCols: ChartColumn[] = cols.filter(isDateCol).map((c) => ({
     ...c,
