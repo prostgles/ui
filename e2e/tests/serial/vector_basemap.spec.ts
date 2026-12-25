@@ -4,6 +4,7 @@ import { gunzipSync } from "node:zlib";
 import type { WindowData } from "@common/ColumnConfig/WindowData";
 import { MVT_COLORS } from "../../../client/src/dashboard/Map/MVTRendering/MVTLayerProps";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
+import { vectorMapLaunchArgs } from "../utils/constants";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { TWENTY_SECONDS_OR_MORE } from "../utils/utils";
 import { expect, test } from "../utils/fixtures";
@@ -13,11 +14,8 @@ const maxBuildingDrawMs = isGitHubActions ? 10_000 : 5_000;
 
 test.use({ viewport: { width: 800, height: 800 } });
 
-if (process.platform === "linux" && isGitHubActions) {
-  /* Use Ubuntu's Mesa EGL renderer for the timed WebGL draw. */
-  test.use({
-    launchOptions: { args: ["--use-angle=gl-egl", "--ignore-gpu-blocklist"] },
-  });
+if (isGitHubActions && vectorMapLaunchArgs.length) {
+  test.use({ launchOptions: { args: vectorMapLaunchArgs } });
 }
 
 test("OpenStreetMap vector tiles render central Prague after zooming in", async ({

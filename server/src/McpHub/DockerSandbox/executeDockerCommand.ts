@@ -1,4 +1,4 @@
-import { envNames } from "@common/envNames";
+import { getDockerRuntime } from "@src/dockerRuntime";
 import { resolveBinary } from "@src/ServiceManager/resolveBinary";
 import { spawn, type SpawnOptionsWithoutStdio } from "child_process";
 import { getSerialisableError } from "prostgles-types";
@@ -50,13 +50,13 @@ export const executeDockerCommand = async (
       });
       return;
     }
-    const inBroker = Boolean(process.env[envNames.brokerProcess]);
+    const { isBroker } = getDockerRuntime();
     const child = spawn(
-      inBroker ? "/usr/local/bin/docker" : resolveBinary("docker"),
+      isBroker ? "/usr/local/bin/docker" : resolveBinary("docker"),
       args,
       {
         ...options,
-        detached: inBroker,
+        detached: isBroker,
         stdio: ["pipe", "pipe", "pipe"],
       },
     );
@@ -67,7 +67,9 @@ export const executeDockerCommand = async (
 
     const appendLog = (item: ProcessLog) => {
       log.push(item);
-      if (inBroker && log.length > 128) log.shift();
+      if (isBroker && log.length > 128) {
+        log.shift();
+      }
       onLogs?.(log);
     };
 
@@ -101,7 +103,7 @@ export const executeDockerCommand = async (
 
       /* Buildx is a Docker CLI child. Cancel the whole group before accepting another job. */
       if (
-        inBroker &&
+        isBroker &&
         child.pid &&
         (reason.type === "aborted" || reason.type === "timed-out")
       ) {

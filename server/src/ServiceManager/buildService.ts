@@ -1,4 +1,4 @@
-import { brokerSocket, callBroker } from "../DockerBroker/client";
+import { callBroker } from "../DockerBroker/client";
 import { buildServiceImage } from "./serviceDockerCommands";
 import { filterArr } from "@common/llmUtils";
 import { getEntries } from "@common/utils";
@@ -13,7 +13,7 @@ import {
   type OnServiceLogs,
   type ServiceInstance,
 } from "./ServiceManagerTypes";
-import { getServiceDockerResources } from "@src/dockerRuntime";
+import { getDockerRuntime } from "@src/dockerRuntime";
 
 export async function buildService(
   this: ServiceManager,
@@ -51,7 +51,8 @@ export async function buildService(
     service,
   );
 
-  const { imageName } = getServiceDockerResources(serviceName);
+  const { brokerSocket, getServiceNames } = getDockerRuntime();
+  const { imageName } = getServiceNames(serviceName);
 
   const { buildArgs, options } = await getSelectedConfigEnvs(this, serviceName);
   const buildHash = await getDockerBuildHash(serviceCwd, buildArgs);

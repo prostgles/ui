@@ -1,4 +1,4 @@
-import { envNames } from "@common/envNames";
+import { getDockerRuntime } from "../dockerRuntime";
 import { request } from "node:http";
 import { createInterface } from "node:readline";
 import type {
@@ -7,7 +7,6 @@ import type {
 } from "../McpHub/DockerSandbox/executeDockerCommand";
 import type { createContainer } from "../McpHub/DockerSandbox/createContainer";
 
-export const brokerSocket = process.env[envNames.brokerSocket];
 export const defaultBrokerSocket = "/run/prostgles-broker/control.sock";
 export type SandboxJob = Pick<
   Parameters<typeof createContainer>[1],
@@ -39,7 +38,7 @@ export const callBroker = <K extends keyof BrokerOperations>(
   new Promise((resolve, reject) => {
     const req = request(
       {
-        socketPath: brokerSocket,
+        socketPath: getDockerRuntime().brokerSocket,
         method: "POST",
         path: "/" + operation,
         signal,

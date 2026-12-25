@@ -15,7 +15,7 @@ export const getPendingToolCalls = <
   );
   const toolRequestMessage = messages[requestIndex];
   if (!toolRequestMessage) {
-    return { toolRequestMessage, pendingToolCalls: [] };
+    return { requestIndex, toolRequestMessage, pendingToolCalls: [] };
   }
 
   /* Results for the latest batch can arrive in several messages. */
@@ -28,5 +28,5 @@ export const getPendingToolCalls = <
   const pendingToolCalls = getLLMMessageToolUse(toolRequestMessage).filter(
     ({ id }) => !completedToolCallIds.has(id),
   );
-  return { toolRequestMessage, pendingToolCalls };
+  return { requestIndex, toolRequestMessage, pendingToolCalls };
 };

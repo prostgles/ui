@@ -1,3 +1,4 @@
+import { UPDATE_RETURNING_GUIDANCE } from "@common/mcp/db.mcp.schema";
 import { TYPESCRIPT_CODE_QUALITY } from "@common/mcp/ui.mcp.schema";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
 import { WORKFLOW_MODULE_NAME } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/workflowConstants";
@@ -52,5 +53,6 @@ export const createAgenticWorkflowPrompt = [
   "DO NOT USE filesystem mcp tools unless necessary. Prefer to use userInput of type folder/file which mounts the files to the container that can then be used with nodejs 'fs' module.",
   "DO NOT specify the Agent tools in the Orchestrator tools UNLESS YOU ARE ALSO USING THE SAME TOOLS IN THE ORCHESTRATION LOGIC. ",
   "When interacting with the DB avoid using repeated insert() calls where insertMany(arr) is possible.",
+  UPDATE_RETURNING_GUIDANCE,
   "Avoid gathering agent responses and then executing database operations at the end of the workflow unless absolutely necessary, as it can lead to a long feedback loop and more work if the workflow needs to be adjusted.",
 ].join("\n");

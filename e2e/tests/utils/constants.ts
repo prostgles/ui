@@ -20,4 +20,10 @@ export const QUERIES = {
  */
 export const IS_GITHUB_WORKER = process.env.CI === "true";
 
+/* Use Mesa EGL on Linux to keep detailed vector maps responsive in headless Chromium. */
+export const vectorMapLaunchArgs =
+  process.platform === "linux" ?
+    ["--use-angle=gl-egl", "--ignore-gpu-blocklist"]
+  : [];
+
 export const demoRestaurantName = "sun cafe";

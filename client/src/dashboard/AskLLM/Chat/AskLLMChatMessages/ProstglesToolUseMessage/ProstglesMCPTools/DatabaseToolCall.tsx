@@ -8,7 +8,7 @@ import Loading from "@components/Loader/Loading";
 import { SvgIcon } from "@components/SvgIcon";
 import { Pagination, usePagination } from "@components/Table/Pagination";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import { isObject, tryCatchV2 } from "prostgles-types";
+import { isEmpty, isObject, tryCatchV2 } from "prostgles-types";
 import React, { useMemo, useEffect } from "react";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import { getCardLayoutFieldConfigs } from "src/dashboard/SmartCard/getCardLayoutFieldConfigs";
@@ -19,12 +19,14 @@ import {
 import { isEmptyColumnValue } from "src/dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 import type { ProstglesMCPToolsProps } from "../ProstglesToolUseMessage";
 import { useToolUseResultString } from "./common/useToolUseResultString";
+import { useUpdatedRows } from "./useUpdatedRows";
 
 export const DatabaseToolCall = ({
   toolUseContent: { name, input },
   resultContent,
   isShownInToolUseRequest,
-}: ProstglesMCPToolsProps) => {
+  onShowJSON,
+}: ProstglesMCPToolsProps & { onShowJSON?: VoidFunction }) => {
   const { db, tables, methods, sql } = usePrgl();
   const resultString = useToolUseResultString(resultContent);
   const isInsert =
@@ -48,26 +50,46 @@ export const DatabaseToolCall = ({
   const tableName = typeof input?.tableName === "string" ? input.tableName : "";
   const table = tables.find((table) => table.name === tableName);
 
+  /* MCP serializes a missing result as "{}". */
+  const noResult =
+    (cardData === undefined && !resultString) ||
+    (isObject(cardData) && isEmpty(cardData));
+  const isSuccessfulUpdate =
+    name === getProstglesMCPFullToolName("db", "update") &&
+    !!resultContent &&
+    !resultContent.is_error;
+  const showUpdateInput = isSuccessfulUpdate && noResult;
+  useEffect(() => {
+    if (showUpdateInput) {
+      onShowJSON?.();
+    }
+  }, [showUpdateInput, onShowJSON]);
   const rows =
-    Array.isArray(cardData) && cardData.every(isObject) ? cardData
+    noResult ? undefined
+    : Array.isArray(cardData) && cardData.every(isObject) ? cardData
     : isObject(cardData) ? [cardData]
     : undefined;
 
+  const rowCount = rows?.length;
+  const { limit, offset, page, onPageChange } = pagination;
+  const pageRows = rows?.slice(offset, offset + limit) ?? [];
+  const updatedRows = useUpdatedRows({
+    table,
+    updateInput: isSuccessfulUpdate ? input : undefined,
+    rows: pageRows,
+  });
   useEffect(() => {
-    if (!rows) return;
-    const lastPage = Math.max(0, Math.ceil(rows.length / pagination.limit) - 1);
-    if (pagination.page > lastPage) {
-      pagination.onPageChange(lastPage);
+    if (rowCount === undefined) {
+      return;
     }
-  }, [
-    pagination.limit,
-    pagination.onPageChange,
-    pagination.page,
-    rows?.length,
-  ]);
+    const lastPage = Math.max(0, Math.ceil(rowCount / limit) - 1);
+    if (page > lastPage) {
+      onPageChange(lastPage);
+    }
+  }, [limit, onPageChange, page, rowCount]);
 
-  if (!resultContent && !insertData) {
-    return isShownInToolUseRequest ?
+  if ((!resultContent && !insertData) || showUpdateInput) {
+    return isShownInToolUseRequest || showUpdateInput ?
         <MonacoCodeInMarkdown
           title={tableName ? `Input · ${tableName}` : "Input"}
           codeString={JSON.stringify(input, null, 2)}
@@ -83,26 +105,36 @@ export const DatabaseToolCall = ({
     return <ErrorComponent error={resultString || "Tool call failed"} />;
   }
 
+  if (updatedRows.isLoading) {
+    return <Loading />;
+  }
   if (!rows) {
-    return cardData === undefined && !resultString ?
+    return noResult ?
         <InfoRow color="info">No result returned</InfoRow>
       : <DatabaseToolCallValue
           value={cardData === undefined ? resultString : cardData}
         />;
   }
 
+  /* Always show the changed fields, even when the regular card omits them. */
+  const cardTable =
+    isSuccessfulUpdate && table?.card?.excludeFromAdditional ?
+      { ...table, card: { ...table.card, excludeFromAdditional: [] } }
+    : table;
   return (
     <FlexCol className="DatabaseToolCall gap-p5">
       <FlexRow className="gap-p5">
         {table?.icon && <SvgIcon icon={table.icon} size={24} />}
         <h4 className="m-0">{`${table?.label ?? tableName} (${rows.length})`}</h4>
       </FlexRow>
+      {!!updatedRows.error && <ErrorComponent error={updatedRows.error} />}
       {!rows.length && <InfoRow color="info">No records</InfoRow>}
-      {rows
-        .slice(pagination.offset, pagination.offset + pagination.limit)
-        .map((row, index) => (
+      {pageRows.map((returnedRow, index) => {
+        const currentRow = updatedRows.data?.[index];
+        const row = currentRow ?? returnedRow;
+        return (
           <SmartCard
-            key={pagination.offset + index}
+            key={offset + index}
             db={db}
             tables={tables}
             methods={methods}
@@ -110,12 +142,18 @@ export const DatabaseToolCall = ({
             tableName={tableName}
             columns={table?.columns ?? []}
             defaultData={row}
-            fullData={{ rows, index: pagination.offset + index }}
+            fullData={{ rows, index: offset + index }}
+            footer={
+              currentRow ?
+                () => <span className="text-2 text-sm">Current record</span>
+              : undefined
+            }
             showViewEditBtn={false}
             cardMode="expanded"
-            fieldConfigs={getResultFieldConfigs(table, row)}
+            fieldConfigs={getResultFieldConfigs(cardTable, row)}
           />
-        ))}
+        );
+      })}
       <Pagination {...pagination} totalRows={rows.length} />
     </FlexCol>
   );

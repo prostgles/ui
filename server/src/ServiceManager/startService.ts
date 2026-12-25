@@ -1,4 +1,4 @@
-import { brokerSocket, callBroker } from "../DockerBroker/client";
+import { callBroker } from "../DockerBroker/client";
 import { runServiceContainer } from "./serviceDockerCommands";
 import {
   executeDockerCommand,
@@ -16,10 +16,7 @@ import {
 import { getSelectedConfigEnvs } from "./getSelectedConfigEnvs";
 import { getServiceEndpoints } from "./getServiceEndpoints";
 import { resolveBinary } from "./resolveBinary";
-import {
-  getServiceDockerResources,
-  DEFAULT_DOCKER_NETWORK_NAME,
-} from "@src/dockerRuntime";
+import { getDockerRuntime } from "@src/dockerRuntime";
 
 const STOPPED_REASON = "stopped";
 const PORT_DISCOVERY_TIMEOUT_MS = 15_000;
@@ -54,10 +51,8 @@ export async function startService(
   const isStarting = () =>
     !abortController.signal.aborted &&
     this.activeServices.get(serviceName) === startingService;
-  const {
-    containerName,
-    networkName = brokerSocket ? DEFAULT_DOCKER_NETWORK_NAME : undefined,
-  } = getServiceDockerResources(serviceName);
+  const { brokerSocket, networkName, getServiceNames } = getDockerRuntime();
+  const { containerName, imageName } = getServiceNames(serviceName);
 
   const cleanup = () => {
     spawn(resolveBinary("docker"), ["stop", "-t", "0", containerName], {
@@ -115,7 +110,8 @@ export async function startService(
         onContainerLogs,
       )
     : runServiceContainer({
-        serviceName,
+        containerName,
+        image: imageName,
         service: serviceConfig,
         hostPort,
         env,
@@ -224,10 +220,6 @@ export async function startService(
   console.log("started Service " + serviceName);
   return runningService;
 }
-
-export const getContainerName = (serviceName: string) => {
-  return getServiceDockerResources(serviceName).containerName;
-};
 
 const isHostPortInUse = (result: ExecutionResult) => {
   if (result.exitCode !== 125) return false;

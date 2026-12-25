@@ -35,7 +35,7 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   assert.ok(compose.includes("broker-control:/run/prostgles-broker:ro"));
   /* Kloud copies these three generated files into the deployment directory. */
   const deploymentPath = mkdtempSync(join(targetPath, "deployment-"));
-  const servicesCgroup = "prostgles-custom-services.slice";
+  const servicesCgroup = "prostgles_custom_services.slice";
   for (const file of [
     cliFileNames.dockerfile,
     cliFileNames.compose,

@@ -1,6 +1,7 @@
 import { envNames } from "@common/envNames";
 import { strict } from "assert";
 import { openAsBlob } from "fs";
+import { execFileSync } from "node:child_process";
 import { describe, test } from "node:test";
 import { dockerInspect } from "./dockerInspect";
 import { ServiceManager } from "./ServiceManager";
@@ -9,29 +10,39 @@ import {
   type ProstglesService,
 } from "./ServiceManagerTypes";
 import * as dockerCommands from "@src/McpHub/DockerSandbox/executeDockerCommand";
-import { getServiceDockerResources } from "@src/dockerRuntime";
+import { getDockerRuntime } from "@src/dockerRuntime";
 import { getFreePort } from "@src/utils/isPortFree";
 
 export const IS_GITHUB_WORKER = process.env.CI === "true";
 
 void describe("Service manager tests", async () => {
-  await test("Initialises built-in and additional services without name clashes", async () => {
+  await test("Validates the cgroup before registering built-in and additional services", async (testContext) => {
     let insertedServiceNames: string[] = [];
-    const serviceManager = await ServiceManager.create(
-      {
-        services: prostglesServices,
-        serviceRoot: "built-in-services",
-      },
-      {
-        services: {
-          insertMany: (services: { name: string }[]) => {
-            insertedServiceNames = services.map(({ name }) => name);
-            return Promise.resolve();
-          },
-          find: () => Promise.resolve([]),
+    const createManager = () =>
+      ServiceManager.create(
+        {
+          services: prostglesServices,
+          serviceRoot: "built-in-services",
         },
-      } as unknown as Parameters<typeof ServiceManager.create>[1],
-    );
+        {
+          services: {
+            insertMany: (services: { name: string }[]) => {
+              insertedServiceNames = services.map(({ name }) => name);
+              return Promise.resolve();
+            },
+            find: () => Promise.resolve([]),
+          },
+        } as unknown as Parameters<typeof ServiceManager.create>[1],
+      );
+    testContext.mock.property(process, "env", {
+      ...process.env,
+      [envNames.servicesCgroup]: "prostgles-test.slice",
+    });
+    await strict.rejects(createManager, new RegExp(envNames.servicesCgroup));
+    strict.deepEqual(insertedServiceNames, []);
+
+    process.env[envNames.servicesCgroup] = "prostgles_services.slice";
+    const serviceManager = await createManager();
     const extendedServiceManager = await serviceManager.addServices({
       services: { appService: prostglesServices.documents },
       serviceRoot: "app-services",
@@ -86,7 +97,7 @@ void describe("Service manager tests", async () => {
     );
     testContext.after(async () => {
       serviceManager.destroy();
-      const { imageName } = getServiceDockerResources(serviceName);
+      const { imageName } = getDockerRuntime().getServiceNames(serviceName);
       await dockerCommands.executeDockerCommand(["image", "rm", imageName], {
         timeout: 10_000,
       });
@@ -129,7 +140,12 @@ void describe("Service manager tests", async () => {
   await test("Starts services sharing a cgroup and preferred port, restarts cached services and reports shutdown failures", async (testContext) => {
     const serviceName = `restart-test-${process.pid}`;
     const siblingName = `port-conflict-test-${process.pid}`;
-    const servicesCgroup = `prostgles-test-${process.pid}.slice`;
+    const cgroupInfo = execFileSync(
+      "docker",
+      ["info", "--format", "{{.CgroupDriver}} {{.CgroupVersion}}"],
+      { encoding: "utf8" },
+    ).trim();
+    const servicesCgroup = `prostgles_test_${process.pid}_${Date.now()}.slice`;
     testContext.mock.property(process, "env", {
       ...process.env,
       [envNames.servicesCgroup]: servicesCgroup,
@@ -158,10 +174,13 @@ void describe("Service manager tests", async () => {
       },
       undefined,
     );
+    /* Builds and runs must use the cgroup validated at startup. */
+    delete process.env[envNames.servicesCgroup];
+    const { getServiceNames } = getDockerRuntime();
     testContext.after(async () => {
       for (const name of [serviceName, siblingName]) {
         await serviceManager.stopService(name);
-        const { imageName } = getServiceDockerResources(name);
+        const { imageName } = getServiceNames(name);
         await dockerCommands.executeDockerCommand(["image", "rm", imageName], {
           timeout: 10_000,
         });
@@ -173,6 +192,14 @@ void describe("Service manager tests", async () => {
       dockerCommands,
       "executeDockerCommand",
       async (...args: Parameters<typeof executeDocker>) => {
+        if (args[0]?.[0] === "build") {
+          strict.deepEqual(args[0].slice(1, 3), [
+            "--cgroup-parent",
+            servicesCgroup,
+          ]);
+          /* Exercise the fixture's RUN step even on a warm builder. */
+          args[0].splice(1, 0, "--no-cache");
+        }
         const result = await executeDocker(...args);
         if (args[0]?.[0] === "run" && result.exitCode === 125) {
           result.log.unshift({
@@ -191,8 +218,26 @@ void describe("Service manager tests", async () => {
       ]);
     strict.equal(concurrentService, initialService);
     warningBeforeConflict.mock.restore();
+    if (cgroupInfo === "systemd 2") {
+      /* Read the build's CPU usage on the Docker host, including when Docker runs in a VM. */
+      const { imageName } = getServiceNames(serviceName);
+      const buildUsage = execFileSync(
+        "docker",
+        [
+          "run",
+          "--rm",
+          "--network=none",
+          "--cgroupns=host",
+          imageName,
+          "cat",
+          `/sys/fs/cgroup/${servicesCgroup}/buildkit/cpu.stat`,
+        ],
+        { encoding: "utf8" },
+      );
+      strict.match(buildUsage, /^usage_usec [1-9]/m);
+    }
     for (const name of [serviceName, siblingName]) {
-      const { containerName } = getServiceDockerResources(name);
+      const { containerName } = getServiceNames(name);
       const container = await dockerInspect(containerName);
       strict.equal(container?.HostConfig?.CgroupParent, servicesCgroup);
       strict.equal(container.HostConfig.Memory, 0);
@@ -222,7 +267,7 @@ void describe("Service manager tests", async () => {
     /* Stopping an already removed container is harmless. */
     await serviceManager.stopService(serviceName);
 
-    const { containerName } = getServiceDockerResources(serviceName);
+    const { containerName } = getServiceNames(serviceName);
     /* A running container with an undiscoverable port must be stopped, and Docker's error retained. */
     testContext.mock.timers.enable({ apis: ["Date"], now: Date.now() });
     let portLookups = 0;

@@ -1,5 +1,6 @@
 import { type ProcessLog } from "@src/McpHub/DockerSandbox/executeDockerCommand";
 import type { DBS } from "..";
+import { initializeDockerRuntime } from "../dockerRuntime";
 import { buildService } from "./buildService";
 import { enableService } from "./enableService";
 import { initialiseServices } from "./initialiseServices";
@@ -42,6 +43,7 @@ export class ServiceManager<
     config: ServiceManagerConfig<Services>,
     dbs: DBS | undefined,
   ) {
+    initializeDockerRuntime();
     const instance = new ServiceManager(config, dbs);
     await instance.registerServices(config, true);
     return instance;
@@ -175,11 +177,7 @@ export class ServiceManager<
     serviceName: ServiceName,
     onLogs?: (logs: ProcessLog[]) => void,
   ): Promise<
-    ExtractBy<
-      ServiceInstance<Services[ServiceName]>,
-      "status",
-      "running"
-    >
+    ExtractBy<ServiceInstance<Services[ServiceName]>, "status", "running">
   > {
     let serviceInstance = this.getService(serviceName);
     if (serviceInstance?.status === "running") {

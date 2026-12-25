@@ -60,6 +60,7 @@ export const getSceneUtils = (
           };
       extraAnimations?: SVGif.Animation[];
       svgFileName?: string;
+      caption?: SVGifScene["caption"];
     },
   ) => {
     const {
@@ -109,6 +110,7 @@ export const getSceneUtils = (
 
     await addScene({
       svgFileName,
+      caption: opts?.caption,
       animations: [
         {
           type: "wait",

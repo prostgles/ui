@@ -16,7 +16,7 @@ import { saveSVGifs } from "svgScreenshots/utils/saveSVGifs";
 import { svgifToWebm } from "svgScreenshots/utils/svgifToWebm";
 import { svgScreenshotsCompleteReferenced } from "svgScreenshots/utils/svgScreenshotsCompleteReferenced";
 import { setupAskLLMToolUse } from "testAskLLM/testAskLLM";
-import { IS_GITHUB_WORKER, USERS } from "utils/constants";
+import { IS_GITHUB_WORKER, USERS, vectorMapLaunchArgs } from "utils/constants";
 import { goTo } from "utils/goTo";
 import { saveSVGs } from "./svgScreenshots/utils/saveSVGs";
 import {
@@ -36,7 +36,7 @@ test.use({
   deviceScaleFactor: 2,
   trace: "retain-on-failure",
   launchOptions: {
-    args: ["--start-maximized"],
+    args: ["--start-maximized", ...vectorMapLaunchArgs],
   },
 });
 

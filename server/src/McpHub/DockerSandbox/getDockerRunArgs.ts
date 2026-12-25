@@ -7,6 +7,7 @@ import type { StrictOmit } from "@common/utils";
 import {
   DEFAULT_DOCKER_NETWORK_NAME,
   getDockerRuntime,
+  NOBODY_UID_AND_GID,
 } from "@src/dockerRuntime";
 
 export const INTERNAL_BRIDGE_NETWORK_NAME = "prostgles-bridge-internal-net";
@@ -54,7 +55,7 @@ export type LocalDockerParams = {
   name: string;
 };
 
-export const getNetworkName = (
+const getNetworkName = (
   networkMode: CreateContainerParams["networkMode"] = "none",
 ) => {
   return (
@@ -81,7 +82,7 @@ export const getDockerRunArgs = ({
   "cpus" | "memory" | "networkMode" | "environment" | "readOnly"
 > &
   StrictOmit<LocalDockerParams, "localDir">) => {
-  const runArgs = ["run", "--rm", "--interactive"];
+  const runArgs = ["--rm", "--interactive"];
 
   // Resource limits
   if (memory) {
@@ -102,14 +103,15 @@ export const getDockerRunArgs = ({
   }
 
   // User
+  const { isBroker } = getDockerRuntime();
   if (user) {
     runArgs.push(
       "--user",
-      process.env[envNames.brokerProcess] ? "65534:65534" : user,
+      isBroker ? `${NOBODY_UID_AND_GID}:${NOBODY_UID_AND_GID}` : user,
     );
   }
 
-  if (process.env[envNames.brokerProcess]) {
+  if (isBroker) {
     runArgs.push(
       "--pids-limit",
       "128",

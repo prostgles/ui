@@ -1,4 +1,5 @@
-import { brokerSocket, callBroker } from "../../DockerBroker/client";
+import { callBroker } from "../../DockerBroker/client";
+import { getDockerRuntime } from "../../dockerRuntime";
 import type { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { JSONBTypeIfDefined } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServerTypes";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
@@ -29,6 +30,7 @@ export const createContainer = async (
   params: CreateContainerParamsWithBuildOptions,
   onLogs?: (logs: ProcessLog[]) => void,
 ): Promise<CreateContainerResult> => {
+  const { brokerSocket, cgroupParent, build, run } = getDockerRuntime();
   if (brokerSocket) {
     const { files, environment, networkMode, timeout, cpus, memory, volumes } =
       params;
@@ -52,18 +54,29 @@ export const createContainer = async (
       };
     }
   }
+  const { files, signal } = params;
+  const dockerFileName = "Dockerfile";
+  const dockerFile = files[dockerFileName];
+  if (!dockerFile) {
+    throw new Error("Dockerfile is required in the files");
+  }
+  const normalizedDockerfile = dockerFile.trimStart().toUpperCase();
+  /*
+   * A BuildKit syntax directive can select a frontend that ignores --cgroup-parent,
+   * letting RUN steps bypass the shared memory limit. Requiring an instruction
+   * first rules out such directives. ARG can precede FROM to set the base image.
+   */
+  if (cgroupParent && !/^(FROM|ARG)[ \t]/.test(normalizedDockerfile)) {
+    throw new Error(
+      "Sandbox Dockerfiles with a cgroup must start with FROM or ARG. Remove leading comments and directives.",
+    );
+  }
+  if (normalizedDockerfile.includes("EXPOSE")) {
+    throw new Error("Dockerfile should not contain EXPOSE instruction");
+  }
+
   const localDir = mkdtempSync(join(tmpdir(), "prostgles-build-"));
   try {
-    const { files, signal } = params;
-    const dockerFileName = "Dockerfile";
-    const dockerFile = files[dockerFileName];
-    if (!dockerFile) {
-      throw new Error("Dockerfile is required in the files");
-    }
-    if (dockerFile.toLowerCase().includes("expose")) {
-      throw new Error("Dockerfile should not contain EXPOSE instruction");
-    }
-
     for (const [fileName, content] of Object.entries(files)) {
       const tempFile = resolve(localDir, fileName);
       const relativePath = relative(localDir, tempFile);
@@ -78,7 +91,7 @@ export const createContainer = async (
         throw new Error("Sandbox files must be inside the build directory");
       }
       mkdirSync(dirname(tempFile), { recursive: true });
-      writeFileSync(tempFile, content);
+      writeFileSync(tempFile, content, { flag: "wx" });
     }
 
     if (
@@ -89,7 +102,7 @@ export const createContainer = async (
     }
 
     const buildArgs = [
-      "build",
+      ...build,
       ...(brokerSandboxLabel ? ["--pull", "--label", brokerSandboxLabel] : []),
       "-t",
       name,
@@ -119,11 +132,12 @@ export const createContainer = async (
         exitCode: buildResult.exitCode,
       };
     }
-    const { runArgs } = getDockerRunArgs({
+    const { runArgs: containerArgs } = getDockerRunArgs({
       ...params,
       name,
     });
 
+    const runArgs = [...run, ...containerArgs];
     const runStartTime = Date.now();
     const runResult = await executeDockerCommand(
       runArgs,

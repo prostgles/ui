@@ -22,6 +22,10 @@ import { AGENT_GOAL_TOOL_NAMES } from "@common/mcp/startAgenticWorkflowSchema";
 import { getPastMessages } from "../getPastMessages";
 import { getPendingToolCalls } from "../getPendingToolCalls";
 import { getActiveChatFilter } from "../agentFailure";
+import {
+  compactionToolName,
+  getToolsAfterCompaction,
+} from "../getCompactedMessages";
 
 export type ToolUseMessage = Extract<LLMMessage[number], { type: "tool_use" }>;
 type ToolUseMessageWithInfo = ToolUseMessage & {
@@ -86,9 +90,9 @@ const runPendingTools = async ({
 }: RunApprovedToolsArgs) => {
   const { user, chatId, dbs } = args;
   /* Other replies may have completed calls while this submission waited. */
-  const { toolRequestMessage, pendingToolCalls } = getPendingToolCalls(
-    await getPastMessages(dbs, chatId),
-  );
+  const pastMessages = await getPastMessages(dbs, chatId);
+  const { requestIndex, toolRequestMessage, pendingToolCalls } =
+    getPendingToolCalls(pastMessages);
   if (toolRequestMessage?.id !== messageId || !pendingToolCalls.length) {
     return;
   }
@@ -125,9 +129,14 @@ const runPendingTools = async ({
     });
   }
 
+  /* Partial answers in a resumed batch must not re-enable compaction for that batch. */
+  const toolsForBatch = getToolsAfterCompaction(
+    allowedTools,
+    pastMessages.slice(0, requestIndex),
+  );
   const prglMcpHub = await getProstglesMcpHub(dbs);
   const toolUseRequests = pendingToolCalls.map((toolUse) => {
-    const tool = allowedTools?.find((t) => t.name === toolUse.name);
+    const tool = toolsForBatch?.find((t) => t.name === toolUse.name);
     if (!tool) {
       return {
         ...toolUse,
@@ -290,6 +299,12 @@ const runPendingTools = async ({
       };
       const tool = toolUseRequest.tool;
       if (!tool) {
+        if (toolUseRequest.name === compactionToolName) {
+          return asResponse(
+            "Compaction is unavailable. Continue the task using the existing context.",
+            true,
+          );
+        }
         const allToolNames = await getAvailableToolNames({ dbs, chat });
         const { serverName } = getMCPToolNameParts(toolUseRequest.name) ?? {};
         const matchedTool = allToolNames.includes(toolUseRequest.name);

@@ -18,6 +18,7 @@ import {
 import { type DBS } from "../..";
 import type { LLMMessageWithRole } from "./fetchLLMResponse";
 import { getAdvertisedChatTools } from "./getAdvertisedChatTools";
+import { getToolsAfterCompaction } from "./getCompactedMessages";
 import { getLLMToolsAllowedInThisChat } from "./getLLMToolsAllowedInThisChat";
 
 import {
@@ -331,7 +332,7 @@ export const askLLM = async (args: AskLLMArgs) => {
           chat,
         }),
     );
-    toolsWithInfo = toolsResult.data;
+    toolsWithInfo = getToolsAfterCompaction(toolsResult.data, pastMessages);
     if (toolsResult.hasError) {
       if (chat.agent_info) {
         throw toolsResult.error;

@@ -9,7 +9,10 @@ import { getJSONBSchemaValidationError } from "prostgles-types";
 import { defaultBrokerSocket, type BrokerMessage } from "./client";
 import { cleanInterruptedSandboxes, runBrokerSandbox } from "./sandbox";
 import { manageService } from "./service";
+import { initializeDockerRuntime, NOBODY_UID_AND_GID } from "../dockerRuntime";
 import type { ProcessLog } from "../McpHub/DockerSandbox/executeDockerCommand";
+
+initializeDockerRuntime();
 
 const serviceFields = {
   service: "string",
@@ -71,8 +74,8 @@ server.listen(defaultBrokerSocket, () => {
   chmodSync(defaultBrokerSocket, 0o600);
   const { gid } = statSync("/var/run/docker.sock");
   process.setgroups!([gid]);
-  process.setgid!(65534);
-  process.setuid!(65534);
+  process.setgid!(NOBODY_UID_AND_GID);
+  process.setuid!(NOBODY_UID_AND_GID);
   recovery = cleanInterruptedSandboxes();
   void recovery.catch((error) => {
     console.error(error);

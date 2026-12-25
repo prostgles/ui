@@ -15,7 +15,7 @@ const COLORS = {
   gray: "#cecece",
 } as const;
 
-const TIMECHART_COLORS = {
+export const TIMECHART_COLORS = {
   // Blue: "#1f77b4",
   // Orange: "#ff7f0e",
   // Green: "#2ca02c",

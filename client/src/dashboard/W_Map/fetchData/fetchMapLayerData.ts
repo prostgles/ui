@@ -1,5 +1,5 @@
 import { getIcon } from "@components/SvgIcon";
-import { scaleLinear } from "d3";
+import { extent, scaleLinear } from "d3";
 import type { AnyObject, SelectParams } from "prostgles-types";
 import { pickKeys } from "prostgles-types";
 import type { GeoJSONFeature, GeoJsonLayerProps } from "../../Map/DeckGLMap";
@@ -15,6 +15,12 @@ type MapLayerRow = { l: GeoJSONFeature["geometry"] | null } & Extract<
   GeoJSONFeature["properties"],
   { type: "table" | "aggregate" | "sql" }
 >;
+
+const AGGREGATION_CELLS_PER_SHORT_SIDE = 14;
+const pointRadiusPixels = scaleLinear()
+  .domain([20, 4])
+  .range([4, 8])
+  .clamp(true);
 
 export const DEFAULT_GET_COLOR: Pick<
   GeoJsonLayerProps,
@@ -88,6 +94,7 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
               opts: SelectParams = {};
 
             let willAggregate = false;
+            let aggregationGridSize: number | undefined;
 
             if (q.type === "osm") {
               const [b, a, b1, a1] = w.options.extent ?? [];
@@ -192,21 +199,13 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 return;
               }
 
-              const xDelta = Math.abs(ext4326[0] - ext4326[2]);
-              const yDelta = Math.abs(ext4326[1] - ext4326[3]);
-              const minDelta = Math.min(xDelta, yDelta);
-
-              /** Simplify Polygon and LineString shapes */
-              if (!(oneRow.l?.type as string | undefined)?.endsWith("Point")) {
-                // && (oneRow?.c?.coordinates || []).flat().flat().flat().length > 30){
-                const scale =
-                  zoom > 7 ?
-                    scaleLinear().range([0, 0.005]).domain([9, 7]).clamp(true)
-                  : scaleLinear()
-                      .range([0.005, 0.05])
-                      .domain([7, 1])
-                      .clamp(true);
-                const size = scale(zoom);
+              /* Simplify lines and polygons below zoom 9. */
+              const geometryType = oneRow.l?.type;
+              if (geometryType !== "Point" && geometryType !== "MultiPoint") {
+                const size = scaleLinear()
+                  .domain([1, 7, 9])
+                  .range([0.05, 0.005, 0])
+                  .clamp(true)(zoom);
                 if (size > 0) {
                   opts = {
                     select: {
@@ -232,17 +231,17 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 return;
               }
 
-              if (oneRow.l?.type === "Point") {
-                const { aggregationMode } = this.d.w?.options ?? {};
+              if (geometryType === "Point") {
+                const { aggregationMode } = w.options;
                 if (aggregationMode?.type === "limit") {
-                  const count = parseInt(
-                    (await tableHandler.count?.(f.finalFilter)) as any,
-                  );
-                  willAggregate =
-                    Number.isFinite(count) &&
-                    count > (aggregationMode.limit || 1000);
+                  /* Stop at the first row past the limit. */
+                  const limit = Math.floor(aggregationMode.limit || 1000);
+                  const extraRow = await tableHandler.findOne(f.finalFilter, {
+                    select: "",
+                    offset: Math.max(0, limit),
+                  });
+                  willAggregate = !!extraRow;
                 } else {
-                  // const count = await db[tableName].count(f.finalFilter);
                   const size = await tableHandler.size(
                     f.finalFilter,
                     selectGeoJson,
@@ -252,54 +251,45 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 }
               }
 
+              const radius = pointRadiusPixels(zoom);
               if (willAggregate) {
-                const radiusRangeScale = scaleLinear()
-                  .range([65, 14]) // smaller max radius to reduce overlap
-                  .domain([0.001, 0.1])
-                  .clamp(true);
-                const scale = scaleLinear()
-                  .range([0.07, 0.009])
-                  .domain([0.886, 0.007]);
+                const width = Math.abs(ext4326[0] - ext4326[2]);
+                const height = Math.abs(ext4326[1] - ext4326[3]);
+                /* Initial data bounds can be a line or a single location. */
+                const span = Math.min(width, height) || Math.max(width, height);
+                aggregationGridSize = span / AGGREGATION_CELLS_PER_SHORT_SIDE;
 
-                const size = scale(minDelta);
                 const opts = {
                   select: {
                     c: { $countAll: [] },
-                    [MAP_SELECT_COLUMNS.geoJson]: {
-                      $ST_SnapToGrid: [geomColumn, size],
-                    },
+                    [MAP_SELECT_COLUMNS.geoJson]:
+                      aggregationGridSize ?
+                        { $ST_SnapToGrid: [geomColumn, aggregationGridSize] }
+                      : select[MAP_SELECT_COLUMNS.geoJson],
                   },
                   limit: AGG_LIMIT,
-                } as const;
+                } as const satisfies SelectParams;
 
                 const aggRows = (await tableHandler.find(
                   f.finalFilter,
                   opts,
                 )) as Record<keyof (typeof opts)["select"], any>[];
-                let minCount, maxCount;
-                aggRows.forEach(({ c }) => {
-                  minCount = Math.min(minCount ?? +c, +c);
-                  maxCount = Math.max(maxCount ?? +c, +c);
-                });
-                const maxRange = radiusRangeScale(minDelta);
+                const [minCount = 0, maxCount = 0] = extent(
+                  aggRows,
+                  ({ c }) => +c,
+                );
                 const radiusScale = scaleLinear()
-                  .range([1, maxRange])
+                  .range([1 / 3, 1])
                   .domain([minCount, maxCount]);
 
                 rows = aggRows.map((a) => ({
                   ...a,
                   type: "aggregate",
                   layer: q,
-                  radius: radiusScale(+a.c),
+                  radius: aggregationGridSize ? radiusScale(+a.c) : radius,
                 }));
               } else {
-                const scale = scaleLinear()
-                  .domain([20, 4])
-                  .range([4, 8])
-                  .clamp(true);
                 const tableRows = await tableHandler.find(f.finalFilter, opts);
-
-                const radius = scale(zoom);
 
                 rows = tableRows.map(({ i, l, geometryHash, ...display }) => ({
                   ...display,
@@ -366,7 +356,8 @@ export const fetchMapLayerData = async function (this: W_Map, dataAge: number) {
                 },
               ),
               pickable: true,
-              stroked: true,
+              aggregationGridSize,
+              stroked: !willAggregate,
               filled: true,
               elevation: q.elevation,
               ...getMapFeatureStyle(

@@ -132,6 +132,17 @@ export const getLLMRequestBody = ({
         }
       ),
     );
+  /* Claude rejects assistant prefill when compaction removes the final user turn. */
+  if (
+    provider === "Anthropic" &&
+    nonEmptyMessages.at(-1)?.role === "user" &&
+    messages.at(-1)?.role === "assistant"
+  ) {
+    messages.push({
+      role: "user",
+      content: [{ type: "text", text: "Context compacted." }],
+    });
+  }
   const headers: RequestInit["headers"] =
     provider === "Anthropic" ?
       {

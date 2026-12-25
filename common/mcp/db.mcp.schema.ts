@@ -103,6 +103,9 @@ const outputSchemaArrayOfObjects = {
   },
 } as const;
 
+export const UPDATE_RETURNING_GUIDANCE =
+  'When updating one or a few rows, include all primary key columns in returning if permitted, e.g. { "returning": { "id": 1 } }. For bulk updates, omit returning unless you need the results.';
+
 export const dbMcpSchema = {
   get_existing_tables_schema: {
     icon: "DatabaseEyeOutline",
@@ -229,7 +232,7 @@ export const dbMcpSchema = {
   },
   update: {
     icon: "TableEdit",
-    description: "Updates rows in a table.",
+    description: `Updates rows in a table. ${UPDATE_RETURNING_GUIDANCE}`,
     annotations: { destructiveHint: true, readOnlyHint: false },
     schema: {
       type: {

@@ -65,6 +65,7 @@ export type GeoJSONFeature = Omit<Feature, "properties"> & {
 export type GeoJsonLayerProps = {
   id: string;
   features: GeoJSONFeature[];
+  aggregationGridSize?: number;
   filled: boolean;
   getFillColor: (f: GeoJSONFeature) => DeckGlColor;
   getLineColor: (f: GeoJSONFeature) => DeckGlColor;
@@ -167,6 +168,7 @@ export type DecKGLMapProps = {
 };
 
 const vstateDebounce = 300;
+const MAX_AGGREGATE_RADIUS_PIXELS = 65;
 
 export type DeckGLMapState = {
   initialView: {
@@ -401,7 +403,9 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
 
   renderLayers = () => {
     const { deckGlLibs, deckW } = this;
-    if (!deckGlLibs || !deckW) return;
+    if (!deckGlLibs || !deckW) {
+      return;
+    }
     const { geoJsonLayers = [] } = this.props;
     const {
       tileURLs,
@@ -414,6 +418,11 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
       enableCollisionFilter,
       basemapZoomOffset,
     } = getLayerOptions(this.props);
+    const gridUnitScale =
+      projection === "mercator" ? deckGlLibs.lib.mercatorUnitsPerDegree : 1;
+    /* Cap the scale before applying counts so large circles stay distinct. */
+    const maxRadiusInCommonUnits =
+      MAX_AGGREGATE_RADIUS_PIXELS / 2 ** (this.props.initialState?.zoom ?? 0);
     const dataLayers = geoJsonLayers.map(
       (g) =>
         new deckGlLibs.lib.GeoJsonLayer<GeoJSONFeature["properties"]>({
@@ -432,11 +441,21 @@ export class DeckGLMap extends RTComp<DecKGLMapProps, DeckGLMapState, D> {
               : {},
           },
           filled: true,
+          stroked: g.stroked,
 
           getPointRadius: (f) => (g.getIcon ? 0.1 : (f.properties.radius ?? 1)),
-          pointRadiusUnits: "pixels",
-          pointRadiusScale: 1,
-          pointRadiusMinPixels: 2,
+          /* Leave a gap between adjacent full cells, even during zoom. */
+          ...(g.aggregationGridSize ?
+            {
+              pointRadiusUnits: "common",
+              pointRadiusScale: Math.min(
+                g.aggregationGridSize * gridUnitScale * 0.45,
+                maxRadiusInCommonUnits,
+              ),
+              /* Bound the previous grid while a zoom fetch is pending. */
+              pointRadiusMaxPixels: MAX_AGGREGATE_RADIUS_PIXELS,
+            }
+          : { pointRadiusUnits: "pixels", pointRadiusMinPixels: 2 }),
 
           extruded: Boolean(g.elevation),
           getElevation: g.elevation || 0,

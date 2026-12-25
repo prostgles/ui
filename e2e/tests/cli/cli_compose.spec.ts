@@ -43,7 +43,6 @@ import { parseOpenAIResponse } from "../../../server/dist/server/src/serverFunct
 import {
   COMPOSE_APP_SERVICE_NAME,
   getDockerRuntime,
-  getServiceDockerResources,
 } from "../../../server/dist/server/src/dockerRuntime";
 
 type RunOptions = {
@@ -2725,7 +2724,8 @@ test("runs a generated config project with temporary databases and Docker Compos
            const built = await callBroker("build", { service, options: {} });
            assert.equal(built.exitCode, 0, JSON.stringify(built.log));
            const running = callBroker("run", { service, options: {} });
-           const { containerName } = require("${appServerPath}/dockerRuntime").getServiceDockerResources(service);
+           const { getDockerRuntime } = require("${appServerPath}/dockerRuntime");
+           const { containerName } = getDockerRuntime().getServiceNames(service);
            const ready = async () => {
              for (let i = 0; i < 60; i++) {
                if (await fetch("http://" + containerName + ":8080/health").then(r => r.ok, () => false)) return;
@@ -2814,10 +2814,10 @@ test("runs a generated config project with temporary databases and Docker Compos
         "--remove-orphans",
       ]).catch(() => undefined);
     }
-    const brokerServiceImage = getServiceDockerResources("myService", {
+    const brokerServiceImage = getDockerRuntime({
       ...environment,
       [envNames.brokerProcess]: "yes",
-    }).imageName;
+    }).getServiceNames("myService").imageName;
     await run(
       "docker",
       ["image", "rm", serviceContainer, webSearchContainer, brokerServiceImage],

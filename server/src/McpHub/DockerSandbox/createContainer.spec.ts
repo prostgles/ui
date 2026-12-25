@@ -5,7 +5,7 @@ import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContainer } from "./createContainer.js";
-import { executeDockerCommand } from "./executeDockerCommand";
+import * as dockerCommands from "./executeDockerCommand";
 import type { CreateContainerParams } from "../ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas.js";
 import { safeStringify } from "prostgles-types";
 import { getVolumesFromUserInput } from "../ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/execution/getVolumesFromUserInput";
@@ -106,7 +106,7 @@ void test("cancelling a sandbox run cleans up its container and image", async ()
     },
   );
   strict.equal(result.state, "aborted");
-  const inspect = await executeDockerCommand(
+  const inspect = await dockerCommands.executeDockerCommand(
     ["inspect", testContainerName],
     {},
   );
@@ -118,7 +118,47 @@ void test("cancelling a sandbox run cleans up its container and image", async ()
   strict.equal(cancelledBeforeBuild.state, "aborted");
 });
 
-void test("createContainer reads the selected workflow file and returns stdout", async (t) => {
+void test("createContainer rejects invalid cgroups and unsupported Dockerfile headers before Docker setup", async (t) => {
+  t.mock.property(process, "env", { ...process.env });
+  const docker = t.mock.method(dockerCommands, "executeDockerCommand");
+  for (const invalidParent of [
+    "/prostgles/services",
+    "system.slice",
+    "prostgles_test-jobs.slice",
+    "prostgles_Test.slice",
+    "prostgles_test.jobs.slice",
+    "jobs",
+    "jobs/app.slice",
+  ]) {
+    process.env[envNames.servicesCgroup] = invalidParent;
+    await strict.rejects(
+      createContainer(testContainerName, {
+        files: filesObject,
+        networkMode: "bridge-internal",
+      }),
+      new RegExp(envNames.servicesCgroup),
+    );
+  }
+  process.env[envNames.servicesCgroup] = "prostgles_test.slice";
+  for (const dockerfile of [
+    `# syntax=unavailable.invalid/frontend\n${Dockerfile}`,
+    `\n# Workflow sandbox\n${Dockerfile}`,
+    "FROMAGE scratch",
+    "// syntax=docker/dockerfile:1\nFROM scratch",
+    '{"syntax":"docker/dockerfile:1"}',
+  ]) {
+    await strict.rejects(
+      createContainer(testContainerName, {
+        files: { Dockerfile: dockerfile },
+        networkMode: "bridge-internal",
+      }),
+      /must start with FROM or ARG/,
+    );
+  }
+  strict.equal(docker.mock.callCount(), 0);
+});
+
+void test("createContainer builds and runs in the services cgroup and reads the selected workflow file", async (t) => {
   const expectedOutput = "Hello from index.js";
   const folder = await mkdtemp(join(tmpdir(), "prostgles-input-"));
   t.after(() => rm(folder, { recursive: true, force: true }));
@@ -133,11 +173,10 @@ void test("createContainer reads the selected workflow file and returns stdout",
     },
     userInputValues: { document: selectedPath },
   } satisfies Parameters<typeof getVolumesFromUserInput>[0];
-  const previousRoot = process.env[envNames.workflowInputRoot];
-  t.after(() => {
-    if (previousRoot === undefined)
-      delete process.env[envNames.workflowInputRoot];
-    else process.env[envNames.workflowInputRoot] = previousRoot;
+  const servicesCgroup = `prostgles_test_${process.pid}.slice`;
+  t.mock.property(process, "env", {
+    ...process.env,
+    [envNames.servicesCgroup]: servicesCgroup,
   });
   delete process.env[envNames.workflowInputRoot];
   await strict.rejects(getVolumesFromUserInput(input), /require Electron/);
@@ -161,15 +200,21 @@ void test("createContainer reads the selected workflow file and returns stdout",
   const config = {
     files: {
       ...filesObject,
+      Dockerfile: `\narg\tBUILD_ID\n${Dockerfile}`,
       "index.js": `console.log(require("node:fs").readFileSync(${JSON.stringify(volume.container)}, "utf8"));`,
     },
     timeout: 3_000,
   } satisfies CreateContainerParams;
+  const docker = t.mock.method(dockerCommands, "executeDockerCommand");
   const sandbox = await createContainer(testContainerName, {
     ...config,
     volumes: [volume],
   });
-  strict.equal(sandbox.state, "finished");
+  strict.equal(sandbox.state, "finished", safeStringify(sandbox));
+  const [build, run] = docker.mock.calls.map(({ arguments: [args] }) => args);
+  const cgroupArgs = ["--cgroup-parent", servicesCgroup];
+  strict.deepEqual(build?.slice(0, 3), ["build", ...cgroupArgs]);
+  strict.deepEqual(run?.slice(0, 3), ["run", ...cgroupArgs]);
   const stdout = sandbox.log
     .filter((l) => l.type === "stdout")
     .map((l) => l.text)

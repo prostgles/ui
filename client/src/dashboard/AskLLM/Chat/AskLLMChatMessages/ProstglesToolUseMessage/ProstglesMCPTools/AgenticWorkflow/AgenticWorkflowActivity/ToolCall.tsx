@@ -56,9 +56,8 @@ const ToolCallDetails = ({
     selectedMcpToolCall.mcp_tool_name || "",
   );
   const ToolUI = ProstglesMCPToolsWithUI[fullName];
-  const [displayMode, setDisplayMode] = useState<"ui" | "json">(
-    ToolUI ? "ui" : "json",
-  );
+  const [selectedMode, setDisplayMode] = useState<"ui" | "json">();
+  const displayMode = selectedMode ?? (ToolUI ? "ui" : "json");
   const { mcpServerIcons, getIcon } = useMcpServerIcons(tables);
   const {
     mcp_server_name,
@@ -107,6 +106,7 @@ const ToolCallDetails = ({
       {ToolUI && chat_id && displayMode === "ui" ?
         <ToolUI.component
           chatId={chat_id}
+          onShowJSON={selectedMode ? undefined : () => setDisplayMode("json")}
           loadedSuggestions={undefined}
           toolUseContent={{
             id: tool_use_id || "",

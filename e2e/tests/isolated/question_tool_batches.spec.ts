@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
-import type { JSONB } from "prostgles-types";
+import { isObject, type JSONB } from "prostgles-types";
 import type { dbMcpSchema } from "../../../common/mcp/db.mcp.schema";
+import type { uiMcpSchema } from "../../../common/mcp/ui.mcp.schema";
+import { getProstglesMCPFullToolName } from "../../../common/mcpUtils";
 import { recordHrefKey } from "../../../common/recordLinks";
+import type { AnthropicChatCompletionResponse } from "../../../server/dist/server/src/serverFunctions/askLLM/LLMResponseTypes";
 import {
   createTestDeployment,
   type TestDeployment,
@@ -10,11 +13,15 @@ import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { expect, test } from "./fixtures";
 import { makeToolUse, type ToolUse } from "../testAskLLM/utils";
 
+type CompactionInput = JSONB.GetType<typeof uiMcpSchema.compact_context.schema>;
+
 test("Question tool batches preserve answers through context compaction", async ({
   page,
 }) => {
   const requests: ProviderRequest[] = [];
   let responses: ToolUse[] = [];
+  const anthropicResponses: AnthropicChatCompletionResponse["content"][] = [];
+  const anthropicPath = "/v1/messages";
   const provider = createServer((request, response) => {
     let body = "";
     request.setEncoding("utf8");
@@ -22,9 +29,32 @@ test("Question tool batches preserve answers through context compaction", async 
       body += chunk;
     });
     request.on("end", () => {
-      requests.push(JSON.parse(body));
-      const nextResponse = responses.shift();
+      const data: unknown = JSON.parse(body);
+      if (!isProviderRequest(data)) {
+        throw new Error("Expected a chat request with messages and tools");
+      }
+      requests.push(data);
       response.writeHead(200, { "content-type": "application/json" });
+      if (request.url === anthropicPath) {
+        response.end(
+          JSON.stringify({
+            content: anthropicResponses.shift() ?? [
+              { type: "text", text: "Batch completed" },
+            ],
+            usage: {
+              input_tokens: 0,
+              output_tokens: 0,
+              cache_creation_input_tokens: 0,
+              cache_read_input_tokens: 0,
+            },
+          } satisfies Pick<
+            AnthropicChatCompletionResponse,
+            "content" | "usage"
+          >),
+        );
+        return;
+      }
+      const nextResponse = responses.shift();
       response.end(
         JSON.stringify({
           choices: [
@@ -58,16 +88,25 @@ test("Question tool batches preserve answers through context compaction", async 
       }),
       logPath: test.info().outputPath("question-batches-server.log"),
       seed: async ({ stateDatabase }) => {
-        await stateDatabase.query(
-          "UPDATE llm_providers SET api_url = $1 WHERE id = 'OpenRouter'",
-          [`http://127.0.0.1:${address.port}/chat/completions`],
-        );
-        await stateDatabase.query(`
-          INSERT INTO llm_models (name, provider_id, context_length, pricing_info)
-          VALUES ('question-batches-test', 'OpenRouter', 1000000, '{"input":0,"output":0}');
-          INSERT INTO llm_credentials (provider_id, user_id, api_key)
-          SELECT 'OpenRouter', id, 'test-key' FROM users WHERE username = 'admin';
-        `);
+        for (const [providerId, path] of [
+          ["OpenRouter", "/chat/completions"],
+          ["Anthropic", anthropicPath],
+        ] as const) {
+          await stateDatabase.query(
+            "UPDATE llm_providers SET api_url = $1 WHERE id = $2",
+            [`http://127.0.0.1:${address.port}${path}`, providerId],
+          );
+          await stateDatabase.query(
+            `INSERT INTO llm_models (name, provider_id, context_length, pricing_info)
+             VALUES ('question-batches-test', $1, 1000000, '{"input":0,"output":0}')`,
+            [providerId],
+          );
+          await stateDatabase.query(
+            `INSERT INTO llm_credentials (provider_id, user_id, api_key)
+             SELECT $1, id, 'test-key' FROM users WHERE username = 'admin'`,
+            [providerId],
+          );
+        }
       },
     });
     const { db, sql, methods } = await deployment.connectStateAs("admin");
@@ -76,11 +115,21 @@ test("Question tool batches preserve answers through context compaction", async 
     const connection = await db.connections!.findOne({ name: configId });
     const model = await db.llm_models!.findOne({
       name: "question-batches-test",
+      provider_id: "OpenRouter",
     });
     const prompt = await db.llm_prompts!.findOne({ name: "Chat" });
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    const readNotices = {
+      tableName: "notices",
+    } satisfies JSONB.GetType<typeof dbMcpSchema.count.schema>;
+    const sendMessage = async (text: string) => {
+      await page.getByTestId("Chat.textarea").fill(text);
+      await page.getByTestId("Chat.send").click();
+    };
 
     for (const scenario of [
+      "approval-retry",
+      "question-retry",
       "approval-before-answers",
       "approval-after-answers",
       "approval-concurrent",
@@ -94,6 +143,10 @@ test("Question tool batches preserve answers through context compaction", async 
       await test.step(scenario, async () => {
         requests.length = 0;
         const needsToolApproval = scenario.startsWith("approval-");
+        const retryCompaction = scenario.endsWith("-retry");
+        const approveAfterAnswers =
+          scenario === "approval-after-answers" ||
+          scenario === "approval-retry";
         const questionCount =
           (
             scenario === "approval-before-answers" ||
@@ -122,22 +175,25 @@ test("Question tool batches preserve answers through context compaction", async 
           summary:
             scenario === "failed-compaction" ? 123 : "Earlier context summary",
         });
-        const readNotices = {
-          tableName: "notices",
-        } satisfies JSONB.GetType<typeof dbMcpSchema.count.schema>;
         const countNotices = makeToolUse("db", "count", readNotices);
         const batch =
-          scenario === "approval-after-answers" ?
+          approveAfterAnswers ?
             [compaction, ...questions, countNotices]
           : [...questions, compaction, countNotices];
         const previousFind = makeToolUse("db", "find", readNotices);
         const previousCount = makeToolUse("db", "count", readNotices);
-        responses = [
-          ...(scenario === "previous-message" ?
-            [{ tool: [previousFind, previousCount] }]
-          : []),
-          { tool: batch, content: "Please answer these questions" },
-        ];
+        responses = [{ tool: batch, content: "Please answer these questions" }];
+        const firstSummary = "Keep the original requirements and constraints";
+        if (retryCompaction) {
+          const firstCompaction = makeCompaction({
+            type: "conversation",
+            summary: firstSummary,
+          });
+          responses.unshift({ tool: [firstCompaction] });
+        } else if (scenario === "previous-message") {
+          responses.unshift({ tool: [previousFind, previousCount] });
+        }
+        const requestCountBeforeAnswers = responses.length;
         const chat = await db.llm_chats!.insert(
           {
             name: scenario,
@@ -183,18 +239,17 @@ test("Question tool batches preserve answers through context compaction", async 
         );
         await page.goto(deployment!.dashboardUrl);
         await page.getByTestId("AskLLM").click();
-        const sendMessage = async (text: string) => {
-          await page.getByTestId("Chat.textarea").fill(text);
-          await page.getByTestId("Chat.send").click();
-        };
         await sendMessage("Original request that must survive compaction");
         await expect(page.getByTestId("AskUserQuestions.confirm")).toHaveCount(
           questionCount,
         );
         await expect(page.getByTestId("Chat.textarea")).toBeEnabled();
-        const requestCountBeforeAnswers =
-          scenario === "previous-message" ? 2 : 1;
         expect(requests).toHaveLength(requestCountBeforeAnswers);
+        if (retryCompaction) {
+          expect(getToolNames(requests.at(-1)!)).not.toContain(
+            compaction.function.name,
+          );
+        }
 
         const respondToApproval = async (response: "approve" | "deny") => {
           const approvals = await db.mcp_tool_approval_requests!.find({
@@ -210,7 +265,7 @@ test("Question tool batches preserve answers through context compaction", async 
         if (scenario === "approval-before-answers")
           await respondToApproval("approve");
         if (scenario === "denied-compaction") await respondToApproval("deny");
-        if (scenario === "approval-after-answers") {
+        if (approveAfterAnswers) {
           const approvalDialog = page
             .getByRole("dialog")
             .filter({ has: page.getByTestId("AskLLMToolApprover.AllowOnce") });
@@ -278,15 +333,13 @@ test("Question tool batches preserve answers through context compaction", async 
           await expect(
             question.getByTestId("AskUserQuestions.confirm"),
           ).toHaveCount(0);
-          if (
-            index < questionCount - 1 ||
-            (needsToolApproval && scenario === "approval-after-answers")
-          ) {
+          if (index < questionCount - 1 || approveAfterAnswers) {
             expect(requests).toHaveLength(requestCountBeforeAnswers);
           }
         }
-        if (scenario === "approval-after-answers")
+        if (approveAfterAnswers) {
           await respondToApproval("approve");
+        }
         if (
           scenario === "denied-compaction" ||
           scenario === "interrupted-compaction"
@@ -302,6 +355,7 @@ test("Question tool batches preserve answers through context compaction", async 
           .toBe(requestCountBeforeAnswers + 1);
 
         const lastRequest = requests.at(-1)!;
+        expect(getToolNames(lastRequest)).toContain(compaction.function.name);
         const requestedToolIds = lastRequest.messages.flatMap(
           (message) => message.tool_calls?.map(({ id }) => id) ?? [],
         );
@@ -331,12 +385,13 @@ test("Question tool batches preserve answers through context compaction", async 
           );
         }
         const compactionSucceeded =
-          needsToolApproval ||
+          (needsToolApproval && !retryCompaction) ||
           scenario.startsWith("previous-") ||
           scenario === "concurrent-answers";
         for (const text of earlierUserText) {
           expect(sentUserText.includes(text)).toBe(
-            !compactionSucceeded || scenario.startsWith("previous-"),
+            !retryCompaction &&
+              (!compactionSucceeded || scenario.startsWith("previous-")),
           );
         }
         expect(requestedToolIds.includes(compaction.id)).toBe(
@@ -366,6 +421,13 @@ test("Question tool batches preserve answers through context compaction", async 
           } else if (scenario !== "previous-user-message") {
             expect(sentContext).not.toContain("Earlier assistant response");
           }
+        } else if (retryCompaction) {
+          expect(sentContext).toContain(firstSummary);
+          expect(
+            lastRequest.messages.find(
+              (message) => message.tool_call_id === compaction.id,
+            )?.is_error,
+          ).toBe(true);
         } else {
           expect(sentContext).not.toContain(
             "Previous messages have been compacted",
@@ -409,12 +471,57 @@ test("Question tool batches preserve answers through context compaction", async 
       });
     }
 
+    await test.step("standalone compaction stays unavailable until fresh tool output", async () => {
+      const find = makeToolUse("db", "find", readNotices);
+      const count = makeToolUse("db", "count", readNotices);
+      const input = {
+        type: "previous-message",
+        summary: "No notices found",
+      } satisfies CompactionInput;
+      const compaction = makeCompaction(input);
+      /* A rejected retry may reuse the successful call's provider ID. */
+      const repeat = {
+        ...makeCompaction({
+          type: "conversation",
+          summary: "Rejected summary",
+        }),
+        id: compaction.id,
+      };
+      requests.length = 0;
+      responses = [find, compaction, repeat, count].map((call) => ({
+        tool: [call],
+      }));
+      await sendMessage("Find notices, compact the result, then count notices");
+      await expect.poll(() => requests.length).toBe(5);
+      const [, before, after, afterRepeat, resumed] =
+        requests.map(getToolNames);
+      expect(before).toContain(compaction.function.name);
+      expect(after).not.toContain(compaction.function.name);
+      expect(after).toContain(count.function.name);
+      expect(afterRepeat).not.toContain(compaction.function.name);
+      for (const request of requests.slice(2, 4)) {
+        expect(
+          request.messages.find((message) => message.tool_call_id === find.id)
+            ?.content,
+        ).toContain(input.summary);
+      }
+      expect(
+        requests[3]?.messages.find(
+          (message) => message.tool_call_id === repeat.id,
+        )?.is_error,
+      ).toBe(true);
+      expect(resumed).toContain(compaction.function.name);
+      await expect(page.getByTestId("Chat.textarea")).toBeEnabled();
+    });
+
+    const chat = await db.llm_chats!.findOne(
+      { connection_id: connection!.id },
+      { orderBy: { created: -1 } },
+    );
+    if (!chat) {
+      throw new Error("Question batch chat not found");
+    }
     await test.step("questions resume the LLM when combined with an actionable tool", async () => {
-      const chat = await db.llm_chats!.findOne(
-        { connection_id: connection!.id },
-        { orderBy: { created: -1 } },
-      );
-      if (!chat) throw new Error("Question batch chat not found");
       await sql!(
         `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_name, auto_approve)
          VALUES ($1, 'prostgles-ui', 'create_dashboards', true)`,
@@ -430,10 +537,7 @@ test("Question tool batches preserve answers through context compaction", async 
       });
       requests.length = 0;
       responses = [{ tool: [question, dashboards] }];
-      await page
-        .getByTestId("Chat.textarea")
-        .fill("Ask before suggesting dashboards");
-      await page.getByTestId("Chat.send").click();
+      await sendMessage("Ask before suggesting dashboards");
       const questionForm = page
         .getByTestId("AskUserQuestions")
         .filter({ hasText: "Continue?" });
@@ -454,6 +558,52 @@ test("Question tool batches preserve answers through context compaction", async 
       ).toBeDefined();
       await expect(page.getByTestId("Chat.textarea")).toBeEnabled();
     });
+
+    await test.step("Anthropic receives a final user turn after standalone compaction", async () => {
+      const anthropicModel = await db.llm_models!.findOne({
+        name: "question-batches-test",
+        provider_id: "Anthropic",
+      });
+      if (!anthropicModel) {
+        throw new Error("Anthropic test model not found");
+      }
+      await db.llm_chats!.update({ id: chat.id }, { model: anthropicModel.id });
+      for (const type of ["previous-message", "conversation"] as const) {
+        requests.length = 0;
+        const summary = "No notices found";
+        const commentary = "I will count next.";
+        const compactionName = getProstglesMCPFullToolName(
+          "prostgles-ui",
+          "compact_context",
+        );
+        anthropicResponses.push([
+          ...(type === "previous-message" ?
+            [{ type: "text" as const, text: commentary }]
+          : []),
+          {
+            type: "tool_use",
+            id: `compact-${type}`,
+            name: compactionName,
+            input: { type, summary } satisfies CompactionInput,
+          },
+        ]);
+        await methods!.askLLM!({
+          chatId: chat.id,
+          connectionId: connection!.id,
+          schema: "",
+          type: "new-message",
+          userMessage: [{ type: "text", text: "Compact and continue" }],
+        });
+        expect(requests).toHaveLength(2);
+        const continuation = requests[1]!;
+        expect(getToolNames(continuation)).not.toContain(compactionName);
+        const { messages } = continuation;
+        expect(messages.at(-1)?.role).toBe("user");
+        expect(JSON.stringify(messages.at(-2)?.content)).toContain(
+          type === "conversation" ? summary : commentary,
+        );
+      }
+    });
   } finally {
     await deployment?.dispose();
     await new Promise<void>((resolve, reject) =>
@@ -466,10 +616,34 @@ test("Question tool batches preserve answers through context compaction", async 
 });
 
 type ProviderRequest = {
+  tools: ({ function: { name: string } } | { name: string })[];
   messages: {
     role: string;
     content: unknown;
     tool_calls?: ToolUse["tool"];
     tool_call_id?: string;
+    is_error?: boolean;
   }[];
 };
+
+const isProviderRequest = (data: unknown): data is ProviderRequest =>
+  isObject(data) &&
+  Array.isArray(data.messages) &&
+  data.messages.every(
+    (message: unknown) => isObject(message) && typeof message.role === "string",
+  ) &&
+  Array.isArray(data.tools) &&
+  data.tools.every(
+    (tool: unknown) =>
+      isObject(tool) &&
+      (typeof tool.name === "string" ||
+        (isObject(tool.function) && typeof tool.function.name === "string")),
+  );
+
+const getToolNames = (request: ProviderRequest) =>
+  request.tools.map((tool) =>
+    "function" in tool ? tool.function.name : tool.name,
+  );
+
+const makeCompaction = (input: CompactionInput) =>
+  makeToolUse("prostgles-ui", "compact_context", input);

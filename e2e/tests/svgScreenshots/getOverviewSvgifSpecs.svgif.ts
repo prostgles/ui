@@ -49,7 +49,7 @@ export const getOverviewSvgifSpecs = async () => {
         ...sliceScenes("ai_assistant_agentic_workflow_gov_api", 5, 6),
         ...sliceScenes("table_timechart", 8, 9),
         ...sliceScenes("timechart", 6),
-        ...sliceScenes("map", 6),
+        ...sliceScenes("map", 0),
       ],
     },
     {

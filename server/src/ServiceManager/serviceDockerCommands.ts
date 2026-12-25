@@ -1,13 +1,8 @@
-import { envNames } from "@common/envNames";
 import {
   executeDockerCommand,
   type ProcessLog,
 } from "../McpHub/DockerSandbox/executeDockerCommand";
-import {
-  DEFAULT_DOCKER_NETWORK_NAME,
-  getServiceDockerResources,
-  getServiceDockerRunArgs,
-} from "../dockerRuntime";
+import { getDockerRuntime } from "../dockerRuntime";
 import type { ProstglesService } from "./ServiceManagerTypes";
 
 type CommandContext = {
@@ -26,7 +21,7 @@ export const buildServiceImage = (
 ) =>
   executeDockerCommand(
     [
-      "build",
+      ...getDockerRuntime().build,
       ...(params.pull ? ["--pull"] : []),
       ...params.buildArgs,
       "-t",
@@ -39,7 +34,7 @@ export const buildServiceImage = (
   );
 
 export const runServiceContainer = async ({
-  serviceName,
+  containerName,
   service,
   image,
   hostPort,
@@ -49,28 +44,20 @@ export const runServiceContainer = async ({
   signal,
   onLogs,
 }: CommandContext & {
-  serviceName: string;
+  containerName: string;
   service: Pick<ProstglesService, "volumes" | "port">;
-  image?: string;
+  image: string;
   hostPort: number | undefined;
   env: Record<string, string>;
   gpus: ProstglesService["gpus"];
   labelArgs: string[];
 }) => {
-  const {
-    containerName,
-    imageName,
-    networkName = process.env[envNames.brokerProcess] ?
-      DEFAULT_DOCKER_NETWORK_NAME
-    : undefined,
-    volumePrefix,
-  } = getServiceDockerResources(serviceName);
-  const servicesCgroup = process.env[envNames.servicesCgroup];
+  const { run, getServiceNetworkArgs } = getDockerRuntime();
   const volumeArgs: string[] = [];
   for (const [volumeName, destination] of Object.entries(
     service.volumes ?? {},
   )) {
-    const name = volumePrefix + "-" + volumeName;
+    const name = `${containerName}-${volumeName}`;
     const created = await executeDockerCommand(["volume", "create", name], {
       signal,
       timeout: 10_000,
@@ -80,14 +67,13 @@ export const runServiceContainer = async ({
   }
   return executeDockerCommand(
     [
-      "run",
+      ...run,
       "-i",
       "--rm",
       "--init",
       ...labelArgs,
       "--name",
       containerName,
-      ...(servicesCgroup ? ["--cgroup-parent", servicesCgroup] : []),
       ...(gpus !== "none" ?
         [
           "--gpus",
@@ -99,12 +85,8 @@ export const runServiceContainer = async ({
         "-e",
         key + "=" + value,
       ]),
-      ...getServiceDockerRunArgs({
-        containerPort: service.port,
-        hostPort,
-        networkName,
-      }),
-      image ?? imageName,
+      ...getServiceNetworkArgs({ containerPort: service.port, hostPort }),
+      image,
     ],
     { signal },
     onLogs,

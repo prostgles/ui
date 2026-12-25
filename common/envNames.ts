@@ -46,7 +46,10 @@ export const envNames = {
 
   /** Identifies a deployment in Docker resource names. */
   instanceId: "PROSTGLES_INSTANCE_ID",
-  /** Optional Docker cgroup parent shared by managed service containers. */
+  /**
+   * Optional flat systemd slice (e.g. prostgles_services.slice) shared by
+   * managed services, sandboxes and their Dockerfile RUN steps.
+   */
   servicesCgroup: "PROSTGLES_SERVICES_CGROUP",
   /** Marks the process as running in Docker. */
   isDocker: "IS_DOCKER",

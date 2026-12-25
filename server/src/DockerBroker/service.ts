@@ -1,7 +1,7 @@
 import { envNames } from "@common/envNames";
 import { join } from "node:path";
 import { readFileSync } from "node:fs";
-import { getServiceDockerResources } from "../dockerRuntime";
+import { getDockerRuntime } from "../dockerRuntime";
 import {
   executeDockerCommand,
   type ProcessLog,
@@ -37,7 +37,7 @@ export const manageService = async (
   if (!service) {
     throw new Error("Service is not registered in this deployment");
   }
-  const { imageName, containerName } = getServiceDockerResources(name);
+  const { imageName, containerName } = getDockerRuntime().getServiceNames(name);
   const { env, buildArgs, gpus } = getServiceConfigOptions(service, options);
   if (action === "stop") return stopOwnedContainer(containerName);
   const cwd = join(__dirname, service.context);
@@ -89,7 +89,7 @@ export const manageService = async (
   }
   try {
     return await runServiceContainer({
-      serviceName: name,
+      containerName,
       service,
       image: approvedImage,
       hostPort: undefined,

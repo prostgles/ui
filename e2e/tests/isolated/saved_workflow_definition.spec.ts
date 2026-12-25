@@ -48,7 +48,15 @@ test("Saved workflow definition edits persist and report validation errors", asy
         },
         workflow_items_without_key: { label: "workflow_items_without_key" },
         workflow_items_single_key: { label: "workflow_items_single_key" },
-        workflow_items_unique_keys: { label: "workflow_items_unique_keys" },
+        workflow_items_unique_keys: {
+          label: "workflow_items_unique_keys",
+          card: {
+            headerColumn: "label",
+            subHeaderColumns: ["group_id"],
+            summaryFields: [],
+            excludeFromAdditional: ["id"],
+          },
+        },
       },
     },
     tableConfig: {
@@ -459,7 +467,7 @@ void defineAgenticWorkflow(
     );
     const activityOutputMarker = "large-workflow-tool-output";
     const activityInputMarker = "large-workflow-tool-input";
-    const activityId = await sql!(
+    const activityId: unknown = await sql!(
       `INSERT INTO mcp_server_tool_calls
          (chat_id, user_id, mcp_server_name, mcp_tool_name, mcp_full_tool_name, input, output, finished_at)
        VALUES ($1, $2, 'db', 'insert', $3, $4, $5, NOW()) RETURNING id`,
@@ -794,8 +802,15 @@ void defineAgenticWorkflow(
         {
           tableName: "workflow_items",
           toolName: "update",
+          /* A partial primary key must keep the recorded result. */
           input: { filter: { id: 9 }, data: { id: 0 }, returning: ["id"] },
           rows: [{ id: 0 }],
+        },
+        {
+          tableName: "workflow_items",
+          toolName: "update",
+          input: { filter: { id: 9 }, data: { id: 0 }, returning: "*" },
+          rows: [],
         },
         {
           tableName: "workflow_items",
@@ -844,6 +859,7 @@ void defineAgenticWorkflow(
           toolName,
         );
         const resultPopup = await openActivityToolCall(tableName, rows.length);
+        await expect(resultPopup).not.toContainText("Current record");
         for (const [index, row] of rows.entries()) {
           const card = resultPopup.locator(".SmartCard").nth(index);
           const header = card.locator(".SmartCardHeader");
@@ -917,7 +933,86 @@ void defineAgenticWorkflow(
       await textResultTable.getByTestId("Popup.close").click();
     }
 
-    /* Scalar and absent outputs must never fetch records using the input. */
+    await test.step("Updates load current fields only by complete returned keys", async () => {
+      const tableName = "workflow_items_unique_keys";
+      const filter = { group_id: 0, id: 1 };
+      const data = { id: 7 };
+      const options = { returning: { label: 1 }, multi: false } as const;
+      const returnedRow = await projectClient.db[tableName]!.update!(
+        filter,
+        data,
+        options,
+      );
+      await updateActivity(
+        { tableName, filter, data, ...options },
+        { structuredContent: returnedRow },
+        "update",
+      );
+      const matched = await openActivityToolCall(tableName, 1);
+      await expect(matched).toContainText("Current record");
+      const header = matched.locator(".SmartCardHeader");
+      await expect(header).toContainText("same group");
+      await expect(header.locator(".RecordSummary_subHeader")).toHaveText("0");
+      await expect(matched.locator(".SmartCardCol")).toHaveText(/id\s*7/i);
+
+      /* Keep returned order and fall back to recorded values for deleted rows. */
+      await updateActivity(
+        {
+          tableName,
+          filter: { id: 9 },
+          data: { id: 0 },
+          returning: ["group_id", "id"],
+        },
+        {
+          structuredContent: [
+            { group_id: 1, id: 0 },
+            { group_id: 2, id: 0 },
+            { group_id: 0, id: 0 },
+          ],
+        },
+        "update",
+      );
+      const cards = matched.locator(".SmartCard");
+      await expect(cards).toHaveCount(3);
+      await expect(cards.nth(0)).toContainText("same id");
+      await expect(cards.nth(1)).not.toContainText("Current record");
+      await expect(cards.nth(1).locator(".SmartCardCol")).toHaveText(/id\s*0/i);
+      await expect(cards.nth(2)).toContainText("inserted row");
+
+      /* A computed label cannot displace the returned composite key. */
+      await updateActivity(
+        {
+          tableName,
+          filter,
+          data,
+          returning: { group_id: 1, id: 1, label: { $upper: ["label"] } },
+        },
+        { structuredContent: [{ group_id: 0, id: 7, label: "SAME GROUP" }] },
+        "update",
+      );
+      await expect(cards).toHaveCount(1);
+      await expect(header).toContainText("same group");
+      await matched.getByTestId("Popup.close").click();
+    });
+
+    await test.step("Missing update output shows JSON even if the new values already exist", async () => {
+      const tableName = "workflow_items_unique_keys";
+      await updateActivity(
+        { tableName, filter: { group_id: 0, id: 9 }, data: { id: 0 } },
+        { content: [{ type: "text", text: "{}" }] },
+        "update",
+      );
+      const missing = await openActivityToolCall(tableName, undefined);
+      await expect(missing.getByTestId("MarkdownMonacoCode")).toHaveCount(2);
+      await expect(missing).toContainText("Input:");
+      await expect(missing).toContainText("Output:");
+      await expect(missing.locator(".SmartCard")).toHaveCount(0);
+      await missing.getByRole("button", { name: "Tool UI" }).click();
+      await expect(missing.getByTestId("MarkdownMonacoCode")).toHaveCount(1);
+      await missing.getByTestId("Popup.close").click();
+    });
+
+    /* Scalar results and deletes without output do not need a record lookup. */
     for (const { toolName, output, expectedText } of [
       {
         toolName: "count",
@@ -939,11 +1034,11 @@ void defineAgenticWorkflow(
         output: { content: [{ type: "text", text: "Deleted" }] },
         expectedText: "Deleted",
       },
-      ...["update", "delete"].map((toolName) => ({
-        toolName,
+      {
+        toolName: "delete",
         output: { content: [] },
         expectedText: "No result returned",
-      })),
+      },
     ]) {
       await updateActivity(
         {

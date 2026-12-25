@@ -2,7 +2,7 @@ import * as assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { getJSONSchemaObject, type JSONB } from "prostgles-types";
-import { getServiceDockerResources } from "../../../server/dist/server/src/dockerRuntime";
+import { getDockerRuntime } from "../../../server/dist/server/src/dockerRuntime";
 import type { ProstglesService } from "../../../server/dist/server/src/ServiceManager/ServiceManagerTypes";
 
 const execFileAsync = promisify(execFile);
@@ -107,7 +107,8 @@ const getServiceOpenApi = async (
     service.openApiEndpoint,
     `${service.label} has no OpenAPI endpoint`,
   );
-  const { containerName } = getServiceDockerResources(serviceName, environment);
+  const { containerName } =
+    getDockerRuntime(environment).getServiceNames(serviceName);
   const { stdout } = await execFileAsync(
     "docker",
     ["inspect", "--format", "{{json .NetworkSettings.Ports}}", containerName],
