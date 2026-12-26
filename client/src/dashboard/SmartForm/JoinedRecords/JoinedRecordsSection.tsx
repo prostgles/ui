@@ -95,7 +95,7 @@ const JoinedRecordsSectionCardList = (
 
   const noDataComponent = (
     <InfoRow
-      className=" "
+      className="mx-1 mb-1 ai-center"
       color="info"
       variant="filled"
       contentClassname="flex-row gap-1 ai-center"

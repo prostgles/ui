@@ -1,12 +1,18 @@
-import type {
-  AlertFieldName,
-  InternalColumnFormat,
-  TableOptions,
+import {
+  alertRulePreviewColumn,
+  type AlertFieldName,
+  type InternalColumnFormat,
+  type TableOptions,
 } from "@common/managedTableSchema";
+import { getColumnAlias } from "../Plugins/getColumnAlias";
 import {
   alertChannelsJoinName,
+  type AlertSchema,
   type getAlertTableNames,
 } from "./getAlertTables";
+
+type AlertRecord = AlertSchema["alerts"]["columns"];
+const ruleColumn = "definition" satisfies keyof AlertRecord;
 
 export const getAlertTableOptions = (
   names: ReturnType<typeof getAlertTableNames>,
@@ -20,7 +26,7 @@ export const getAlertTableOptions = (
       "enabled",
       "user_filter",
       "channels",
-      "definition",
+      ruleColumn,
       "schedule",
       "actions",
     ],
@@ -29,7 +35,8 @@ export const getAlertTableOptions = (
     card: {
       headerColumn: "name",
       subHeaderColumns: ["enabled", "schedule", "channels"],
-      summaryFields: ["definition", "user_filter", "actions"],
+      summaryFields: [alertRulePreviewColumn, "user_filter", "actions"],
+      excludeFromAdditional: [ruleColumn],
       layoutSections: [
         { items: ["id", "config_key", "created_by", "revision", "created_at"] },
       ],
@@ -76,10 +83,22 @@ export const getAlertTableOptions = (
           display: { type: "drillable-records" },
         },
       },
-      definition: {
+      [alertRulePreviewColumn]: {
+        ...getColumnAlias<AlertRecord>({
+          column: ruleColumn,
+          label: "Rule",
+          tsDataType: "any",
+          udt_name: "jsonb",
+        }),
+        defaultRenderAs: {
+          type: "Internal",
+          params: { component: "AlertRuleSummary" },
+        },
+      },
+      [ruleColumn]: {
         label: "Rule",
         width: 320,
-        defaultRenderAs: getAlertColumnFormat("definition"),
+        defaultRenderAs: getAlertColumnFormat(ruleColumn),
       },
       schedule: {
         width: 220,

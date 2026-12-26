@@ -2,7 +2,7 @@ import type {
   FunctionOptionsMap,
   PublishedFunctionOptions,
 } from "@common/functionOptions";
-import { getJobControlLabel } from "@common/jobAction";
+import { getJobControlLabel, getJobTableActionName } from "@common/jobAction";
 import { jobIdColumn } from "@common/managedTableSchema";
 import type { HotReloadConfigOptions } from "@src/ConnectionManager/getHotReloadConfigs";
 import type { FunctionDefinitionWithDisplay } from "@src/cli/overrides/defineFunction";
@@ -10,11 +10,10 @@ import type { ServerFunctionContext } from "prostgles-server/dist/PublishParser/
 import { getAllowedJobControlOperations } from "prostgles-server/dist/Jobs/jobControlFunctionUtils";
 import { jobControlStatuses } from "prostgles-server/dist/Jobs/JobTypes";
 import {
-  getActionFunctions,
+  getCommonFunctionInputFields,
   type FullFilter,
   type JobRecord,
   type JobControlOperation,
-  getEntries,
 } from "prostgles-types";
 
 /* A job ID lookup makes each operation a conditional table action in its original publication group. */
@@ -48,18 +47,23 @@ export const getJobTableActions = ({
         table: target.table,
         on: [{ [jobIdColumn]: target.column }],
       };
-      const [source] =
-        target ?
-          getActionFunctions(
-            { [name]: method },
-            { name: target.table, columns: [] },
-          )
-        : [];
+      const rowInput =
+        method.jobControl.triggerRowArgName &&
+        getCommonFunctionInputFields(method.input ?? {})[
+          method.jobControl.triggerRowArgName
+        ];
+      const rowFilter =
+        typeof rowInput === "object" && rowInput.type === "RowLookup" ?
+          rowInput.filter
+        : undefined;
       const configured = functionOptions?.[name]?.action;
       const action = { ...method.display?.action, ...configured };
       const chooseOperation = typeof selection !== "string";
       for (const operation of getAllowedJobControlOperations(selection)) {
-        const actionName = `${name}_${operation}_byJobId`;
+        const actionName = getJobTableActionName({
+          methodName: name,
+          operation,
+        });
         if (Object.hasOwn(actions, actionName)) {
           throw new Error(`Job action conflicts with function "${actionName}"`);
         }
@@ -73,7 +77,7 @@ export const getJobTableActions = ({
                 {
                   $existsJoined: {
                     path: [targetJoin],
-                    filter: source?.lookup.filter ?? {},
+                    filter: rowFilter ?? {},
                   },
                 },
               ]

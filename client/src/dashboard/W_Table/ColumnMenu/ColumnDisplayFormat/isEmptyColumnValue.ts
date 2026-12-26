@@ -73,8 +73,12 @@ export const isEmptyColumnValue = (
     );
   }
   if (internalFormat) {
-    if (internalFormat.component === "Alert") {
-      return !(internalFormat.field === "definition" && value === null);
+    if (
+      internalFormat.component === "AlertRuleSummary" ||
+      (internalFormat.component === "Alert" &&
+        internalFormat.field === "definition")
+    ) {
+      return value !== null;
     }
     if (!("dataKey" in internalFormat)) return true;
     const joinedValue = row[internalFormat.dataKey];

@@ -4,7 +4,7 @@ import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { expect, test } from "./fixtures";
 
-test("Chat references open saved find results and render counts as plain text", async ({
+test("Chat find tools and references show live records with the saved JSON available", async ({
   page,
 }) => {
   const configId = "chat-record-links-e2e";
@@ -18,6 +18,14 @@ test("Chat references open saved find results and render counts as plain text", 
     configId,
     configPath: createConfigTestProject({
       id: configId,
+      connection: {
+        table_options: {
+          projects: {
+            label: "Projects",
+            card: { headerColumn: "site", summaryFields: ["capacity"] },
+          },
+        },
+      },
       tableConfig: {
         projects: {
           columns: {
@@ -60,7 +68,7 @@ test("Chat references open saved find results and render counts as plain text", 
           tablePermissions: {
             projects: {
               select: {
-                fields: { site: 1, capacity: 1 },
+                fields: { id: 1, site: 1, capacity: 1 },
                 forcedFilter: {
                   $or: [
                     { fieldName: "capacity", type: "$lte", value: 120 },
@@ -74,32 +82,32 @@ test("Chat references open saved find results and render counts as plain text", 
       },
       { returning: "*" },
     );
-    const [earlyMessage, resultMessage] =
-      await state.db.llm_messages!.insertMany(
-        [
-          {
-            chat_id: chat.id,
-            total_tokens: 0,
-            message: dbReadTools.map((name) => ({
-              type: "tool_use" as const,
-              name: getProstglesMCPFullToolName("db", name),
-              id: toolUseIds[name],
-              input: {},
-            })),
-          },
-          {
-            chat_id: chat.id,
-            total_tokens: 0,
-            message: dbReadTools.map((name) => ({
-              type: "tool_result" as const,
-              tool_name: getProstglesMCPFullToolName("db", name),
-              tool_use_id: toolUseIds[name],
-              content: "Pending",
-            })),
-          },
-        ],
-        { returning: "*" },
-      );
+    const [, resultMessage] = await state.db.llm_messages!.insertMany(
+      [
+        {
+          chat_id: chat.id,
+          created: "2020-01-02",
+          total_tokens: 0,
+          message: dbReadTools.map((name) => ({
+            type: "tool_use" as const,
+            name: getProstglesMCPFullToolName("db", name),
+            id: toolUseIds[name],
+            input: {},
+          })),
+        },
+        {
+          chat_id: chat.id,
+          total_tokens: 0,
+          message: dbReadTools.map((name) => ({
+            type: "tool_result" as const,
+            tool_name: getProstglesMCPFullToolName("db", name),
+            tool_use_id: toolUseIds[name],
+            content: "Pending",
+          })),
+        },
+      ],
+      { returning: "*" },
+    );
     const readProjects = (
       toolName: ReadTool,
       params: Record<string, unknown>,
@@ -147,7 +155,7 @@ test("Chat references open saved find results and render counts as plain text", 
       message: [{ type: "text", text: `[Failed](#${toolUseIds.find})` }],
     });
     const projectHref = await readWithReference("find", {
-      select: { megawatts: { $column: ["capacity"] } },
+      select: { id: 1, megawatts: { $column: ["capacity"] } },
       filter: { megawatts: 140 },
     });
     const emptyCountHref = await readWithReference("count", {
@@ -179,13 +187,12 @@ test("Chat references open saved find results and render counts as plain text", 
     ]);
     await state.db.llm_messages!.insert({
       chat_id: chat.id,
-      created: earlyMessage!.created,
+      created: "2020-01-01",
       total_tokens: 0,
       message: [{ type: "text", text: `[Too early](${projectHref})` }],
     });
     const project = await deployment.connectProjectAs("admin");
-    await project.sql!("UPDATE projects SET capacity = capacity + 1000");
-    await readWithReference("find", { filter: {} });
+    await project.sql!("UPDATE projects SET capacity = 150");
 
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
     await page.goto(deployment.dashboardUrl);
@@ -209,13 +216,41 @@ test("Chat references open saved find results and render counts as plain text", 
     await expect(
       messages.getByRole("link", { name: "Documentation" }),
     ).toHaveAttribute("href", "https://prostgles.com/docs");
+    await messages.getByTestId("ToolUseMessage.toggleGroup").click();
+    const findButton = messages
+      .getByTestId("ToolUseMessage.toggle")
+      .filter({ hasText: getProstglesMCPFullToolName("db", "find") });
+    await findButton.click();
+    const inlineList = messages.getByTestId("SmartCardList");
+    await expect(inlineList).toContainText("Projects · Live data");
+    await expect(inlineList.getByText("150", { exact: true })).toBeVisible();
+    await findButton.click();
+
+    /* The reference still targets the first call after a rerun returns no rows. */
+    await readWithReference("find", { filter: {} });
     await messages.getByRole("link", { name: "Project capacity" }).click();
     const details = page.getByTestId("ToolCall");
-    const returnedRow = details.locator(".SmartCard");
+    const header = details.getByTestId("Popup.header");
+    await expect(header.getByRole("heading")).toHaveText(
+      "Projects · Live data",
+    );
+    await expect(header.getByLabel("Record count")).toHaveText("1");
+    const returnedRow = details
+      .getByTestId("SmartCardList")
+      .locator(".SmartCard");
     await expect(returnedRow).toHaveCount(1);
-    await expect(returnedRow).toContainText(/megawatts/i);
-    await expect(returnedRow.getByText("140", { exact: true })).toBeVisible();
-    await expect(returnedRow).not.toContainText(site);
+    await expect(returnedRow.getByText("150", { exact: true })).toBeVisible();
+    await project.sql!("UPDATE projects SET capacity = 160");
+    await expect(returnedRow.getByText("160", { exact: true })).toBeVisible();
+    await returnedRow.getByRole("button", { name: site }).click();
+    await expect(page.locator(".DetailedCardPopup")).toContainText(site);
+    await page.keyboard.press("Escape");
+    await header.getByRole("button", { name: "JSON input/output" }).click();
+    await expect(header).toContainText("db find tool call details");
+    const snapshot = details.getByTestId("MarkdownMonacoCode").last();
+    await expect(snapshot).toContainText("megawatts");
+    await expect(snapshot).toContainText("140");
+    await expect(snapshot).not.toContainText(site);
     await details.getByTestId("Popup.close").click();
 
     await state.db.llm_messages!.insert({

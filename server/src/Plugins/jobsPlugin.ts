@@ -13,6 +13,7 @@ import type { FunctionOptionsMap } from "@common/functionOptions";
 import type { FunctionDefinitionWithDisplay } from "../cli/overrides/defineFunction";
 import type { SchemaConfig } from "../schemaConfig";
 import type { JobRecord, JobStatus } from "prostgles-server";
+import { getColumnAlias, type ManagedColumnConfig } from "./getColumnAlias";
 import { mergeDefinitions } from "./mergeDefinitions";
 import type { PluginDefinition } from "./Plugins";
 
@@ -136,9 +137,7 @@ type JobColumnName =
   | typeof jobSummaryColumn.name
   | typeof jobErrorColumn.name
   | typeof jobQueuedAgoColumn.name;
-type JobColumnConfig = NonNullable<
-  NonNullable<TableOptions["columns"]>[string]
->;
+const getJobColumnAlias = getColumnAlias<JobRecord>;
 
 const getJobsTableOptions = (
   displays: Record<string, JobDisplay>,
@@ -175,6 +174,11 @@ const getJobsTableOptions = (
     layoutSections: [
       {
         items: [
+          {
+            key: "logs" satisfies keyof JobRecord,
+            labelPlacement: "hidden",
+            columnSpan: 2,
+          },
           "attempts",
           "created_at",
           "duration",
@@ -186,11 +190,6 @@ const getJobsTableOptions = (
           jobTargetColumns.table,
           "params",
           "user_id",
-          {
-            key: "logs" satisfies keyof JobRecord,
-            labelPlacement: "hidden",
-            columnSpan: 2,
-          },
         ],
       },
     ],
@@ -339,22 +338,5 @@ const getJobsTableOptions = (
     },
     max_stalled_count: { label: "Maximum stalled attempts" },
     stalled_count: { label: "Stalled attempts" },
-  } satisfies Partial<Record<JobColumnName, JobColumnConfig>>,
-});
-
-const getJobColumnAlias = ({
-  label,
-  ...source
-}: Pick<
-  NonNullable<JobColumnConfig["computedConfig"]>,
-  "tsDataType" | "udt_name"
-> & {
-  column: keyof JobRecord;
-  label: string;
-}): JobColumnConfig => ({
-  label,
-  computedConfig: {
-    ...source,
-    funcDef: { key: "$column", label, subLabel: "" },
-  },
+  } satisfies Partial<Record<JobColumnName, ManagedColumnConfig>>,
 });

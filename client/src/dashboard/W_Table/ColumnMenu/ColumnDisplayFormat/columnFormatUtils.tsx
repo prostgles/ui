@@ -22,14 +22,10 @@ import {
 import React from "react";
 import sanitizeHtml from "sanitize-html";
 import { DoclingDocumentViewerPopupBtn } from "src/dashboard/AskLLM/Chat/AskLLMChatMessages/ProstglesToolUseMessage/ProstglesMCPTools/DoclingConvertedDocument/DoclingDocumentViewerPopupBtn";
-import type { DBSchemaTableWithOptions } from "src/dashboard/Dashboard/getTables";
 import { PrglContext } from "@pages/ProjectConnection/PrglContextProvider";
 import { getAuditExecutionName } from "../../../AuditTrail/getAuditExecutionName";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
-import type {
-  RenderColumnProps,
-  RenderedColumn,
-} from "../../RenderColumn/RenderColumn";
+import type { RenderColumnProps } from "../../RenderColumn/RenderColumn";
 import {
   getColumnButtonColors,
   getColumnValueStyle,
@@ -39,6 +35,7 @@ import { FileAnnotationViewer } from "../../ManagedColumn/FileAnnotationViewer";
 import { JobProgress } from "../../ManagedColumn/JobProgress";
 import { JobTarget } from "../../ManagedColumn/JobTarget";
 import { AlertFieldSummary } from "../../ManagedColumn/Alerts/AlertFieldSummary";
+import { AlertRuleSummary } from "../../ManagedColumn/Alerts/AlertRuleSummary";
 import { ActionColumns } from "./ActionColumns";
 import { JSONDiffPopup } from "./JSONDiffPopup";
 import { JSONSummary } from "./JSONSummary";
@@ -66,11 +63,10 @@ const _ensureAITypesAreInSync = {} as Exclude<
 > satisfies NonNullable<TableWindowInsertModel["columns"]>[number]["format"];
 _ensureAITypesAreInSync;
 
-type RenderDataContext = {
-  column: RenderedColumn;
-  table: DBSchemaTableWithOptions;
-  barchartVals: RenderColumnProps["barchartVals"];
-};
+type RenderDataContext = Pick<
+  RenderColumnProps,
+  "column" | "table" | "barchartVals"
+>;
 
 export type ColumnFormatRenderer<F extends ColumnFormat = ColumnFormat> = {
   isNumericFormat?: true;
@@ -283,6 +279,9 @@ export const DISPLAY_FORMATS: {
       : undefined,
     render: (value, row, context, { params }, maxCellChars) => {
       const { column, table } = context;
+      if (params.component === "AlertRuleSummary") {
+        return <AlertRuleSummary row={row} />;
+      }
       if (params.component === "Alert") {
         return (
           <AlertFieldSummary

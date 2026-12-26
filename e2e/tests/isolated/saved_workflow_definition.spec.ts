@@ -18,6 +18,8 @@ test("Saved workflow definition edits persist and report validation errors", asy
   page,
 }) => {
   const configId = "workflow-definition-e2e";
+  const livePageSize = 25;
+  const liveResultCount = livePageSize + 1;
   const selectedPageText = `Second page\n${"Long page text. ".repeat(100)}`;
   const configPath = createConfigTestProject({
     id: configId,
@@ -47,7 +49,10 @@ test("Saved workflow definition edits persist and report validation errors", asy
           },
         },
         workflow_items_without_key: { label: "workflow_items_without_key" },
-        workflow_items_single_key: { label: "workflow_items_single_key" },
+        workflow_items_single_key: {
+          label: "workflow_items_single_key",
+          sort: [{ key: "id", asc: true }],
+        },
         workflow_items_unique_keys: {
           label: "workflow_items_unique_keys",
           card: {
@@ -109,7 +114,7 @@ test("Saved workflow definition edits persist and report validation errors", asy
         INSERT INTO workflow_items (group_id, id, label) VALUES
           (0, 0, 'inserted row'), (1, 0, 'same id'), (0, 1, 'same group');
         INSERT INTO workflow_items_without_key VALUES ('first row'), ('second row');
-        INSERT INTO workflow_items_single_key VALUES (0), (1), (2);
+        INSERT INTO workflow_items_single_key SELECT generate_series(0, ${liveResultCount});
         INSERT INTO workflow_items_unique_keys (group_id, id, label)
           SELECT group_id, id, label FROM workflow_items;
       `);
@@ -525,6 +530,7 @@ void defineAgenticWorkflow(
     const openActivityToolCall = async (
       tableName: string,
       expectedCount: number | undefined,
+      view: "cards" | "json" | "live" = "cards",
     ) => {
       receivedLargeToolOutput = false;
       receivedLargeToolInput = false;
@@ -543,15 +549,28 @@ void defineAgenticWorkflow(
       await page.getByTestId("AgenticWorkflow.openToolCall").click();
       const tablePopup = page.getByTestId("ToolCall");
       await expect(tablePopup).toBeVisible({ timeout: 15_000 });
+      if (view === "json") {
+        /* Find defaults to JSON without usable keys. Tool UI still shows the saved fields. */
+        await expect(tablePopup.getByTestId("MarkdownMonacoCode")).toHaveCount(
+          2,
+        );
+        await tablePopup.getByRole("button", { name: "Tool UI" }).click();
+      }
       const cardList = tablePopup.locator(".DatabaseToolCall");
       const tableLabel =
         connection.table_options?.[tableName]?.label ?? tableName;
       if (expectedCount !== undefined) {
-        await expect(cardList.getByRole("heading", { level: 4 })).toHaveText(
-          `${tableLabel} (${expectedCount})`,
+        const headingRoot = view === "live" ? tablePopup : cardList;
+        await expect(headingRoot.getByRole("heading", { level: 4 })).toHaveText(
+          view === "live" ?
+            `${tableLabel} · Live data`
+          : `${tableLabel} (${expectedCount})`,
         );
         await expect(cardList.locator(".SmartCard")).toHaveCount(expectedCount);
       }
+      await expect(
+        cardList.getByTestId("SmartCardList.toggleFilterBar"),
+      ).toHaveCount(0);
       await expect(cardList.getByPlaceholder("Search ...")).toHaveCount(0);
       await expect(cardList.locator("#orderbycomp")).toHaveCount(0);
       return tablePopup;
@@ -689,14 +708,14 @@ void defineAgenticWorkflow(
       await expect(activityRows).toHaveCount(1);
     });
 
-    /* A custom select keeps the recorded card header, summary and detail fields alongside its computed output. */
+    /* A computed key must not open a live record, even when its value matches one. */
     await updateActivity(
       {
         tableName: "workflow_items",
         filter: { group_id: 0, id: 0 },
         select: {
           group_id: 1,
-          id: 1,
+          id: { $column: ["group_id"] },
           avatar: 1,
           label: 1,
           subtitle: 1,
@@ -717,7 +736,11 @@ void defineAgenticWorkflow(
       },
       "find",
     );
-    const selectedFieldsTable = await openActivityToolCall("workflow_items", 1);
+    const selectedFieldsTable = await openActivityToolCall(
+      "workflow_items",
+      1,
+      "json",
+    );
     await expect(selectedFieldsTable).not.toContainText("inserted row");
     await expect(selectedFieldsTable).not.toContainText("First page");
     const selectedHeader = selectedFieldsTable.locator(".SmartCardHeader");
@@ -765,11 +788,13 @@ void defineAgenticWorkflow(
           tableName: "workflow_items",
           toolName: "find",
           /* The avatar keeps its recorded value when its name source is missing. */
-          input: { select: { pages: 0, subtitle: 0 }, filter: { group_id: 0 } },
+          input: {
+            select: { id: 0, pages: 0, subtitle: 0 },
+            filter: { group_id: 0 },
+          },
           rows: [
             {
               group_id: 0,
-              id: 0,
               label: "original label",
               avatar: "Recorded avatar",
             },
@@ -820,12 +845,6 @@ void defineAgenticWorkflow(
         },
         {
           tableName: "workflow_items_single_key",
-          toolName: "find",
-          input: { filter: {}, orderBy: { id: -1 }, limit: 2 },
-          rows: [{ id: 2 }, { id: 1 }],
-        },
-        {
-          tableName: "workflow_items_single_key",
           toolName: "insert",
           input: { data: { id: 9 } },
           output: { structuredContent: {} },
@@ -858,7 +877,11 @@ void defineAgenticWorkflow(
           output ?? { structuredContent: rows },
           toolName,
         );
-        const resultPopup = await openActivityToolCall(tableName, rows.length);
+        const resultPopup = await openActivityToolCall(
+          tableName,
+          rows.length,
+          toolName === "find" && rows.length ? "json" : "cards",
+        );
         await expect(resultPopup).not.toContainText("Current record");
         for (const [index, row] of rows.entries()) {
           const card = resultPopup.locator(".SmartCard").nth(index);
@@ -884,6 +907,43 @@ void defineAgenticWorkflow(
       }
     });
 
+    await test.step("Live find uses the table sort across pages and keeps the original JSON", async () => {
+      const tableName = "workflow_items_single_key";
+      const output = {
+        structuredContent: Array.from(
+          { length: liveResultCount },
+          (_, index) => ({
+            id: liveResultCount - index,
+          }),
+        ),
+      };
+      await updateActivity(
+        { tableName, filter: {}, orderBy: { id: -1 }, limit: liveResultCount },
+        output,
+        "find",
+      );
+      const popup = await openActivityToolCall(tableName, livePageSize, "live");
+      const cards = popup.getByTestId("SmartCardList").locator(".SmartCard");
+      const ids = output.structuredContent
+        .toSorted((a, b) => a.id - b.id)
+        .map(({ id }) => String(id));
+      const cardIds = cards.getByText(/^\d+$/);
+      await expect(cardIds).toHaveText(ids.slice(0, livePageSize));
+      await popup.getByTestId("Pagination.nextPage").click();
+      await expect(cardIds).toHaveText(ids.slice(livePageSize));
+      await popup.getByRole("button", { name: "JSON input/output" }).click();
+      const outputEditor = popup.getByTestId("MonacoEditor").last();
+      await expect
+        .poll(() =>
+          outputEditor.evaluate(
+            ({ editorRef }: Partial<MonacoEditorContainer>) =>
+              editorRef?.getValue(),
+          ),
+        )
+        .toBe(JSON.stringify(output, null, 2));
+      await popup.getByTestId("Popup.close").click();
+    });
+
     await test.step("Large JSON results use a bounded viewer without truncating values", async () => {
       const largeJson = Array.from({ length: 5000 }, (_, index) => index);
       for (const { output, expectedCount } of [
@@ -898,6 +958,7 @@ void defineAgenticWorkflow(
         const resultPopup = await openActivityToolCall(
           "workflow_items",
           expectedCount,
+          expectedCount ? "json" : "cards",
         );
         const jsonViewer = resultPopup.getByTestId("MarkdownMonacoCode");
         await expect(jsonViewer).toBeVisible();
@@ -927,9 +988,14 @@ void defineAgenticWorkflow(
         { content },
         "find",
       );
-      const textResultTable = await openActivityToolCall("workflow_items", 1);
-      await expect(textResultTable.locator(".SmartCardCol")).toHaveCount(2);
-      await expect(textResultTable).not.toContainText("inserted row");
+      const textResultTable = await openActivityToolCall(
+        "workflow_items",
+        1,
+        "live",
+      );
+      await expect(textResultTable.locator(".SmartCardHeader")).toContainText(
+        "inserted row",
+      );
       await textResultTable.getByTestId("Popup.close").click();
     }
 

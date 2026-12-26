@@ -253,7 +253,7 @@ export const getJSONBExamples = (
     {
       label: "RowLookup · title",
       schema: { type: "RowLookup", title: "User", table: "users" },
-      value: userRow,
+      value: user && pickKeys(user, ["username"]),
     },
     {
       label: "ValueLookup · filtered",

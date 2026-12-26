@@ -7,6 +7,7 @@ import {
   getJobActionValue,
   getJobControlMethods,
   getJobRunActionValue,
+  getJobTableActionName,
   getSingleJobOperation,
   type JobActionValue,
 } from "@common/jobAction";
@@ -61,6 +62,7 @@ export const ActionPopup = ({
   manualControls?: ClientServerFunction[];
   returnedJob?: {
     jobId: string;
+    rowControlName: string | undefined;
     result: unknown;
     onExecuted: (result: unknown) => void;
   };
@@ -104,10 +106,28 @@ export const ActionPopup = ({
   const buttonStyle =
     record?.buttonStyle ?? functionOptions?.action.defaultValue;
   const actionButtonText = jobActionValue.text ?? buttonStyle?.text ?? "Run";
+  /* The job ID action locks the link so a replaced run cannot receive this click. */
+  const getExecutionMethod = (
+    control: ClientServerFunction,
+    methodName = returnedJob?.rowControlName,
+  ) => {
+    if (!returnedJob?.rowControlName) {
+      return control;
+    }
+    const operation = getSingleJobOperation(control.jobControl);
+    const action =
+      methodName &&
+      operation &&
+      methods[getJobTableActionName({ methodName, operation })];
+    if (!action) {
+      throw new Error("Job control is unavailable");
+    }
+    return action;
+  };
   const fixedArgs =
     manual ? manual.getFixedArgs(method)
     : !record ? {}
-    : returnedJob ? { [record.argName]: record.row }
+    : returnedJob ? { jobId: returnedJob.jobId }
     : getActionFunctionArgs(method, record.argName, record.row, record.table);
   const {
     args,
@@ -121,7 +141,7 @@ export const ActionPopup = ({
     setResult,
     run,
   } = useFunctionExecution(
-    method,
+    getExecutionMethod(method),
     fixedArgs,
     manual?.onExecuted ?? returnedJob?.onExecuted,
   );
@@ -134,7 +154,11 @@ export const ActionPopup = ({
     completed,
     tables,
   );
-  const { control, error: controlError } = useReturnedJobControl(job);
+  const {
+    control,
+    error: controlError,
+    rowControlName,
+  } = useReturnedJobControl(job);
   if (job && control) {
     return (
       <ActionPopup
@@ -144,6 +168,7 @@ export const ActionPopup = ({
         anchorXY={anchorXY}
         returnedJob={{
           jobId: job.jobId,
+          rowControlName,
           result: completed?.result,
           onExecuted: setResult,
         }}
@@ -289,8 +314,10 @@ export const ActionPopup = ({
             {...getControlStyle(controlOperation, values, control)}
             loading={control.isLoading}
             onClickPromise={async () => {
-              /* All controls for this row share the same trigger lookup. */
-              const result = await controlMethod.run(fixedArgs);
+              const result = await getExecutionMethod(
+                controlMethod,
+                methodName,
+              ).run(fixedArgs);
               returnedJob?.onExecuted(result);
             }}
           >

@@ -9593,6 +9593,10 @@ test("action columns hide functions whose lookup filters do not match the row", 
     expect(
       actionRows.find((row) => row.name === "Bob")?.[ROW_ACTIONS_COLUMN],
     ).not.toContain("filteredUser");
+    const aliceLookup = { name: "Alice" };
+    await expect(
+      project.methods!.filteredUser!({ user: aliceLookup }),
+    ).resolves.toEqual({ received: aliceLookup });
     await expect(
       project.methods!.filteredUser!({ user: { name: "Bob" } }),
     ).rejects.toBeDefined();
@@ -9914,8 +9918,9 @@ test("action columns configure and open row and value lookup functions", async (
       await expect(form.getByLabel("Action result")).toContainText(
         "alice@example.com",
       );
-      if (argName === "user")
+      if (argName === "user") {
         await expect(form.getByLabel("Action result")).toContainText("Alice");
+      }
       await page.getByTestId("Popup.close").last().click();
     }
 

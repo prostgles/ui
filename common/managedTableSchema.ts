@@ -118,6 +118,7 @@ export type InternalColumnFormat = {
         dataKey: string;
       }
     | { component: "Alert"; field: AlertFieldName }
+    | { component: "AlertRuleSummary" }
     | { component: "AuditExecutionName" }
     | { component: "JobProgress"; variant: JobProgressVariant }
     | { component: "JobTarget" }
@@ -131,6 +132,7 @@ export const alertFieldNames = [
   "channels",
 ] as const;
 export type AlertFieldName = (typeof alertFieldNames)[number];
+export const alertRulePreviewColumn = "rule_preview";
 
 export const alertScheduleSchema = {
   type: { cron: "string", timezone: "string" },

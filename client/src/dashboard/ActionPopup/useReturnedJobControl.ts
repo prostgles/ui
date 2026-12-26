@@ -110,11 +110,12 @@ export const useReturnedJobControl = (
     action.methodName,
   );
   return {
+    rowControlName: action.methodName,
     control: {
       method: published,
       disabledInfo: buttonStyle.disabledInfo,
       record: {
-        /* Include the expected run in the lookup in case the link changes before the click. */
+        /* The popup uses the link for status and display. */
         row: { ...rowKey, [binding.rowJobIdColumn]: job.jobId },
         queryRow,
         table,

@@ -45,6 +45,15 @@ test("Saved query alerts are editable, scoped and support custom callbacks", asy
     {
       id: configId,
       databaseConfig: { sync_users: true },
+      connection: {
+        table_options: {
+          records: {
+            label: "Planning records",
+            icon: "ClipboardTextOutline",
+            columns: { due_date: { label: "Deadline" } },
+          },
+        },
+      },
       tableConfig: {
         users: {
           columns: {
@@ -227,6 +236,10 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
     await page.goto(deployment.dashboardUrl);
     await openTable(page, "alerts", true);
+    /* The table keeps the original Rule column with its message title. */
+    await expect(getTableWindow(page, "alerts")).toContainText(
+      rule.template.title,
+    );
 
     const definitionEditor =
       '[data-command="SmartFormField"][data-key="definition"]';
@@ -280,6 +293,9 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       await alertsHeader
         .getByRole("button", { name: "Rules", exact: true })
         .click();
+      await expect(
+        alertsPanel.getByText("Configured callback", { exact: true }),
+      ).toBeVisible();
       await alertsPanel
         .locator(".SmartCard")
         .filter({ hasText: "Planning reminders" })
@@ -530,12 +546,8 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
         channels: ["test", "secondary"],
       });
       await expect(alertsPanel).toContainText(
-        "records · Planning deadline reminder",
-      );
-      await expect(alertsPanel).toContainText(
         "Every day at 09:00 · Europe/London",
       );
-      /* Alert cards render recipient and query conditions as minimised filters. */
       const alertCard = alertsPanel
         .locator(".SmartCard")
         .filter({ hasText: "Planning reminders" });
@@ -572,15 +584,53 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
           .getByTestId("FilterWrapper_FieldName")
           .filter({ hasText: /^Id$/ }),
       ).toBeVisible();
-      await expect(
-        minimisedFilters
-          .getByTestId("FilterWrapper_FieldName")
-          .filter({ hasText: /^State$/ }),
-      ).toHaveCount(2);
-      await expect(
-        minimisedFilters.locator("svg").filter({ hasText: "exists" }),
-      ).toBeVisible();
       await expect(alertCard.getByText("OR", { exact: true })).toBeVisible();
+      /* The filter stays inline with the table and opens the full query. */
+      const ruleField = alertCard.locator(".SmartCardCol").filter({
+        has: page.getByText("Rule", { exact: true }),
+      });
+      const tableRow = ruleField.locator(".FlexRow");
+      await expect(tableRow).toContainText(
+        "Planning records · Title, Deadline",
+      );
+      await expect(tableRow.locator("svg:not(button svg)")).toBeVisible();
+      await expect(tableRow).toHaveCSS("flex-wrap", "nowrap");
+      await expect(ruleField).not.toContainText(
+        editedDefinition.template.title,
+      );
+      const filterButton = tableRow.getByTitle("View query conditions");
+      await expect(filterButton).toHaveClass(/btn-inline/);
+      const filterText = filterButton.getByText(/Exists in projects.*pending/);
+      await expect(filterText).toContainText(
+        "due_date age at start of day >= -14 days",
+      );
+      await expect(filterText).toHaveCSS("white-space", "nowrap");
+      await expect(filterText).toHaveCSS("text-overflow", "ellipsis");
+      expect(
+        await filterText.evaluate(
+          (text) => text.scrollWidth > text.clientWidth,
+        ),
+      ).toBe(true);
+      await filterButton.click();
+      const conditions = page.getByRole("dialog").filter({
+        hasText: "Query conditions",
+      });
+      await expect(
+        conditions.getByTestId("FilterWrapper_FieldName"),
+      ).toHaveText([
+        "Projects.Archived",
+        "State",
+        "Deadline",
+        "Deadline",
+        "State",
+      ]);
+      await expect(
+        conditions.getByText("false", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        conditions.locator("svg").filter({ hasText: "exists" }),
+      ).toBeVisible();
+      await conditions.getByTestId("Popup.close").click();
       await alertsHeader
         .getByRole("button", { name: "Delivery history", exact: true })
         .click();
@@ -777,10 +827,35 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
           data: {},
         },
       };
-      expect(
-        (await deliver(aggregate, [aliceId], "Zero count below threshold"))
-          .messages,
-      ).toEqual([]);
+      const name = "Zero count below threshold";
+      expect((await deliver(aggregate, [aliceId], name)).messages).toEqual([]);
+      await test.step("Alert cards show aggregate thresholds with and without row filters", async () => {
+        await page.getByRole("button", { name: "Alerts", exact: true }).click();
+        const alertsPanel = page.getByTestId("Alerts");
+        await alertsPanel
+          .getByRole("button", { name: "Rules", exact: true })
+          .click();
+        const conditionsButton = alertsPanel
+          .locator(".SmartCard")
+          .filter({ hasText: name })
+          .getByTitle("View query conditions");
+        await expect(conditionsButton).toContainText(
+          "WHERE state = 'missing' HAVING count > 0",
+        );
+        const thresholdOnly: AlertQueryDefinition = {
+          ...aggregate,
+          query: { ...aggregate.query, filter: { $and: [] } },
+        };
+        await db.alerts!.update!({ name }, { definition: thresholdOnly });
+        await expect(conditionsButton).toHaveText("HAVING count > 0");
+        await conditionsButton.click();
+        const conditions = page.getByRole("dialog").filter({
+          hasText: "Query conditions",
+        });
+        await expect(conditions).toContainText("HAVING count > 0");
+        await conditions.getByTestId("Popup.close").click();
+        await alertsPanel.getByTestId("Popup.close").click();
+      });
       for (const [state, operator, expectedCount] of [
         ["missing", "=", "0"],
         ["high", ">", "1"],

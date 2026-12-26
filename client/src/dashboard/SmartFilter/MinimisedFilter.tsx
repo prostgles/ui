@@ -11,6 +11,8 @@ import { Icon } from "@components/Icon/Icon";
 import type { FilterWrapperProps } from "../DetailedFilterControl/FilterWrapper";
 import "./MinimisedFilter.css";
 
+export const FullFilterValuesContext = React.createContext(false);
+
 type P = FilterWrapperProps & {
   disabledToggle: ReactNode;
   toggle: VoidFunction;
@@ -30,6 +32,7 @@ export const MinimisedFilter = ({
   filterTypeLabel,
   rootFilter,
 }: P) => {
+  const showFullValues = React.useContext(FullFilterValuesContext);
   if (!filter) return null;
 
   const maxLen = 26;
@@ -115,12 +118,12 @@ export const MinimisedFilter = ({
       return getFinalFilterInfo(filter);
     }
 
-    return JSON.stringify(filterValue || "");
+    return JSON.stringify(filterValue ?? "");
   };
   const { disabled, value } = filter;
 
-  const filterValue = getValueForDisplay(filter.value, false);
   const filterValueText = getValueForDisplay(filter.value, true);
+  const Content = showFullValues ? "div" : "button";
 
   return (
     <div
@@ -132,16 +135,16 @@ export const MinimisedFilter = ({
       style={{ ...style, borderRadius: "1em" }}
     >
       {disabledToggle}
-      <button
-        type="button"
+      <Content
+        type={showFullValues ? undefined : "button"}
         className="FilterWrapper_MinimisedContent flex-row ai-center min-w-0 b-0"
         style={{
           fontSize: "inherit",
           padding: window.isMobileDevice ? "2px 6px" : "4px 8px",
           paddingInlineStart: disabledToggle ? 0 : undefined,
         }}
-        title={toggleTitle}
-        onClick={toggle}
+        title={showFullValues ? undefined : toggleTitle}
+        onClick={showFullValues ? undefined : toggle}
       >
         {rootFilter && (
           <Icon
@@ -173,8 +176,9 @@ export const MinimisedFilter = ({
             className="min-w-0 min-h-0 text-ellipsis font-16 font-normal"
             title={filterValueText}
             style={{
-              maxWidth: "300px",
-              whiteSpace: "nowrap",
+              maxWidth: showFullValues ? undefined : "300px",
+              whiteSpace: showFullValues ? "pre-wrap" : "nowrap",
+              overflowWrap: showFullValues ? "anywhere" : undefined,
               color:
                 disabled ? "var(--text-2)"
                 : column.tsDataType === "string" ? "var(--color-text)"
@@ -183,10 +187,12 @@ export const MinimisedFilter = ({
                 : "black",
             }}
           >
-            {filterValue}
+            {showFullValues ?
+              filterValueText
+            : getValueForDisplay(value, false)}
           </span>
         )}
-      </button>
+      </Content>
     </div>
   );
 };

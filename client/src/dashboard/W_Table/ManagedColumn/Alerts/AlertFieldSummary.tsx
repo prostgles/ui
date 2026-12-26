@@ -1,5 +1,9 @@
 import type { AlertQueryDefinition } from "@common/alertQuerySchema";
-import { getDetailedGroupFilterFromTableFilter } from "@common/filterUtils";
+import {
+  flattenGroupedFilter,
+  getDetailedGroupFilterFromTableFilter,
+  getFinalFilterInfo,
+} from "@common/filterUtils";
 import type { AlertFieldName, AlertSchedule } from "@common/managedTableSchema";
 import { FlexCol } from "@components/Flex";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
@@ -42,13 +46,7 @@ export const AlertFieldSummary = ({
         .filter((part) => typeof part === "string" && part)
         .join(" · ");
       if (typeof query?.table === "string") {
-        filterSummary = (
-          <AlertFilterSummary
-            tableName={query.table}
-            filter={query.filter}
-            emptyLabel="All records"
-          />
-        );
+        filterSummary = getAlertQuerySummary(query).content;
       }
     }
   } else if (field === "schedule" && isObject(value)) {
@@ -78,6 +76,36 @@ export const AlertFieldSummary = ({
         {filterSummary}
       </FlexCol>
     : summaryNode;
+};
+
+export const getAlertQuerySummary = (query: AlertQueryDefinition["query"]) => {
+  const where = getFinalFilterInfo(flattenGroupedFilter(query.filter));
+  const having = getFinalFilterInfo(query.having);
+  const filters = (
+    <AlertFilterSummary
+      tableName={query.table}
+      filter={query.filter}
+      emptyLabel="All records"
+    />
+  );
+  if (!having) {
+    return { text: where, content: filters };
+  }
+  /* Aggregate aliases are not table columns, so render their conditions as text. */
+  const threshold = `HAVING ${having}`;
+  if (!where) {
+    return { text: threshold, content: threshold };
+  }
+  return {
+    text: `WHERE ${where} ${threshold}`,
+    content: (
+      <FlexCol className="gap-p5">
+        <span>WHERE</span>
+        {filters}
+        <span>{threshold}</span>
+      </FlexCol>
+    ),
+  };
 };
 
 const AlertFilterSummary = ({

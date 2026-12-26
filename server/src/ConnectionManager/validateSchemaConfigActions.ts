@@ -35,6 +35,10 @@ export const validateSchemaConfigActions = async ({
       Object.entries(group.functions),
     ),
   );
+  const getActionTable = (table: (typeof tables)[number]) => ({
+    name: table.name,
+    columns: table.columns.map(({ name }) => ({ name, select: true })),
+  });
   const validateFormat = async (
     format: TableColumn["format"] | UserColumnFormat,
     tableName: string,
@@ -81,13 +85,7 @@ export const validateSchemaConfigActions = async ({
       }
       const { error } = resolveActionFunction(
         methods,
-        {
-          name: table.name,
-          columns: table.columns.map((column) => ({
-            name: column.name,
-            select: true,
-          })),
-        },
+        getActionTable(table),
         action,
       );
       if (error) throw new Error(`${location}: ${error}`);
@@ -250,13 +248,7 @@ export const validateSchemaConfigActions = async ({
         throw new Error(`Stored action table "${tableName}" does not exist`);
       const resolved = resolveActionFunction(
         methods,
-        {
-          name: tableName,
-          columns: table.columns.map((column) => ({
-            name: column.name,
-            select: true,
-          })),
-        },
+        getActionTable(table),
         data,
       );
       if (resolved.error)

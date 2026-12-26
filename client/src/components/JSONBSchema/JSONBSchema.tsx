@@ -1,5 +1,5 @@
 import type { JSONB } from "prostgles-types";
-import { isEqual, isObject } from "prostgles-types";
+import { isEqual } from "prostgles-types";
 import React, { useCallback, useEffect, useState } from "react";
 import type { Prgl } from "../../App";
 import { isCompleteJSONB } from "./isCompleteJSONB";
@@ -60,15 +60,17 @@ export const JSONBSchema = <S extends Schema>(props: P<S>) => {
   const [_localValueRaw, setlocalValue] = useState<any>();
   const localValueRaw = _localValueRaw ?? value;
   const localValue = isNested ? value : localValueRaw;
+  const changeImmediately =
+    isNested || (allowIncomplete && otherProps.debounceInputs === false);
   const setLocalValue = useCallback(
     (newlocalValue) => {
-      if (isNested) {
+      if (changeImmediately) {
         onChange(newlocalValue);
       } else {
         setlocalValue(newlocalValue);
       }
     },
-    [onChange, isNested, setlocalValue],
+    [onChange, changeImmediately, setlocalValue],
   );
 
   const hasError = !isCompleteJSONB(value, schema);
@@ -160,8 +162,7 @@ export const JSONBSchema = <S extends Schema>(props: P<S>) => {
   }
 
   if (node) {
-    const isDisabled =
-      isObject(schema) && schema.optional && localValue === undefined;
+    const isDisabled = props.schema.optional && localValue === undefined;
     const styleDisabled =
       !isDisabled || otherProps.nestingPath ? {} : { opacity: 0.5 };
     return (

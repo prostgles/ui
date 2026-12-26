@@ -1,8 +1,8 @@
 import {
-  getKeys,
   isDefined,
   isObject,
   pickKeys,
+  stableStringify,
   type AnyObject,
   type JSONB,
 } from "prostgles-types";
@@ -15,6 +15,7 @@ import {
   OPTIONS_LIMIT,
 } from "../../dashboard/SmartForm/SmartFormField/fetchForeignKeyOptions";
 import { getTableRowIdentityColumns } from "../../dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
+import { getRowLookupValue } from "@common/resolveActionFunction";
 import type { FullOption, OptionKey } from "../Select/Select";
 import type { LookupOptions } from "../Select/LookupSelect";
 
@@ -37,11 +38,13 @@ export const fetchJSONBLookupOptions = async ({
   const valueColumn = "column" in schema ? schema.column : undefined;
   const getKey = (lookupValue: unknown) =>
     getJSONBLookupKey(lookupValue, table);
-  const selectedValues = (Array.isArray(value) ? value : [value])
-    .filter(isDefined)
-    .filter((selectedValue) => selectedValue !== null);
+  const selectedValues = (Array.isArray(value) ? value : [value]).filter(
+    isDefined,
+  );
   const tableHandler = db[schema.table];
-  if (!table || !tableHandler?.find) return { options: [], canAutofill: false };
+  if (!table || !tableHandler?.find) {
+    return { options: [], canAutofill: false };
+  }
   const [bestTextColumn] = getBestTextColumns(table, []);
   const hasUniqueValue = table.uniqueColumnGroups?.some(
     (columns) => columns.length === 1 && columns[0] === valueColumn,
@@ -66,10 +69,11 @@ export const fetchJSONBLookupOptions = async ({
         .map((column) => row[column])
         .filter(isDefined)
         .join(", ") || undefined;
+    const lookupRow = getRowLookupValue(row, table.columns);
     const label = getColumnText(displayColumns);
     const subLabel = getColumnText(subLabelColumns);
     return {
-      key: getKey(row),
+      key: getKey(lookupRow),
       label:
         label ||
         subLabel ||
@@ -80,7 +84,7 @@ export const fetchJSONBLookupOptions = async ({
           )
           ?.toString(),
       subLabel: label ? subLabel : undefined,
-      row,
+      row: lookupRow,
     };
   };
   const fetchOptions = async (
@@ -159,23 +163,15 @@ export const getJSONBLookupKey = (
   value: unknown,
   table: DBSchemaTableWJoins | undefined,
 ): OptionKey => {
-  if (!isObject(value)) return value as OptionKey;
-  return JSON.stringify(getLookupRowIdentity(value, table));
+  if (!isObject(value)) {
+    return value as OptionKey;
+  }
+  return stableStringify(table ? getLookupRowIdentity(value, table) : value);
 };
 
-const getLookupRowIdentity = (
-  row: AnyObject,
-  table: DBSchemaTableWJoins | undefined,
-) => {
-  const identityColumns =
-    table ? getTableRowIdentityColumns(table).map(({ name }) => name) : [];
-  return pickKeys(
-    row,
-    (
-      identityColumns.length &&
-        identityColumns.every((name) => row[name] != null)
-    ) ?
-      identityColumns
-    : getKeys(row).sort(),
+const getLookupRowIdentity = (row: AnyObject, table: DBSchemaTableWJoins) => {
+  const names = getTableRowIdentityColumns(table, undefined, row).map(
+    ({ name }) => name,
   );
+  return names.length ? pickKeys(row, names) : row;
 };

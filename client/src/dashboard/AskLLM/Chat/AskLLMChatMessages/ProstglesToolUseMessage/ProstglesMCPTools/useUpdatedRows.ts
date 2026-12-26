@@ -52,15 +52,14 @@ export const useUpdatedRows = ({
   return { ...result, isLoading: !skip && result.isLoading };
 };
 
-const getReturnedKey = (
+export const getReturnedKey = (
   table: DBSchemaTableWJoins,
   row: Record<string, unknown>,
-  returning: unknown,
+  select: unknown,
 ) => {
   /* Only literal column values can identify records. Ignore computed aliases. */
   const directColumns = getKeys(row).filter((name) => {
-    const selection: unknown =
-      isObject(returning) ? returning[name] : undefined;
+    const selection: unknown = isObject(select) ? select[name] : undefined;
     return (
       typeof row[name] !== "object" &&
       (selection === undefined || selection === 1 || selection === true)

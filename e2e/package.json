@@ -30,7 +30,7 @@
   "dependencies": {
     "@types/pg": "^8.21.0",
     "pg": "^8.23.0",
-    "prostgles-types": "^4.0.241",
+    "prostgles-types": "^4.0.342",
     "smtp-server": "^3.18.4"
   }
 }

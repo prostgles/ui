@@ -184,8 +184,11 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
       "procps",
     ),
   );
-  assert.ok(compose.includes("shared_preload_libraries=pg_stat_statements"));
-  assert.ok(compose.includes("max_connections=200"));
+  assert.ok(
+    compose.includes(
+      "command: postgres -c shared_preload_libraries=pg_stat_statements -c max_connections=200",
+    ),
+  );
   assert.equal(
     generatedPackage.scripts.upgrade,
     "prostgles upgrade --config .",

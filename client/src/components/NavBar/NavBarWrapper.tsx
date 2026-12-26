@@ -18,8 +18,7 @@ type NavBarWrapperProps = {
 };
 export const NavBarWrapper = (props: NavBarWrapperProps) => {
   const { children, needsUser, extraProps, userThemeOption } = props;
-  const { dbs, dbsMethods, serverState, auth, user } = extraProps;
-  // const withNavBar = (content: React.ReactNode, ) => {
+  const { dbs, dbsMethods, serverState, auth } = extraProps;
   const showLoginRegister =
     needsUser && !extraProps.user && !extraProps.auth.user;
 
@@ -35,7 +34,7 @@ export const NavBarWrapper = (props: NavBarWrapperProps) => {
         endContent={
           <FlexRow className={window.isLowWidthScreen ? "ml-2" : ""}>
             <ThemeSelector
-              userId={user?.id}
+              userId={auth.user?.id}
               dbs={dbs}
               serverState={serverState}
               userThemeOption={userThemeOption}

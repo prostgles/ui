@@ -12,7 +12,7 @@ const rootVersion = getPackageVersion(
   "../package-lock.json",
   "prostgles-types",
 );
-for (const project of ["client", "server"]) {
+for (const project of ["client", "server", "e2e"]) {
   const projectVersion = getPackageVersion(
     `../${project}/package-lock.json`,
     "prostgles-types",

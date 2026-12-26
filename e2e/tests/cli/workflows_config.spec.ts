@@ -118,6 +118,7 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
     }),
     update: defineJob({
       trigger: { type: "row", table: "notices", on: [], jobIdColumn: "job_id" },
+      onConflict: "reject",
       runAs: "owner",
       params: { title: { jsonbSchema: { type: "string" }, default: "" } },
       workflow: {

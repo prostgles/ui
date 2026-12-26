@@ -38,11 +38,6 @@ type P = Pick<Prgl, "db" | "methods" | "tables"> & {
     hiddenArgs?: string[];
   };
   setState: (newState: P["state"]) => void;
-  fixedRowArgument?: {
-    row: AnyObject;
-    argName: string;
-    tableName: string;
-  };
   w:
     | SyncDataItem<Required<WindowData<"method">>, { handlesOnData: true }>
     | undefined;
@@ -54,7 +49,6 @@ export const W_MethodControls = ({
   tables,
   methods,
   method_name,
-  fixedRowArgument,
   ...otherProps
 }: P) => {
   const prgl = usePrgl();
@@ -89,27 +83,16 @@ export const W_MethodControls = ({
     ).forEach(([argName, stringOrObj]) => {
       const arg =
         typeof stringOrObj === "string" ? { type: stringOrObj } : stringOrObj;
-      const isRowLookup = arg.type === "RowLookup";
-      const isValueLookup = arg.type === "ValueLookup";
       if (arg.optional) {
         optionalArgNames.push(argName);
       }
-      if (fixedRowArgument?.argName === argName) {
-        argDefaults[argName] =
-          isRowLookup ? fixedRowArgument.row
-          : isValueLookup ? fixedRowArgument.row[arg.column]
-          : undefined;
-      } else {
-        const defaultValue =
-          (
-            functionOptions?.defaultArgs &&
-            argName in functionOptions.defaultArgs
-          ) ?
-            functionOptions.defaultArgs[argName]
-          : "defaultValue" in arg ? arg.defaultValue
-          : undefined;
-        if (defaultValue !== undefined)
-          argDefaults[argName] = defaultValue as ColumnValue;
+      const defaultValue =
+        functionOptions?.defaultArgs && argName in functionOptions.defaultArgs ?
+          functionOptions.defaultArgs[argName]
+        : "defaultValue" in arg ? arg.defaultValue
+        : undefined;
+      if (defaultValue !== undefined) {
+        argDefaults[argName] = defaultValue as ColumnValue;
       }
     });
   }

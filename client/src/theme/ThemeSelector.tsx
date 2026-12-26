@@ -29,7 +29,10 @@ export const ThemeSelector = ({ dbs, userId, userThemeOption }: P) => {
       onChange={(theme) => {
         if (!userId) return;
 
-        dbs.users.update({ id: userId }, { options: { $merge: [{ theme }] } });
+        void dbs.users.update(
+          { id: userId },
+          { options: { $merge: [{ theme }] } },
+        );
       }}
     />
   );

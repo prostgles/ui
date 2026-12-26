@@ -2,6 +2,7 @@ import {
   getActionFunctions,
   getCommonFunctionInputFields,
   getFunctionInputVariants,
+  pickKeys,
   type AnyObject,
   type ClientServerFunction,
   type DBSchemaTable,
@@ -46,37 +47,30 @@ export const getActionFunctionArgs = (
   table: Pick<DBSchemaTable, "columns">,
 ) => {
   const input = getCommonFunctionInputFields(method.input ?? {})[argName];
-  return {
-    [argName]:
-      typeof input !== "string" && input?.type === "ValueLookup" ?
-        row[input.column]
-      : getActionLookupRow(row, table, method),
-  };
+  if (typeof input !== "string" && input?.type === "ValueLookup") {
+    return { [argName]: row[input.column] };
+  }
+  /* Job controls reload the target by primary key. Other fields may be stale. */
+  const columns =
+    method.jobControl?.triggerRowArgName === argName ?
+      table.columns.filter((column) => column.is_pkey)
+    : table.columns;
+  return { [argName]: getRowLookupValue(row, columns) };
 };
 
-const getActionLookupRow = (
+export const getRowLookupValue = (
   row: AnyObject,
-  table: Pick<DBSchemaTable, "columns">,
-  method: Pick<ClientServerFunction, "jobControl">,
-) => {
-  const lookupRow = Object.fromEntries(
-    Object.entries(row).filter(
-      ([key, value]) =>
-        table.columns.some((column) => column.name === key && column.filter) &&
-        (value === null ||
-          ["string", "number", "boolean"].includes(typeof value)),
-    ),
+  columns: DBSchemaTable["columns"],
+) =>
+  pickKeys(
+    row,
+    columns
+      .filter(
+        ({ name, select, filter }) =>
+          select && filter && isLookupPrimitive(row[name]),
+      )
+      .map(({ name }) => name),
   );
-  // Job controls need a row identity; other fields may already be stale.
-  const identityColumns =
-    method.jobControl &&
-    table.columns
-      .filter((column) => column.is_pkey)
-      .map((column) => column.name);
-  return (
-      identityColumns?.length &&
-        identityColumns.every((name) => lookupRow[name] != null)
-    ) ?
-      Object.fromEntries(identityColumns.map((name) => [name, lookupRow[name]]))
-    : lookupRow;
-};
+
+export const isLookupPrimitive = (value: unknown) =>
+  value == null || ["string", "number", "boolean"].includes(typeof value);

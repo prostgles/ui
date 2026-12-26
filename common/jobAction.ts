@@ -193,6 +193,14 @@ export const getJobControlMethods = (
   });
 };
 
+export const getJobTableActionName = ({
+  methodName,
+  operation,
+}: {
+  methodName: string;
+  operation: JobControlOperation;
+}) => `${methodName}_${operation}_byJobId`;
+
 export const getSingleJobOperation = (job: JobControlBinding | undefined) => {
   if (!job) return;
   const [operation, secondOperation] = getKeys(job.operations);

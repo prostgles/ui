@@ -1,5 +1,6 @@
 import {
   CORE_FILTER_TYPES,
+  DATE_FILTER_TYPES,
   FTS_FILTER_TYPES,
   NUMERIC_FILTER_TYPES,
   TEXT_FILTER_TYPES,
@@ -76,7 +77,7 @@ export const getFinalFilterInfo = (
 ): string => {
   const forPg = opts?.for === "pg";
   const filterToString = (filter: DetailedFilter): string | undefined => {
-    if (!Object.keys(filter).length) {
+    if (filter.disabled || !Object.keys(filter).length) {
       return undefined;
     }
     if (filter.type === "$ST_DWithin") {
@@ -87,11 +88,24 @@ export const getFinalFilterInfo = (
       return `${(v.distance / 1000).toFixed(3)}Km of ${v?.name ?? [v.lat, v.lng].join(", ")}`;
     }
 
-    if (filter.type === "$existsJoined" || filter.type === "$notExistsJoined") {
+    if (isJoinedFilter(filter)) {
       const path = filter.path
         .map((p) => (typeof p === "string" ? p : p.table))
         .join(" -> ");
       return `${filter.type === "$existsJoined" ? "Exists" : "Does not exist"} in ${path} where ${getFinalFilterInfo(filter.filter, context, depth + 2, opts)}`;
+    }
+
+    const dateOperator = DATE_FILTER_TYPES.find(
+      ({ key }) => key === filter.type,
+    );
+    if (!forPg && dateOperator && filter.complexFilter?.type === "controlled") {
+      const { comparator, otherField, argsLeftToRight } = filter.complexFilter;
+      const reference =
+        otherField ?
+          ` ${argsLeftToRight ? "since" : "up to"} ${otherField}`
+        : "";
+      const value = String(getContextualValue(filter, { forInfoOnly: true }));
+      return `${filter.fieldName} ${dateOperator.label}${reference} ${comparator} ${value}`;
     }
 
     const f = getFinalFilter(filter, {
@@ -439,10 +453,30 @@ const getDetailedFilterFromTableFilter = (
         const filters = value.map(getDetailedFilterFromTableFilter);
         return [key === "$and" ? { $and: filters } : { $or: filters }];
       }
+      if (key === "$filter" && Array.isArray(value) && value.length === 3) {
+        const ageFilter = getDetailedAgeFilter(value);
+        if (ageFilter) {
+          return [ageFilter];
+        }
+      }
       if (
         (key === "$existsJoined" || key === "$notExistsJoined") &&
         isObject(value)
       ) {
+        if (
+          Array.isArray(value.path) &&
+          value.path.every(isJoinStep) &&
+          isObject(value.filter)
+        ) {
+          const filter = getDetailedFilterFromTableFilter(value.filter);
+          return [
+            {
+              type: key,
+              path: value.path,
+              filter: "path" in filter ? { $and: [filter] } : filter,
+            },
+          ];
+        }
         return Object.entries(value).map(([tableName, filter]) => ({
           type: key,
           path: [tableName],
@@ -488,4 +522,44 @@ export const getDetailedGroupFilterFromTableFilter = (
 ): GroupedDetailedFilter => {
   const filter = getDetailedFilterFromTableFilter(tableFilter);
   return "$and" in filter || "$or" in filter ? filter : { $and: [filter] };
+};
+
+const isJoinStep = (
+  step: unknown,
+): step is DetailedJoinedFilter["path"][number] =>
+  typeof step === "string" ||
+  (isObject(step) && typeof step.table === "string");
+
+const getDetailedAgeFilter = ([expression, comparator, value]: unknown[]):
+  DetailedFilterBase | undefined => {
+  if (
+    !isObject(expression) ||
+    typeof comparator !== "string" ||
+    typeof value !== "string"
+  ) {
+    return;
+  }
+  const [type, ...others] = Object.keys(expression);
+  if (others.length || (type !== "$age" && type !== "$ageNow")) {
+    return;
+  }
+  const args: unknown = expression[type];
+  if (
+    !Array.isArray(args) ||
+    args.length !== 1 ||
+    typeof args[0] !== "string"
+  ) {
+    return;
+  }
+  return {
+    fieldName: args[0],
+    type,
+    value,
+    complexFilter: {
+      type: "controlled",
+      funcName: type,
+      argsLeftToRight: true,
+      comparator,
+    },
+  };
 };

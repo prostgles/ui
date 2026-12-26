@@ -477,18 +477,13 @@ test("Component previews preserve button heights, filters and JSONB interactions
             : selectedUser.id,
           );
         } else {
-          expect(currentValue).toEqual(
+          expect(currentValue).toMatchObject(
             isArray ?
-              expect.arrayContaining([
-                expect.objectContaining({ id: stateUser.id }),
-                ...selectedUsers.map(({ id, username }) =>
-                  expect.objectContaining({ id, username }),
-                ),
-              ])
-            : expect.objectContaining({
-                id: selectedUser.id,
-                username: selectedUser.username,
-              }),
+              [
+                { id: stateUser.id, username: stateUser.username },
+                ...selectedUsers,
+              ]
+            : selectedUser,
           );
         }
         await lookupButton.click();

@@ -37,11 +37,12 @@ export const createWorkflowJobDefiner =
     workflow,
     runAs = "user",
     ...job
-  }: Omit<JobDefinition, "trigger" | "retention" | "params" | "run" | "runAs"> &
+  }: Omit<
+    JobDefinition<Schema, WorkflowTable<Schema, Trigger>>,
+    "trigger" | "params" | "run" | "runAs"
+  > &
     (Trigger extends { type: "schedule" } ? { runAs: WorkflowJobUser }
-    : { runAs?: "user" | WorkflowJobUser }) &
-    (Trigger extends { type: "row" } ? { retention?: never }
-    : Pick<JobDefinition<void, undefined>, "retention">) & {
+    : { runAs?: "user" | WorkflowJobUser }) & {
       trigger: Trigger;
       params?: Params;
       display?: Partial<JobDisplay>;

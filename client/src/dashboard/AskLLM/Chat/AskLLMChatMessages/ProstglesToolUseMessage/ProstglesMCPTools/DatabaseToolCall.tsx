@@ -1,5 +1,6 @@
 import type { ColumnConfigWithInfo } from "@common/ColumnConfig/ColumnConfig";
 import { getProstglesMCPFullToolName } from "@common/mcpUtils";
+import { recordReferenceTool } from "@common/recordLinks";
 import { MonacoCodeInMarkdown } from "@components/Chat/MonacoCodeInMarkdown/MonacoCodeInMarkdown";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow } from "@components/Flex";
@@ -8,26 +9,35 @@ import Loading from "@components/Loader/Loading";
 import { SvgIcon } from "@components/SvgIcon";
 import { Pagination, usePagination } from "@components/Table/Pagination";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import { isEmpty, isObject, tryCatchV2 } from "prostgles-types";
-import React, { useMemo, useEffect } from "react";
+import { isDefined, isEmpty, isObject, tryCatchV2 } from "prostgles-types";
+import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import { getCardLayoutFieldConfigs } from "src/dashboard/SmartCard/getCardLayoutFieldConfigs";
 import {
   SmartCard,
   type ParsedFieldConfig,
 } from "src/dashboard/SmartCard/SmartCard";
+import { SmartCardList } from "src/dashboard/SmartCardList/SmartCardList";
+import { getSmartCardListHeading } from "src/dashboard/SmartCardList/SmartCardListHeading";
 import { isEmptyColumnValue } from "src/dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/isEmptyColumnValue";
 import type { ProstglesMCPToolsProps } from "../ProstglesToolUseMessage";
 import { useToolUseResultString } from "./common/useToolUseResultString";
-import { useUpdatedRows } from "./useUpdatedRows";
+import { getReturnedKey, useUpdatedRows } from "./useUpdatedRows";
 
 export const DatabaseToolCall = ({
   toolUseContent: { name, input },
   resultContent,
   isShownInToolUseRequest,
   onShowJSON,
-}: ProstglesMCPToolsProps & { onShowJSON?: VoidFunction }) => {
-  const { db, tables, methods, sql } = usePrgl();
+  setPopupHeading,
+}: ProstglesMCPToolsProps & {
+  onShowJSON?: VoidFunction;
+  setPopupHeading?: (
+    heading: ReturnType<typeof getSmartCardListHeading> | undefined,
+  ) => void;
+}) => {
+  const prgl = usePrgl();
+  const { db, tables, methods, sql } = prgl;
   const resultString = useToolUseResultString(resultContent);
   const isInsert =
     name === getProstglesMCPFullToolName("db", "insert") ||
@@ -59,16 +69,46 @@ export const DatabaseToolCall = ({
     !!resultContent &&
     !resultContent.is_error;
   const showUpdateInput = isSuccessfulUpdate && noResult;
-  useEffect(() => {
-    if (showUpdateInput) {
-      onShowJSON?.();
-    }
-  }, [showUpdateInput, onShowJSON]);
   const rows =
     noResult ? undefined
     : Array.isArray(cardData) && cardData.every(isObject) ? cardData
     : isObject(cardData) ? [cardData]
     : undefined;
+
+  /* Match only the rows originally returned, even if the query now matches others. */
+  const isFindResult =
+    name === recordReferenceTool && !resultContent?.is_error && !!rows?.length;
+  const recordKeys =
+    isFindResult && table && db[table.name]?.find ?
+      rows.map((row) => getReturnedKey(table, row, input?.select))
+    : undefined;
+  const liveFilter =
+    recordKeys?.every(isDefined) ? { $or: recordKeys } : undefined;
+  const liveTable = liveFilter && table;
+  const liveTitle = liveTable && `${liveTable.label} · Live data`;
+  const [countTarget, setCountTarget] = useState<HTMLOutputElement | null>(
+    null,
+  );
+  useLayoutEffect(() => {
+    if (!setPopupHeading || !liveTable) {
+      return;
+    }
+    setPopupHeading(
+      getSmartCardListHeading({
+        table: liveTable,
+        title: liveTitle,
+        countRef: setCountTarget,
+      }),
+    );
+    return () => setPopupHeading(undefined);
+  }, [liveTable, liveTitle, setPopupHeading]);
+
+  const showJSON = showUpdateInput || (isFindResult && !liveFilter);
+  useEffect(() => {
+    if (showJSON) {
+      onShowJSON?.();
+    }
+  }, [showJSON, onShowJSON]);
 
   const rowCount = rows?.length;
   const { limit, offset, page, onPageChange } = pagination;
@@ -116,6 +156,25 @@ export const DatabaseToolCall = ({
         />;
   }
 
+  const noRecords = <InfoRow color="info">No records</InfoRow>;
+  if (liveFilter && table) {
+    return (
+      <SmartCardList
+        {...prgl}
+        className="DatabaseToolCall"
+        tableName={table.name}
+        title={setPopupHeading ? undefined : liveTitle}
+        headerTargets={
+          setPopupHeading && { count: countTarget, controls: null }
+        }
+        filter={liveFilter}
+        realtime={!!db[table.name]?.subscribe}
+        showTopBar={false}
+        noDataComponent={noRecords}
+      />
+    );
+  }
+
   /* Always show the changed fields, even when the regular card omits them. */
   const cardTable =
     isSuccessfulUpdate && table?.card?.excludeFromAdditional ?
@@ -128,7 +187,7 @@ export const DatabaseToolCall = ({
         <h4 className="m-0">{`${table?.label ?? tableName} (${rows.length})`}</h4>
       </FlexRow>
       {!!updatedRows.error && <ErrorComponent error={updatedRows.error} />}
-      {!rows.length && <InfoRow color="info">No records</InfoRow>}
+      {!rows.length && noRecords}
       {pageRows.map((returnedRow, index) => {
         const currentRow = updatedRows.data?.[index];
         const row = currentRow ?? returnedRow;

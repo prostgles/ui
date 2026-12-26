@@ -11,6 +11,7 @@ import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { useMcpServerIcons } from "@pages/ServerSettings/MCPServers/MCPServerTools/useMcpServerIcons";
 import { tryCatchV2 } from "prostgles-types";
 import React, { useState } from "react";
+import type { getSmartCardListHeading } from "src/dashboard/SmartCardList/SmartCardListHeading";
 import { ProstglesMCPToolsWithUI } from "../../../ProstglesToolUseMessage";
 
 export const ToolCall = ({
@@ -57,6 +58,8 @@ const ToolCallDetails = ({
   );
   const ToolUI = ProstglesMCPToolsWithUI[fullName];
   const [selectedMode, setDisplayMode] = useState<"ui" | "json">();
+  const [listHeading, setListHeading] =
+    useState<ReturnType<typeof getSmartCardListHeading>>();
   const displayMode = selectedMode ?? (ToolUI ? "ui" : "json");
   const { mcpServerIcons, getIcon } = useMcpServerIcons(tables);
   const {
@@ -83,16 +86,16 @@ const ToolCallDetails = ({
           <span className="font-normal">tool call details</span>
         </>
       }
-      subTitle={description}
+      subTitle={listHeading ? undefined : description}
+      {...listHeading}
       headerRightContent={
         <SegmentedToggle
           className="mr-1"
           options={{
-            ui: { title: "Tool UI", iconPath: mdiViewCarousel, size: "small" },
+            ui: { title: "Tool UI", iconPath: mdiViewCarousel },
             json: {
               title: "JSON input/output",
               iconPath: mdiCodeJson,
-              size: "small",
             },
           }}
           value={displayMode}
@@ -106,6 +109,7 @@ const ToolCallDetails = ({
       {ToolUI && chat_id && displayMode === "ui" ?
         <ToolUI.component
           chatId={chat_id}
+          setPopupHeading={setListHeading}
           onShowJSON={selectedMode ? undefined : () => setDisplayMode("json")}
           loadedSuggestions={undefined}
           toolUseContent={{

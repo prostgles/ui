@@ -3,7 +3,6 @@ import type { DBSSchema } from "@common/publishUtils";
 import Btn from "@components/Btn";
 import Popup from "@components/Popup/Popup";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
-import { mdiTableEye } from "@mdi/js";
 import { getJSONBSchemaValidationError, getKeys } from "prostgles-types";
 import React from "react";
 import type { DBSchemaTableWJoins } from "../../dashboard/Dashboard/dashboardUtils";
@@ -61,9 +60,8 @@ export const AlertRecordsButton = ({
 
   return (
     <Btn
-      variant="faded"
+      variant="inline"
       color="action"
-      iconPath={mdiTableEye}
       onClick={(event) => {
         event.stopPropagation();
         /* Keep the list open independently of the temporary banner. */

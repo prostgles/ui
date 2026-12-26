@@ -1,5 +1,6 @@
 import type { JSONB } from "prostgles-types";
-import { isObject } from "prostgles-types";
+import { isNotEmpty, isObject } from "prostgles-types";
+import { isLookupPrimitive } from "@common/resolveActionFunction";
 import { getEntries } from "@common/utils";
 
 export const getSchemaFromField = (s: JSONB.FieldType): JSONB.FieldTypeObj =>
@@ -24,7 +25,7 @@ export const isCompleteJSONB = (
   ss: JSONB.JSONBSchema | JSONB.OneOf | JSONB.FieldType,
 ) => {
   const s = typeof ss === "string" ? getSchemaFromField(ss) : ss;
-  if ((s as JSONB.BasicType).optional && v === undefined) {
+  if ("optional" in s && s.optional && v === undefined) {
     return true;
   }
   if (s.nullable && v === null) {
@@ -47,7 +48,12 @@ export const isCompleteJSONB = (
       );
     }
     if (s.type.startsWith("RowLookup")) {
-      return values.every(isObject);
+      return values.every(
+        (item) =>
+          isObject(item) &&
+          isNotEmpty(item) &&
+          Object.values(item).every(isLookupPrimitive),
+      );
     }
     return values.every((value) => value !== undefined && value !== null);
   } else if (typeof s.type === "string" && v !== undefined) {
@@ -63,10 +69,10 @@ export const isCompleteJSONB = (
     return (
       Array.isArray(v) && v.every((elem) => isCompleteJSONB(elem, arrSchema))
     );
-  } else if (s.oneOf || s.oneOfType) {
-    return (s.oneOf || s.oneOfType?.map((type) => ({ type })))?.some((oneS) =>
-      isCompleteJSONB(v, oneS),
-    );
+  } else if (s.oneOf) {
+    return s.oneOf.some((field) => isCompleteJSONB(v, field));
+  } else if (s.oneOfType) {
+    return s.oneOfType.some((type) => isCompleteJSONB(v, { type }));
   }
   return false;
 };
