@@ -43,7 +43,6 @@ import {
   fileName,
   fillLoginFormAndSubmit,
   fillSmartForm,
-  forEachLocator,
   getAskLLMLastMessage,
   getLLMResponses,
   getLoginSubmitButton,
@@ -2830,32 +2829,36 @@ test.describe("Main test", () => {
     const page = p;
 
     await login(page);
-    /** Delete previous user */
-    await page.goto("localhost:3004/users", { waitUntil: "networkidle" });
-    for (const username of [USERS.default_user, USERS.public_user]) {
-      await page.locator(`#search-all`).fill(username);
-      await page.waitForTimeout(1e3);
-      // await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
-      await page.waitForTimeout(1e3);
-      await forEachLocator(
-        page,
-        () => page.getByTestId("SmartCard.viewEditRow"),
-        async (editBtn) => {
-          await editBtn.click();
-          await page.getByTestId("SmartForm.delete").click();
-          await page.getByTestId("SmartForm.delete.confirm").click();
-          await page.waitForTimeout(1e3);
-        },
-      );
-      await page.reload();
-      await page.waitForTimeout(1e3);
+    const users = page.getByTestId("SmartCardList");
+    const cards = users.locator(".SmartCard");
+    for (const username of [
+      USERS.default_user,
+      USERS.default_user1,
+      USERS.public_user,
+    ]) {
+      await page.goto("/users");
+      await users.getByTestId("SmartCardList.toggleFilterBar").click();
+      const search = users.locator("#search-all");
+      await search.fill(username);
+      await search.press("Enter");
+
+      /* Search matches substrings, so only delete the exact test user. */
+      await expect(cards.filter({ hasNotText: username })).toHaveCount(0);
+      const userCard = cards.filter({
+        has: page.getByRole("button", { name: username, exact: true }),
+      });
+      if (await userCard.isVisible()) {
+        await userCard.getByTestId("SmartCard.viewEditRow").click();
+        await page.getByTestId("SmartForm.delete").click();
+        await page.getByTestId("SmartForm.delete.confirm").click();
+        await expect(userCard).toBeHidden();
+      }
     }
 
     /** Delete stt_mode  */
     await runDbsSql(page, `UPDATE users SET options = null;`);
 
-    await page.goto("localhost:3004/account", { waitUntil: "networkidle" });
+    await page.getByRole("link", { name: USERS.test_user }).click();
     await monacoType(page, `[data-label="Options"]`, `{ `, {
       // moveCursorAfterTyping: ["Right"],
     });
