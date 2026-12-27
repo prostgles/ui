@@ -1,20 +1,21 @@
-import { sidKeyName } from "../../../common/authTypesAndConstants";
 import { PERFORMANCE_ATTRIBUTES } from "../../../common/performanceMonitor";
-import { AUDIT_TABLE_COLUMN_NAMES } from "../../../server/node_modules/prostgles-types";
+import type { CustomTableRules } from "../../../common/publishUtils";
+import {
+  AUDIT_TABLE_COLUMN_NAMES,
+  getKeys,
+} from "../../../server/node_modules/prostgles-types";
 import { expect, test } from "../utils/fixtures";
 import { rmSync } from "node:fs";
 import { createConfigTestProject } from "../utils/createConfigTestProject";
 import { trackTableRequests } from "../utils/trackTableRequests";
-import type {
-  SchemaConfig,
-  SchemaConfigAccessControl,
-} from "../../../server/dist/server/src/schemaConfig";
+import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import {
   createTestDeployment,
   type TestDeployment,
+  type TestDeploymentUser,
 } from "../../../server/dist/server/src/testing";
 import { getDataKey } from "../utils/Testing";
-import { openTable, type PageWIds } from "../utils/utils";
+import { getTableWindow, openTable, type PageWIds } from "../utils/utils";
 
 const sourceColumns = {
   tenant_id: "text NOT NULL",
@@ -22,14 +23,54 @@ const sourceColumns = {
   name: "text NOT NULL",
 };
 
-// Composite IDs and separate tables exercise both history filters.
+/* Separate users keep permission reloads from disconnecting the dashboard mid-test. */
+const readRecords = { tableName: "records", select: true };
+const readAudit = { tableName: "audit_events", select: true };
+const tablesByUserType = {
+  linked_history: [
+    readRecords,
+    {
+      tableName: "record_links",
+      select: {
+        fields: "*",
+        forcedFilterDetailed: {
+          $and: [{ fieldName: "id", type: "=", value: 1 }],
+        },
+      },
+    },
+    { tableName: "reviews", select: { fields: { id: 1 } } },
+  ],
+  username_only: [
+    readRecords,
+    readAudit,
+    { tableName: "users", select: { fields: { id: 1, username: 1 } } },
+  ],
+  no_users: [readRecords, readAudit, { tableName: "users", select: false }],
+  no_row_ids: [{ ...readRecords, select: { fields: { name: 1 } } }, readAudit],
+  no_audit_table: [readRecords, { ...readAudit, select: false }],
+  limited_audit_columns: [
+    readRecords,
+    { ...readAudit, select: { fields: { operation: 1, new_row: 1 } } },
+  ],
+} satisfies Record<string, CustomTableRules["customTables"]>;
+const restrictedUserTypes = getKeys(tablesByUserType);
+
+/* Composite IDs and separate tables exercise both history filters. */
 const config = {
   id: "audit-e2e",
   audit: {
-    tableName: "audit_events",
+    tableName: readAudit.tableName,
     tables: { records: 1, other_records: 1, record_links: 1, reviews: 1 },
   },
   databaseConfig: { sync_users: true },
+  userTypes: Object.fromEntries(
+    restrictedUserTypes.map((type) => [type, { description: type }]),
+  ),
+  accessControl: restrictedUserTypes.map((type) => ({
+    userTypes: [type],
+    dbsPermissions: { createWorkspaces: true },
+    dbPermissions: { type: "Custom", customTables: tablesByUserType[type] },
+  })),
   connection: {
     table_options: {
       users: {
@@ -122,13 +163,14 @@ const config = {
 } satisfies SchemaConfig;
 
 const unnamedActorUsername = "untitled-actor";
+const auditUsers = [
+  { key: "admin", type: "admin" },
+  { key: unnamedActorUsername, type: "admin" },
+  ...restrictedUserTypes.map((type) => ({ key: type, type })),
+] as const satisfies readonly TestDeploymentUser[];
 let deployment: TestDeployment;
 let disposeDeployment: (() => Promise<void>) | undefined;
 let configPath: string;
-let sessionId: string;
-let restrictedSessionId: string;
-let accessRuleId: number;
-let auditRequests: ReturnType<typeof trackTableRequests>;
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -136,64 +178,18 @@ test.beforeAll(async () => {
   deployment = await createTestDeployment({
     configPath,
     configId: config.id,
-    users: [
-      { key: "admin", type: "admin" },
-      { key: unnamedActorUsername, type: "admin" },
-      { key: "default", username: "restricted", type: "default" },
-    ],
+    users: [...auditUsers],
     logPath: test.info().outputPath("audit-server.log"),
     seed: async ({ stateDatabase, projectDatabase }) => {
       await stateDatabase.query(
         "UPDATE users SET name = 'Audit Administrator' WHERE username = 'admin'",
       );
-      const session = await stateDatabase.query(
-        "SELECT id FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'admin')",
-      );
-      sessionId = session.rows[0].id;
-      const restrictedSession = await stateDatabase.query(
-        "SELECT id FROM sessions WHERE user_id = (SELECT id FROM users WHERE username = 'restricted')",
-      );
-      restrictedSessionId = restrictedSession.rows[0].id;
-      const linkedHistoryPermissions = {
-        type: "Custom",
-        customTables: [
-          { tableName: "records", select: true },
-          {
-            tableName: "record_links",
-            select: {
-              fields: "*",
-              forcedFilterDetailed: {
-                $and: [{ fieldName: "id", type: "=", value: 1 }],
-              },
-            },
-          },
-          { tableName: "reviews", select: { fields: { id: 1 } } },
-        ],
-      } satisfies SchemaConfigAccessControl["dbPermissions"];
-      const rule = await stateDatabase.query(
-        `
-        INSERT INTO access_control (database_id, "dbPermissions", "dbsPermissions")
-        SELECT d.id, $2, '{"createWorkspaces":true}'
-        FROM database_configs d JOIN connections c USING (db_name, db_host, db_port)
-        WHERE c.name = $1 RETURNING id
-      `,
-        [config.id, linkedHistoryPermissions],
-      );
-      accessRuleId = rule.rows[0].id;
-      await stateDatabase.query(
-        "INSERT INTO access_control_user_types (access_control_id, user_type) VALUES ($1, 'default')",
-        [accessRuleId],
-      );
-      await stateDatabase.query(
-        "INSERT INTO access_control_connections (access_control_id, connection_id) SELECT $1, id FROM connections WHERE name = $2",
-        [accessRuleId, config.id],
-      );
       await stateDatabase.query(
         `INSERT INTO workspaces (connection_id, user_id, name, last_updated)
          SELECT c.id, u.id, 'Audit tests', 0
          FROM connections c CROSS JOIN users u
-         WHERE c.name = $1 AND u.username IN ('admin', 'restricted')`,
-        [config.id],
+         WHERE c.name = $1 AND u.username = ANY($2)`,
+        [config.id, auditUsers.map(({ key }) => key)],
       );
 
       await projectDatabase.query(
@@ -219,19 +215,13 @@ test.afterAll(async () => {
   if (configPath) rmSync(configPath, { recursive: true, force: true });
 });
 
-test.beforeEach(async ({ page }) => {
-  auditRequests = trackTableRequests(page, config.audit.tableName);
-  await page
-    .context()
-    .addCookies([
-      { name: sidKeyName, value: sessionId, url: deployment.endpoint },
-    ]);
-  await page.goto(deployment.endpoint);
-  await page
-    .locator(`[data-key=${JSON.stringify(config.id)}]`)
-    .getByTestId("Connection.openConnection")
-    .click({ timeout: 30_000 });
-});
+const openDashboardAs = async (
+  page: PageWIds,
+  userKey: (typeof auditUsers)[number]["key"],
+) => {
+  await page.context().addCookies(deployment.storageStateAs(userKey).cookies);
+  await page.goto(deployment.dashboardUrl);
+};
 
 const openParentHistory = async (page: PageWIds) => {
   await page
@@ -262,11 +252,9 @@ const openParentHistory = async (page: PageWIds) => {
 test("linked history respects intermediate row permissions and masks snapshots", async ({
   page,
 }) => {
+  const auditRequests = trackTableRequests(page, config.audit.tableName);
   const reviewRequests = trackTableRequests(page, "reviews");
-  await page.context().clearCookies();
-  await page.context().addCookies(deployment.storageStateAs("default").cookies);
-  await page.goto(deployment.endpoint);
-  await expect(page).toHaveURL(deployment.dashboardUrl);
+  await openDashboardAs(page, "linked_history");
   const { rows, history, toggle, recordCells } = await openParentHistory(page);
   auditRequests.length = 0;
   reviewRequests.length = 0;
@@ -287,6 +275,8 @@ test("linked history respects intermediate row permissions and masks snapshots",
 test("linked history follows current composite links and shows each event once", async ({
   page,
 }) => {
+  const auditRequests = trackTableRequests(page, config.audit.tableName);
+  await openDashboardAs(page, "admin");
   const { rows, history, toggle, tableCells, recordCells } =
     await openParentHistory(page);
   const fullscreen = history.getByTestId("Popup.toggleFullscreen");
@@ -371,6 +361,7 @@ test("linked history follows current composite links and shows each event once",
 test("history is scoped to the row, newest first, live, and read-only", async ({
   page,
 }) => {
+  await openDashboardAs(page, "admin");
   await openTable(page, "records", true);
   const row = page
     .locator('[data-table-name="records"]')
@@ -577,6 +568,7 @@ test("history is scoped to the row, newest first, live, and read-only", async ({
 });
 
 test("rows without auditing have no history button", async ({ page }) => {
+  await openDashboardAs(page, "admin");
   await openTable(page, "unaudited", true);
   await page.getByTestId("dashboard.window.viewEditRow").click();
   await expect(page.getByTestId("SmartForm")).toBeVisible();
@@ -586,6 +578,7 @@ test("rows without auditing have no history button", async ({ page }) => {
 test("card history stays on the original record after realtime deletion", async ({
   page,
 }) => {
+  await openDashboardAs(page, "admin");
   await openTable(page, "records", true);
   const table = page.locator('[data-table-name="records"]');
   await table.getByTestId("dashboard.window.menu").click();
@@ -767,6 +760,7 @@ test("audit users compose the configured reference fields when the title is empt
       id: 1,
       name: "username fallback",
     });
+    await openDashboardAs(page, "admin");
     await openTable(page, "audit_events", true);
     const row = page
       .locator('[data-table-name="audit_events"]')
@@ -811,6 +805,7 @@ test("audit users respect user table and title permissions", async ({
 }) => {
   const recordName = "audit actor permissions";
   const client = await deployment.connectProjectAs("admin");
+  const adminId = client.auth.user!.id;
   try {
     await client.db.records!.insert!({
       tenant_id: "permissions",
@@ -820,42 +815,18 @@ test("audit users respect user table and title permissions", async ({
   } finally {
     client.disconnect();
   }
-  const state = await deployment.connectStateAs("admin");
-  try {
-    const admin = await state.db.users!.findOne({ username: "admin" });
-    for (const canReadUsers of [true, false]) {
-      await state.db.access_control!.update(
-        { id: accessRuleId },
-        {
-          dbPermissions: {
-            type: "Custom",
-            customTables: [
-              { tableName: "records", select: true },
-              { tableName: "audit_events", select: true },
-              {
-                tableName: "users",
-                select:
-                  canReadUsers ? { fields: { id: 1, username: 1 } } : false,
-              },
-            ],
-          },
-        },
-      );
-      await page.context().clearCookies();
-      await page
-        .context()
-        .addCookies(deployment.storageStateAs("default").cookies);
-      await page.goto(deployment.endpoint);
-      await expect(page).toHaveURL(deployment.dashboardUrl);
-      await openTable(page, "audit_events", true);
-      const row = page
-        .locator('[data-table-name="audit_events"]')
+  for (const userKey of ["username_only", "no_users"] as const) {
+    await test.step(`View audit events as ${userKey}`, async () => {
+      const canReadUsers = userKey === "username_only";
+      await openDashboardAs(page, userKey);
+      await openTable(page, config.audit.tableName, true);
+      const auditTable = getTableWindow(page, config.audit.tableName);
+      const row = auditTable
         .getByTestId("TableBody")
         .getByRole("row")
         .filter({ hasText: recordName });
-      await expect(row).toContainText(canReadUsers ? "admin" : admin!.id);
+      await expect(row).toContainText(canReadUsers ? "admin" : adminId);
       await expect(row).not.toContainText("Audit Administrator");
-      const auditTable = page.locator('[data-table-name="audit_events"]');
       if (!(await auditTable.getByTestId("SmartFilterBar").isVisible())) {
         await auditTable
           .getByTestId("dashboard.window.toggleFilterBar")
@@ -883,68 +854,35 @@ test("audit users respect user table and title permissions", async ({
       } else {
         await expect(row.getByTestId("LinkedColumn.OpenRecord")).toHaveCount(0);
       }
-    }
-  } finally {
-    state.disconnect();
+    });
   }
 });
 
-for (const restriction of [
-  "row identifiers",
-  "audit table",
-  "audit columns",
+for (const [userKey, restriction] of [
+  ["no_row_ids", "row identifiers"],
+  ["no_audit_table", "audit table"],
+  ["limited_audit_columns", "audit columns"],
 ] as const) {
   test(`insufficient privileges for ${restriction} keeps the dashboard usable`, async ({
     page,
   }) => {
-    const state = await deployment.connectStateAs("admin");
-    try {
-      await state.db.access_control!.update(
-        { id: accessRuleId },
-        {
-          dbPermissions: {
-            type: "Custom",
-            customTables: [
-              {
-                tableName: "records",
-                select:
-                  restriction === "row identifiers" ?
-                    { fields: { name: 1 } }
-                  : true,
-              },
-              {
-                tableName: "audit_events",
-                select:
-                  restriction === "audit table" ? false
-                  : restriction === "audit columns" ?
-                    { fields: { operation: 1, new_row: 1 } }
-                  : true,
-              },
-            ],
-          },
-        },
-      );
-    } finally {
-      state.disconnect();
-    }
-    // Permission reloads can disconnect clients while they are connecting.
-    await expect(async () => {
-      const client = await deployment.connectProjectAs("default");
+    await test.step("Check the published schema", async () => {
+      const client = await deployment.connectProjectAs(userKey);
       try {
         const records = client.tableSchema?.find(
           (table) => table.name === "records",
         );
         expect(records).toBeDefined();
-        if (restriction === "row identifiers") {
+        if (userKey === "no_row_ids") {
           expect(records).toHaveProperty(
             "audit.error",
             "Insufficient privileges",
           );
         } else {
           const auditTable = client.tableSchema?.find(
-            (table) => table.name === "audit_events",
+            (table) => table.name === config.audit.tableName,
           );
-          if (restriction === "audit table") {
+          if (userKey === "no_audit_table") {
             expect(auditTable).toBeUndefined();
           } else {
             expect(
@@ -958,17 +896,8 @@ for (const restriction of [
       } finally {
         client.disconnect();
       }
-    }).toPass({ timeout: 10_000 });
-    await page.context().clearCookies();
-    await page.context().addCookies([
-      {
-        name: sidKeyName,
-        value: restrictedSessionId,
-        url: deployment.endpoint,
-      },
-    ]);
-    await page.goto(deployment.endpoint);
-    await expect(page).toHaveURL(deployment.dashboardUrl);
+    });
+    await openDashboardAs(page, userKey);
     await openTable(page, "records", true);
     const table = page.locator('[data-table-name="records"]');
     await table.getByTestId("dashboard.window.menu").click();
@@ -1024,6 +953,7 @@ test("audit diffs render and search changed values while preserving full snapsho
     if (typeof oldDetails !== "string" || typeof newDetails !== "string") {
       throw new Error("Expected JSON text for both changed details snapshots");
     }
+    await openDashboardAs(page, "admin");
     await openTable(page, "other_records", true);
     await page
       .locator('[data-table-name="other_records"]')
@@ -1149,6 +1079,7 @@ test("audit diffs render and search changed values while preserving full snapsho
       await removeFilter("*");
     }
     await removeFilter("Action");
+    await expect(rows).toHaveCount(2);
     await client.db.other_records!.delete!(recordId);
     await expect(rows).toHaveCount(3);
     await search.fill("aftermarker");
@@ -1167,6 +1098,7 @@ test("audit diffs render and search changed values while preserving full snapsho
 test("plain text diffs preserve lines and support both layouts", async ({
   page,
 }) => {
+  await openDashboardAs(page, "admin");
   await openTable(page, "text_versions", true);
   const table = page.locator('[data-table-name="text_versions"]');
   await expect(
