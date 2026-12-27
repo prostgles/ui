@@ -3153,6 +3153,15 @@ module.exports.onMount = ({ dbo, context }) => {
     ).toMatchObject({
       file_id: blocked.id,
     });
+    /* Backdate the pending job so crossing one minute won't trigger a socket timeout. */
+    const releaseTime = Date.now();
+    await project.sql!(
+      "UPDATE app_jobs SET created_at = $1 WHERE id = $2",
+      [
+        new Date(releaseTime - 50_000).toISOString(),
+        successfulFile.text_extraction_job_id,
+      ],
+    );
     await db.job_checks!.update!({ id: 1 }, { released: true });
     await expect
       .poll(
@@ -3192,11 +3201,6 @@ module.exports.onMount = ({ dbo, context }) => {
     ).toMatchObject({
       output: { processing_time: 0.1, timings: {} },
     });
-    /* Cross the first minute without advancing the browser past its socket timeout. */
-    await project.sql!(
-      "UPDATE app_jobs SET created_at = now() - interval '50 seconds' WHERE id = $1",
-      [successfulFile.text_extraction_job_id],
-    );
     await fileCards
       .filter({ hasText: "success.pdf" })
       .getByRole("button", { name: "Extract file text", exact: true })
@@ -3209,7 +3213,8 @@ module.exports.onMount = ({ dbo, context }) => {
     ).toBeVisible();
     await expect(durationStopwatch).toHaveText(/\d+\.\ds$/);
     const finishedDuration = await durationStopwatch.innerText();
-    await expect(queuedAge).toContainText(/\d+s ago/);
+    await page.clock.setSystemTime(releaseTime);
+    await expect(queuedAge).toContainText(/5\ds ago/);
     await page.clock.fastForward(10_000);
     await expect(queuedAge).toContainText("1min");
     await expect(durationStopwatch).toHaveText(finishedDuration);
