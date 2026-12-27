@@ -527,26 +527,23 @@ void defineAgenticWorkflow(
         ],
       );
     };
+    const reloadActivity = async () => {
+      await page.reload();
+      await openDefinition();
+      await workflowView
+        .getByRole("button", { name: "Activity", exact: true })
+        .click();
+    };
+    const activityRows = workflowView.getByTestId(
+      "AgenticWorkflow.openToolCall",
+    );
+    const activityIcon = activityRows.locator("svg path").first();
     const openActivityToolCall = async (
       tableName: string,
       expectedCount: number | undefined,
       view: "cards" | "json" | "live" = "cards",
     ) => {
-      receivedLargeToolOutput = false;
-      receivedLargeToolInput = false;
-      await page.reload();
-      await openDefinition();
-      await page
-        .getByTestId("AgenticWorkflow")
-        .getByRole("button", { name: "Activity", exact: true })
-        .click();
-      /* The timeline must not download full tool outputs before opening a call. */
-      await expect(
-        page.getByTestId("AgenticWorkflow.openToolCall"),
-      ).toBeVisible();
-      expect(receivedLargeToolOutput).toBe(false);
-      expect(receivedLargeToolInput).toBe(false);
-      await page.getByTestId("AgenticWorkflow.openToolCall").click();
+      await activityRows.click();
       const tablePopup = page.getByTestId("ToolCall");
       await expect(tablePopup).toBeVisible({ timeout: 15_000 });
       if (view === "json") {
@@ -575,6 +572,12 @@ void defineAgenticWorkflow(
       await expect(cardList.locator("#orderbycomp")).toHaveCount(0);
       return tablePopup;
     };
+    /* Only opening the call should fetch its full input and output. */
+    await reloadActivity();
+    await expect(activityRows).toBeVisible();
+    expect(receivedLargeToolOutput).toBe(false);
+    expect(receivedLargeToolInput).toBe(false);
+
     /* Insert cards retain table labels and icons while showing the submitted fields. */
     const filteredTable = await openActivityToolCall("workflow_items", 1);
     expect(receivedLargeToolOutput).toBe(true);
@@ -584,10 +587,7 @@ void defineAgenticWorkflow(
       .getAttribute("d");
     expect(configuredTableIconPath).toBeTruthy();
     for (const icon of [
-      page
-        .getByTestId("AgenticWorkflow.openToolCall")
-        .locator("svg path")
-        .first(),
+      activityIcon,
       filteredTable.getByRole("banner").locator("svg path").first(),
       filteredTable.locator(".DatabaseToolCall svg path").first(),
       workflowView
@@ -653,9 +653,6 @@ void defineAgenticWorkflow(
     await filteredTable.getByTestId("Popup.close").click();
 
     await test.step("Activity chips count full labels and combine with search", async () => {
-      const activityRows = workflowView.getByTestId(
-        "AgenticWorkflow.openToolCall",
-      );
       const activitySearch = workflowView.getByTestId("SearchList.Input");
       const insertChip = workflowView.getByRole("button", {
         name: /^db insert workflow_items \(/,
@@ -1136,7 +1133,7 @@ void defineAgenticWorkflow(
         content: [{ type: "text", text: toolErrorMessage }],
       },
     );
-    await page.getByTestId("AgenticWorkflow.openToolCall").click();
+    await activityRows.click();
     const failedToolCall = page.getByTestId("ToolCall");
     await expect(failedToolCall).toContainText(toolErrorMessage);
     await failedToolCall.getByTestId("Popup.close").click();
@@ -1152,32 +1149,15 @@ void defineAgenticWorkflow(
         "UPDATE mcp_server_tools SET icon = $1 WHERE server_name = 'db' AND name = 'insert'",
         [toolIcon],
       );
-      await page.reload();
-      await openDefinition();
-      await page
-        .getByTestId("AgenticWorkflow")
-        .getByRole("button", { name: "Activity", exact: true })
-        .click();
-      await expect(
-        page
-          .getByTestId("AgenticWorkflow.openToolCall")
-          .locator("svg path")
-          .first(),
-      ).toHaveAttribute("d", configuredTableIconPath!);
+      await reloadActivity();
+      await expect(activityIcon).toHaveAttribute("d", configuredTableIconPath!);
     }
     await sql!(
       "UPDATE mcp_server_tool_calls SET mcp_tool_name = NULL WHERE id = $1",
       [activityId],
     );
-    await expect(
-      page.getByTestId("AgenticWorkflow.openToolCall"),
-    ).toContainText("db null");
-    await expect(
-      page
-        .getByTestId("AgenticWorkflow.openToolCall")
-        .locator("svg path")
-        .first(),
-    ).toHaveAttribute("d", configuredTableIconPath!);
+    await expect(activityRows).toContainText("db null");
+    await expect(activityIcon).toHaveAttribute("d", configuredTableIconPath!);
     /* Editing running workflow inputs preserves other values and explicit clears. */
     await db.agentic_workflows!.update(
       { id: workflow.id },
