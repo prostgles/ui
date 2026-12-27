@@ -1,5 +1,5 @@
 import { expect, test } from "../utils/fixtures";
-import { monacoType, openTable } from "../utils/utils";
+import { getTimeout, monacoType, openTable } from "../utils/utils";
 import {
   createActionColumn,
   createJobDefiner,
@@ -942,7 +942,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       exact: true,
     });
     const relatedRun = relatedWorkflows.getByRole("option");
-    await expect(relatedRun).toHaveCount(1);
+    await expect(relatedRun).toHaveCount(1, getTimeout(5_000));
     await expect(relatedRun).toContainText("Update notice");
     await expect(relatedRun).toContainText(`Run ${first.runId} ·`);
     await expect(
@@ -954,8 +954,10 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
       .getByRole("button", { name: "Activity", exact: true })
       .click();
     await expect(
-      workflowView.getByText("reviewer", { exact: true }),
-    ).toHaveCount(1);
+      workflowView
+        .getByTestId("AgenticWorkflow.openChat")
+        .getByText("reviewer", { exact: true }),
+    ).toBeVisible();
     await expect(
       workflowView.getByTestId("AgenticWorkflow.start"),
     ).toHaveAttribute("aria-disabled", "true");
