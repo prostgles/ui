@@ -9,6 +9,7 @@ import type { ColumnColorMode } from "./ERDSchema";
 // import { getInitialPlacement } from "./getInitialPlacement";
 import { getInitialPlacement } from "./getInitialPlacementV2";
 import type { SchemaShape, useSchemaShapes } from "./useSchemaShapes";
+import { getShapesWithZoomedHeaders } from "./getShapesWithZoomedHeaders";
 import { useDrawHiddenSvgForNativeTextSearch } from "./useDrawHiddenSvgForNativeTextSearch";
 
 export const minScale = 0.1;
@@ -37,6 +38,7 @@ export const useDrawSchemaShapes = (
   } = props;
   const positionRef = useRef({ x: 0, y: 0 });
   const scaleRef = useRef(1);
+  const hoveredTableRef = useRef<Rectangle>();
 
   const animationRef = useRef<{
     progress: number;
@@ -50,7 +52,13 @@ export const useDrawSchemaShapes = (
       animationRef.current.startPos ??= shapesRef.current.find(
         (s) => s.type === "rectangle",
       )?.coords ?? [0, 0];
-      const res = shapesRef.current.slice(0).map((s) =>
+      animationRef.current.startedAt ||= Date.now();
+      animationRef.current.progress = Math.min(
+        1,
+        (Date.now() - animationRef.current.startedAt) /
+          animationRef.current.duration,
+      );
+      return shapesRef.current.map((s) =>
         s.type === "rectangle" ?
           {
             ...s,
@@ -62,14 +70,6 @@ export const useDrawSchemaShapes = (
           }
         : s,
       );
-      animationRef.current.startedAt =
-        animationRef.current.startedAt || Date.now();
-      animationRef.current.progress = Math.min(
-        1,
-        (Date.now() - animationRef.current.startedAt) /
-          animationRef.current.duration,
-      );
-      return res;
     }
     return shapesRef.current;
   }, [shapesRef]);
@@ -80,6 +80,7 @@ export const useDrawSchemaShapes = (
   );
   const onRenderShapes = useCallback(
     (hoveredRectangle?: Rectangle) => {
+      hoveredTableRef.current = hoveredRectangle;
       const render = () => {
         if (!canvasRef.current) {
           return;
@@ -96,7 +97,7 @@ export const useDrawSchemaShapes = (
         const canvas = canvasRef.current;
         createHiPPICanvas(canvas, w, h);
 
-        let drawnShapes = shapes.slice(0);
+        let drawnShapes = shapes;
         if (hoveredRectangle) {
           const relatedShapes: SchemaShape[] = [];
           const otherShapes: SchemaShape[] = [];
@@ -147,21 +148,26 @@ export const useDrawSchemaShapes = (
           });
           drawnShapes = [...otherShapes, ...relatedShapes];
         }
-        drawShapes(drawnShapes as ShapeV2[], canvas, {
-          scale: scaleRef.current,
-          translate: positionRef.current,
-        });
         const scale = scaleRef.current;
+        const translate = positionRef.current;
+        drawnShapes = getShapesWithZoomedHeaders(drawnShapes, {
+          scale,
+          translate,
+          width: w,
+          height: h,
+          hoveredRectangle,
+        });
+        drawShapes(drawnShapes as ShapeV2[], canvas, { scale, translate });
         const _drawn = {
           shapes: drawnShapes as ShapeV2[],
           scale3d: [scale, scale, 1] as [number, number, number],
           zoomScale: scale,
-          translate: positionRef.current,
+          translate,
         };
         canvas._drawn = _drawn;
         drawShapesOnHiddenSvg();
-        if (animationRef.current.progress < 1) {
-          requestAnimationFrame(() => onRenderShapes());
+        if (shapes.length && animationRef.current.progress < 1) {
+          requestAnimationFrame(() => onRenderShapes(hoveredTableRef.current));
         }
       };
       requestAnimationFrame(render);
@@ -207,7 +213,7 @@ export const useDrawSchemaShapes = (
           y: clamp(position.y, minPan, maxPan),
         };
       }
-      onRenderShapes();
+      onRenderShapes(hoveredTableRef.current);
     },
     [onRenderShapes, positionRef, scaleRef],
   );

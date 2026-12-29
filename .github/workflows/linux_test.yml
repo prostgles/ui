@@ -9,7 +9,7 @@ concurrency:
 jobs:
   test_linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 120
     services:
       postgres:
         image: postgis/postgis:17-3.6-alpine

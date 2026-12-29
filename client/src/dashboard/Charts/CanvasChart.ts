@@ -67,13 +67,15 @@ export type MultiLine<T = any> = ShapeBase<T> &
 
 export type LinkCardinality = "one-to-one" | "one-to-many";
 
+type LinkOffsets = { source: number; target: number };
+
 export type LinkLine<T = any> = ShapeBase<T> &
   StrokeProps & {
     type: "linkline";
     sourceId: string | number;
     targetId: string | number;
-    sourceYOffset: number;
-    targetYOffset: number;
+    yOffsets: LinkOffsets[];
+    junction: LinkOffsets | undefined;
     cardinality: LinkCardinality;
     variant?: "smooth";
   };

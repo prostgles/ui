@@ -1,6 +1,6 @@
 import { fetchNamedSVG } from "@components/SvgIcon";
 import { usePromise } from "prostgles-client";
-import { isDefined, isEmpty } from "prostgles-types";
+import type { ValidatedColumnInfo } from "prostgles-types";
 import { getCssVariableValue } from "../../Charts/TimeChart/getCssVariableValue";
 import {
   PG_OBJECT_QUERIES,
@@ -34,73 +34,69 @@ export const useFetchSchemaForDiagram = (
     const tables = dbTables;
     type FkeyConstraint = Pick<
       PGConstraint,
-      | "table_oid"
-      | "ftable_oid"
-      | "conkey"
-      | "confkey"
-      | "on_delete_action"
-      | "on_update_action"
-    >;
-    const fkeys: FkeyConstraint[] =
-      /** TODO: add on_delete/update actions to TableSchema  */
-      !sql ?
-        (() => {
-          const constraintsFromTables: FkeyConstraint[] = [];
-          const constraintMap = new Set<string>();
-          const upsertConstraint = (constraint: FkeyConstraint) => {
-            const { table_oid, ftable_oid, conkey, confkey } = constraint;
-            const key = [
-              table_oid,
-              ftable_oid,
-              ...conkey!.sort(),
-              ...confkey!.sort(),
-            ].join("-");
-            if (constraintMap.has(key)) return;
-            constraintMap.add(key);
-            constraintsFromTables.push(constraint);
-          };
-
-          tables.forEach(({ oid, columns }) => {
-            columns.forEach((col) => {
-              const refs = col.references;
-              if (refs?.length) {
-                refs.forEach(({ ftable, fcols, cols }) => {
-                  const fTable = tables.find((t) => t.name === ftable);
-                  if (!fTable) {
-                    console.warn(
-                      `Referenced table ${ftable} not found for column ${col.name}`,
-                    );
-                    return;
-                  }
-                  upsertConstraint({
-                    table_oid: oid,
-                    ftable_oid: fTable.oid,
-                    conkey: columns
-                      .map((c) =>
-                        cols.includes(c.name) ? c.ordinal_position : undefined,
-                      )
-                      .filter(isDefined),
-                    confkey: fTable.columns
-                      .map((c) =>
-                        fcols.includes(c.name) ? c.ordinal_position : undefined,
-                      )
-                      .filter(isDefined),
-                    on_delete_action: "NO ACTION",
-                    on_update_action: "NO ACTION",
-                  });
-                });
-              }
+      "table_oid" | "ftable_oid" | "on_delete_action" | "on_update_action"
+    > & {
+      columnPairs: {
+        source: ValidatedColumnInfo | undefined;
+        target: ValidatedColumnInfo | undefined;
+      }[];
+    };
+    const fkeys: FkeyConstraint[] = [];
+    /* Resolve both columns at the same constraint index, even for partial schemas. */
+    if (sql) {
+      const constraints = (await sql(
+        PG_OBJECT_QUERIES.constraints.sql,
+        {},
+        { returnType: "rows" },
+      )) as (typeof PG_OBJECT_QUERIES.constraints.type)[];
+      const columnsByTable = new Map(tables.map((t) => [t.oid, t.columns]));
+      for (const constraint of constraints) {
+        const { contype, table_oid, ftable_oid, conkey, confkey } = constraint;
+        if (contype !== "f" || !ftable_oid || !conkey || !confkey) {
+          continue;
+        }
+        const source = columnsByTable.get(ftable_oid);
+        const target = columnsByTable.get(table_oid);
+        fkeys.push({
+          ...constraint,
+          columnPairs: conkey.map((key, index) => ({
+            source: source?.find((c) => c.ordinal_position === confkey[index]),
+            target: target?.find((c) => c.ordinal_position === key),
+          })),
+        });
+      }
+    } else {
+      /* Each participating column carries the same reference. */
+      const seen = new Set<string>();
+      for (const { oid, columns } of tables) {
+        for (const column of columns) {
+          for (const { ftable, fcols, cols } of column.references ?? []) {
+            const key = JSON.stringify([oid, ftable, cols, fcols]);
+            if (seen.has(key)) {
+              continue;
+            }
+            seen.add(key);
+            const source = tables.find((t) => t.name === ftable);
+            if (!source) {
+              console.warn(
+                `Referenced table ${ftable} not found for column ${column.name}`,
+              );
+              continue;
+            }
+            fkeys.push({
+              table_oid: oid,
+              ftable_oid: source.oid,
+              columnPairs: cols.map((name, index) => ({
+                source: source.columns.find((c) => c.name === fcols[index]),
+                target: columns.find((c) => c.name === name),
+              })),
+              on_delete_action: "NO ACTION",
+              on_update_action: "NO ACTION",
             });
-          });
-          return constraintsFromTables;
-        })()
-      : (
-          (await sql(
-            PG_OBJECT_QUERIES.constraints.sql,
-            {},
-            { returnType: "rows" },
-          )) as (typeof PG_OBJECT_QUERIES.constraints.type)[]
-        ).filter((c) => c.contype === "f");
+          }
+        }
+      }
+    }
     const defaultIconColor = getCssVariableValue("--text-2");
     const columnConstraintIcons = {
       pkey: await fetchSVGImage("Key", defaultIconColor),
@@ -124,20 +120,7 @@ export const useFetchSchemaForDiagram = (
         references: getRefs(t.oid, "references"),
         referencedBy: getRefs(t.oid, "referencedBy"),
       }))
-      .map((t, i, tablesWithRefs) => ({
-        ...t,
-        referenceType:
-          t.references.length ? ("linked" as const)
-          : t.referencedBy.length ? ("root" as const)
-          : ("orphan" as const),
-        nextReferencedBy: tablesWithRefs
-          .filter((lt) => t.referencedBy.includes(lt.oid))
-          .flatMap((lt) => lt.referencedBy),
-      }))
-      .sort((a, b) => {
-        const mostReferenced = b.referencedBy.length - a.referencedBy.length;
-        return mostReferenced;
-      });
+      .sort((a, b) => b.referencedBy.length - a.referencedBy.length);
 
     const colors = COLOR_PALETTE.slice(0);
     const schemaColorMap = new Map<string, string>();
@@ -156,10 +139,11 @@ export const useFetchSchemaForDiagram = (
         : t.references.length || t.referencedBy.length ? colors.shift()
         : undefined,
     }));
-    const allTables = await Promise.all(
+    const tablesWithPositions = await Promise.all(
       allTablesWithRootColor.map(async (t) => {
         return {
           ...t,
+          position: dbConf.table_schema_positions?.[t.name],
           iconImage:
             !t.icon ? undefined : (
               await fetchSVGImage(
@@ -172,80 +156,6 @@ export const useFetchSchemaForDiagram = (
         };
       }),
     );
-
-    const topRootTables = allTables
-      .filter((t) => t.referenceType === "root")
-      .sort((a, b) => {
-        const mostReferenced =
-          b.nextReferencedBy.length - a.nextReferencedBy.length;
-        return mostReferenced;
-      });
-    const topLinkedTables = allTables
-      .filter((t) => t.referenceType === "linked")
-      .sort((a, b) => {
-        const mostReferenced =
-          b.nextReferencedBy.length +
-          b.referencedBy.length -
-          (a.nextReferencedBy.length + a.referencedBy.length);
-        return mostReferenced;
-      });
-    const getNextTables = (prevColTableOid: number) => {
-      const result = topLinkedTables.slice(0, 0);
-      const indexesToRemove: number[] = [];
-      topLinkedTables.forEach((t, i) => {
-        if (!t.references.includes(prevColTableOid)) return;
-        result.push(t);
-        indexesToRemove.push(i);
-      });
-      indexesToRemove.reverse().forEach((i) => {
-        topLinkedTables.splice(i, 1);
-      });
-      return result;
-    };
-    const schemaColumns = [topRootTables];
-    while (topLinkedTables.length) {
-      const prevColTables = schemaColumns.at(-1);
-      if (!prevColTables) break;
-      const nextTables = prevColTables.flatMap((t) => getNextTables(t.oid));
-      schemaColumns.push(nextTables);
-    }
-
-    schemaColumns.push(allTables.filter((t) => t.referenceType === "orphan"));
-
-    const INITIAL_CHART_MAX_HEIGHT = 3000;
-    let tablePositions = dbConf.table_schema_positions ?? {};
-
-    if (isEmpty(tablePositions)) {
-      let x = 0;
-      let y = 0;
-      /**
-       * Place in columns. If the column is too tall, move to next column.
-       */
-      schemaColumns.forEach((colTables) => {
-        y = 0;
-        const colTablePositions = colTables.reduce((acc, t) => {
-          y += 300;
-          if (y > INITIAL_CHART_MAX_HEIGHT) {
-            y = 0;
-            x += 300;
-          }
-          return {
-            ...acc,
-            [t.name]: { x, y },
-          };
-        }, {});
-        x += 300;
-        tablePositions = {
-          ...tablePositions,
-          ...colTablePositions,
-        };
-      });
-    }
-
-    const tablesWithPositions = allTables.map((t) => ({
-      ...t,
-      position: tablePositions[t.name],
-    }));
 
     return {
       tablesWithPositions,
