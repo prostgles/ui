@@ -393,7 +393,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import type { TableConfig } from "@prostgles/app";
     export const tasksTableConfig = {
-      columns: { id: "integer PRIMARY KEY", job_id: "uuid" },
+      columns: { id: "integer PRIMARY KEY", job_id: "uuid REFERENCES prostgles_jobs(id)" },
     } satisfies TableConfig[string];
   `,
   );
@@ -475,7 +475,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     import { defineJob } from "./defineJob";
     export const processTaskJob = defineJob({
       display: { title: "Process task" },
-      trigger: { type: "row", table: "tasks", on: ["insert"], jobIdColumn: "job_id" },
+      type: "row", table: "tasks", on: { insert: true }, jobIdColumn: "job_id",
       params: { message: { jsonbSchema: { type: "string" }, default: "Ready" } },
       run: async ({ row, params, context }) => {
         await context.serviceManager.getServiceWithRetries("myService");
@@ -489,7 +489,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     `
     import { defineJob } from "../defineJob";
     export const nightlyCleanupJob = defineJob({
-      trigger: { type: "schedule", cron: "0 0 * * *" },
+      type: "schedule", cron: "0 0 * * *",
       retention: "forever",
       run: () => Promise.resolve("cleaned"),
     });
@@ -537,14 +537,14 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     import type { workflows } from "../workflows/workflows";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
     const defineJob = createWorkflowJobDefiner<DBGeneratedSchema, typeof workflows>();
-    const trigger = { type: "row", table: "tasks", on: ["insert"] } satisfies import("prostgles-server").RowTrigger<DBGeneratedSchema, "tasks">;
-    defineJob({ trigger, workflow: { key: "processTask", getInput: ({ row }) => ({ title: String(row.id) }) } });
+    const trigger = { type: "row", table: "tasks", on: { insert: true } } satisfies import("prostgles-server").RowTrigger<DBGeneratedSchema, "tasks">;
+    defineJob({ ...trigger, workflow: { key: "processTask", getInput: ({ row }) => ({ title: String(row.id) }) } });
     /* @ts-expect-error The monthly workflow requires a numeric month. */
-    defineJob({ trigger, workflow: { key: "monthly", getInput: () => ({ title: "May" }) } });
+    defineJob({ ...trigger, workflow: { key: "monthly", getInput: () => ({ title: "May" }) } });
     /* @ts-expect-error Workflow inputs reject unknown fields alongside valid ones. */
-    defineJob({ trigger, workflow: { key: "processTask", getInput: () => ({ title: "Run", extra: true }) } });
+    defineJob({ ...trigger, workflow: { key: "processTask", getInput: () => ({ title: "Run", extra: true }) } });
     /* @ts-expect-error A defaulted enum still restricts supplied values. */
-    defineJob({ trigger, workflow: { key: "processTask", getInput: () => ({ title: "Run", priority: "later" }) } });
+    defineJob({ ...trigger, workflow: { key: "processTask", getInput: () => ({ title: "Run", priority: "later" }) } });
   `,
   );
   writeModule(
@@ -583,6 +583,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     const display: FunctionOptions = { title: "Task" };
     const jobDisplay: FunctionOptions = { output: "jobId" };
     const showJob = Boolean(process.env.SHOW_JOB);
+    const conditionalDisplay: FunctionOptions = { output: showJob ? "jobId" : undefined };
     const queue = defineFunction({
       display: { output: showJob ? "jobId" : undefined },
       run: () => ({ jobId: null, skipped: true }),
@@ -597,6 +598,9 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     });
     /* @ts-expect-error A conditional job display still requires a valid job ID. */
     defineFunction({ display: { output: showJob ? "jobId" : undefined }, run: () => ({ jobId: 123 }) });
+    defineFunction({ display: conditionalDisplay, run: () => ({ jobId: null }) });
+    /* @ts-expect-error A separately declared conditional display keeps the job result contract. */
+    defineFunction({ display: conditionalDisplay, run: () => ({ jobId: 123 }) });
     /* @ts-expect-error Spreading a checked function cannot change its result contract. */
     defineConfig()({ functions: { group: { userFilter: {}, functions: { queue: { ...queue, run: () => 42 } } } } });
     /* @ts-expect-error A display override must match the original run result. */
@@ -612,21 +616,23 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
   writeModule(
     "functions/task.functions.ts",
     `
-    import { createFunctionsDefinerWithContext, createJobControlFunctionDefiner, defineFunction, type ProstglesContext } from "@prostgles/app";
+    import { createFunctionsDefinerWithContext, createJobControlFunctionDefiner, defineFunction, type FunctionOptions, type ProstglesContext } from "@prostgles/app";
     import type { DBGeneratedSchema } from "../../generated/DBGeneratedSchema";
     import type { services } from "../services/services";
     import { processTaskJob } from "../jobs/processTask.job";
     const defineFunctions = createFunctionsDefinerWithContext<DBGeneratedSchema, ProstglesContext<typeof services>>();
     const defineJobControl = createJobControlFunctionDefiner<DBGeneratedSchema, ProstglesContext<typeof services>>()({ processTask: processTaskJob });
+    const loadDisplay: FunctionOptions = { title: "Load task", showInTableHeader: ["tasks"] };
+    const processDisplay: FunctionOptions = { title: "Start task", action: { defaultValue: { icon: "Play" } } };
     export const taskFunctions = defineFunctions({
       load: defineFunction({
-        input: { id: "number" },
-        display: { title: "Load task", showInTableHeader: ["tasks"] },
+        inputSchema: { id: "number" },
+        display: loadDisplay,
         run: ({ id }, { dbo }) => dbo.tasks.findOne({ id }),
       }),
       process: defineJobControl({
         jobName: "processTask", operation: "startOrRetry",
-        display: { title: "Start task", action: { defaultValue: { icon: "Play" } } },
+        display: processDisplay,
         run: ({ row }) => { row.id.toFixed(); },
       }),
     });
@@ -640,6 +646,13 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     defineFunction({ unrestrictedDbAccess: true, display: { output: "jobId" }, run: () => Promise.resolve({ jobId: 1 }) });
     /* @ts-expect-error Job controls use the same display options. */
     defineJobControl({ jobName: "processTask", operation: "cancel", display: { title: 42 } });
+    defineJobControl({ jobName: "processTask", operation: "cancel", display: { action: { mustConfirm: true } } });
+    /* @ts-expect-error Only ordinary actions support runImmediately. */
+    defineJobControl({ jobName: "processTask", operation: "cancel", display: { action: { runImmediately: false } } });
+    /* @ts-expect-error Only job controls support mustConfirm. */
+    defineFunction({ display: { action: { mustConfirm: true } }, run: () => "ok" });
+    /* @ts-expect-error Related actions require a table referencing tasks. */
+    defineJobControl({ jobName: "processTask", operation: "cancel", display: { showOnRelatedRows: [{ table: "missing_table" }] } });
   `,
   );
   writeModule(
@@ -876,7 +889,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     ["services/broken.service.ts", "export const brokenService = {};"],
     [
       "jobs/broken.job.ts",
-      `export const brokenJob = { trigger: { type: "manual" }, retention: "forever", run: 42 };`,
+      `export const brokenJob = { type: "manual", retention: "forever", run: 42 };`,
     ],
     ["jobs/wrong.job.ts", `export const otherJob = {};`],
     ["jobs/default.job.ts", "export default {};"],
@@ -894,7 +907,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
     [
       "jobs/unknown.job.ts",
       `export const unknownJob = {
-        trigger: { type: "row" as const, table: "missing_table" as const, on: [] },
+        type: "row" as const, table: "missing_table" as const,
         run: () => Promise.resolve("unknown table"),
       };`,
     ],
@@ -902,7 +915,7 @@ test("CLI semantic modules validate table configs, options and hooks, jobs, work
       "jobs/jobs.ts",
       `import { processTaskJob } from "./processTask.job";
       export const jobs = {
-        inline: { trigger: { type: "manual" }, retention: "forever", run: () => Promise.resolve("inline") },
+        inline: { type: "manual", retention: "forever", run: () => Promise.resolve("inline") },
         other: processTaskJob, ...{ processTask: processTaskJob },
       };`,
     ],
@@ -2556,7 +2569,7 @@ test("runs a generated config project with temporary databases and Docker Compos
              userFilter: {},
              functions: {
                extract: defineFunction({
-                 input: { text: "string" },
+                 inputSchema: { text: "string" },
                  run: async ({ text }, ctx) => {
                    const data = await ctx.context.startAgent({
                      prompt: "Extract a summary",

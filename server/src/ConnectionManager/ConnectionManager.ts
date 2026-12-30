@@ -14,6 +14,7 @@ import type { SubscriptionHandler } from "prostgles-types";
 import { isDefined } from "prostgles-types";
 import type { DefaultEventsMap, Server } from "socket.io";
 import type { SUser } from "../authConfig/sessionUtils";
+import type { getIPPolicy } from "../authConfig/onUseOrSocketConnected";
 import { getDbConnection } from "../connectionUtils/testDBConnection";
 import { getConnectionPublish } from "../connectionPublish/getConnectionPublish";
 import { getDataPath } from "../electronConfig";
@@ -121,10 +122,6 @@ export class ConnectionManager {
   dbs?: DBS;
   db?: DB;
   connections?: Connections[];
-  database_configs?: (DatabaseConfigs & {
-    connections: Pick<DBSSchema["connections"], "id">[];
-    access_control_user_types: DBSSchema["access_control_user_types"][];
-  })[];
 
   constructor(
     http: httpServer,
@@ -139,6 +136,7 @@ export class ConnectionManager {
     string,
     ReturnType<typeof createHttpServer> & {
       connectionId: string;
+      ipPolicy: ReturnType<typeof getIPPolicy>;
       config: {
         port: number | null;
         socketPath: string;
@@ -528,7 +526,7 @@ export class ConnectionManager {
       const { config } = await getHotReloadConfigs({
         connectionManager: this,
         connection: con,
-        databaseConfig,
+        resolvedConfig: resolveDatabaseConfig(databaseConfig),
         stateDatabaseConfig,
         dbs,
         _dbs: db,

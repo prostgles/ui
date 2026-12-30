@@ -48,7 +48,7 @@ test("MCP proxy starts lazily without retaining the initiating execution", async
     module.exports.functions = {
       admin: { userFilter: { type: "admin" }, functions: {
         inspectProxy: {
-          input: { execution: "string" },
+          inputSchema: { execution: "string" },
           run: ({ execution }, { user }) => executionStorage.run(execution, async () => {
             const wasStarted = !!getDockerMCPServerProxy();
             const proxy = await getOrCreateDockerMCPServerProxy();
@@ -98,7 +98,11 @@ test("MCP proxy starts lazily without retaining the initiating execution", async
 
 test("workflow jobs accept every job trigger and preserve typed controls", () => {
   type NoticeSchema = {
-    notices: { columns: { id: number; job_id: string | null } };
+    notices: {
+      columns: { id: number; job_id: string | null };
+      referencedBy: { comments: ["notice_id"] };
+    };
+    comments: { columns: { notice_id: number } };
   };
   type NoticeJobs = NonNullable<
     SchemaConfig<NoticeSchema>["jobs"]
@@ -109,7 +113,7 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   >();
   const definitions = {
     ordinary: createJobDefiner<NoticeSchema, ProstglesContext>()({
-      trigger: { type: "manual" },
+      type: "manual",
       retention: "forever",
       run: async ({ context }) => {
         /* @ts-expect-error Ordinary job handlers must declare workflows through createWorkflowJobDefiner. */
@@ -117,7 +121,9 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
       },
     }),
     update: defineJob({
-      trigger: { type: "row", table: "notices", on: [], jobIdColumn: "job_id" },
+      type: "row",
+      table: "notices",
+      jobIdColumn: "job_id",
       onConflict: "reject",
       runAs: "owner",
       params: { title: { jsonbSchema: { type: "string" }, default: "" } },
@@ -127,12 +133,13 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
       },
     }),
     preview: defineJob({
-      trigger: { type: "manual" },
+      type: "manual",
       retention: "forever",
       workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
     }),
     scheduled: defineJob({
-      trigger: { type: "schedule", cron: "0 8 * * *" },
+      type: "schedule",
+      cron: "0 8 * * *",
       runAs: { userId: randomUUID() },
       retention: "forever",
       workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
@@ -144,7 +151,8 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
   void (ordinaryOwner satisfies NoticeJobs[string]);
   /* @ts-expect-error Scheduled workflows have no caller to inherit. */
   defineJob({
-    trigger: { type: "schedule", cron: "0 8 * * *" },
+    type: "schedule",
+    cron: "0 8 * * *",
     retention: "forever",
     workflow: { key: "updateNotice", getInput: () => ({ id: 1 }) },
   });
@@ -155,12 +163,16 @@ test("workflow jobs accept every job trigger and preserve typed controls", () =>
     NoticeSchema,
     ProstglesContext
   >()(definitions);
-  expect(
-    control({ jobName: "preview", operation: "startOrRetry" }).jobControl,
-  ).toMatchObject({ jobName: "preview" });
-  expect(
-    control({ jobName: "update", operation: "startOrRetry" }).jobControl,
-  ).toMatchObject({ jobName: "update", triggerRowArgName: "row" });
+  for (const jobName of ["preview", "update"] as const) {
+    const options = { jobName, operation: "startOrRetry" } as const;
+    expect(control(options).jobControl).toEqual(options);
+  }
+  const relatedControl = control({
+    jobName: "update",
+    operation: "cancel",
+    display: { showOnRelatedRows: [{ table: "comments" }] },
+  });
+  expect(relatedControl.inputSchema.row.table).toBe("notices");
 });
 
 test("workflows inherit the job user and ordinary jobs cannot start workflows indirectly", async () => {
@@ -220,7 +232,7 @@ const defineJob = createWorkflowJobDefiner();
 const runAs = { userId: ${JSON.stringify(userId)} };
 const workflow = { key: "heartbeat", autoApproveAllTools: true, getInput: () => ({}) };
 const manualCheck = defineJob({
-  trigger: { type: "manual" }, retention: "forever", runAs: "owner", workflow,
+  type: "manual", retention: "forever", runAs: "owner", workflow,
 });
 let startHeartbeat;
 module.exports.functions = { admin: { userFilter: { type: "admin" }, functions: {
@@ -233,11 +245,11 @@ module.exports.functions = { admin: { userFilter: { type: "admin" }, functions: 
 } } };
 module.exports.jobs = { definitions: {
   indirect: {
-    trigger: { type: "manual" }, retention: "forever", runAs: "user",
+    type: "manual", retention: "forever", runAs: "user",
     run: () => startHeartbeat(),
   },
   check: defineJob({
-    trigger: { type: "schedule", cron: "* * * * *" }, retention: "forever", runAs, workflow,
+    type: "schedule", cron: "* * * * *", retention: "forever", runAs, workflow,
   }),
   manualCheck,
   callerCheck: { ...manualCheck, runAs: "user" },
@@ -498,7 +510,7 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
         } },
         runWorkflow: {
           display: { title: "Run notice workflow" },
-          input: {
+          inputSchema: {
             id: { type: "ValueLookup", table: "notices", column: "id" },
             title: "string", delay: "number",
           },
@@ -511,14 +523,14 @@ test("CLI workflows persist before execution, isolate runs and save validated Ty
     module.exports.jobs = { definitions: {
       processNotice: defineWorkflowJob({
         display: { title: "Process notice" },
-        trigger: { type: "row", table: "notices", on: ["update"], columns: ["requested_title"], jobIdColumn: "job_id" },
+        type: "row", table: "notices", on: { update: ["requested_title"] }, jobIdColumn: "job_id",
         workflow: {
           key: "updateNotice",
           getInput: ({ row }) => ({ id: row.id, title: row.requested_title, delay: 0 }),
         },
       }),
       previewNotice: defineWorkflowJob({
-        trigger: { type: "manual" }, retention: "forever",
+        type: "manual", retention: "forever",
         workflow: { key: "updateNotice", getInput: () => ({ id: 1, title: "preview", delay: 30_000 }) },
       }),
     } };

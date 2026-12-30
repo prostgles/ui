@@ -27,7 +27,7 @@ export const getTables = (
     const foreignKeyJoins = getJoinedTables(schemaTables, t.name, db);
     const result = {
       ...t,
-      ...getColumnConfigsWithDefaultActions(t, methods),
+      ...getColumnConfigsWithDefaultActions(t, methods, schemaTables),
       ...foreignKeyJoins,
       joinOptions:
         joins ?

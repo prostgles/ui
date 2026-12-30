@@ -8,12 +8,12 @@ import {
 } from "@common/ColumnConfig/cardLayout";
 import { getSectionedCardColumns } from "./getSectionedCardColumns";
 
-export const getTableCardColumns = <
-  Column extends Pick<
-    ColumnConfigWithInfo,
-    "name" | "show" | "idx" | "nested" | "defaultConfig" | "format" | "info"
-  >,
->(
+type CardColumn = Pick<
+  ColumnConfigWithInfo,
+  "name" | "show" | "idx" | "nested" | "defaultConfig" | "format" | "info"
+>;
+
+export const getTableCardColumns = <Column extends CardColumn>(
   table: Pick<DBSchemaTableWJoins, "card" | "columns">,
   columns: Column[],
   cardMode: CardMode = "summary",
@@ -58,10 +58,13 @@ export const getTableCardColumns = <
         .filter(isDefined),
     ]),
   );
-  const summaryColumns = orderedColumns.filter(
-    (column, index) =>
-      index + missingHeaderCount < 10 || !!getColumnActions(column),
-  );
+  let summaryFieldCount = missingHeaderCount;
+  const summaryColumns = orderedColumns.filter((column) => {
+    if (isActionColumn(column)) {
+      return true;
+    }
+    return summaryFieldCount++ < 10;
+  });
   const resolvedCard =
     card && hasCardFieldLists(card) ? card : (
       {
@@ -90,6 +93,14 @@ export const getTableCardColumns = <
       cardMode,
     }),
   };
+};
+
+const isActionColumn = (column: CardColumn): boolean => {
+  if (!column.nested) {
+    return !!getColumnActions(column);
+  }
+  const visibleChildren = column.nested.columns.filter((child) => child.show);
+  return visibleChildren.length > 0 && visibleChildren.every(isActionColumn);
 };
 
 export const getCardSubHeaderNames = (card: DBSchemaTableWJoins["card"]) =>

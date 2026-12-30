@@ -8,7 +8,7 @@ import { loadGeneratedWorkspaces } from "./loadGeneratedWorkspaces";
 export const { loadGeneratedWorkspaces: loadGeneratedWorkspacesFunction } =
   defineFunctionGroupFunctions({
     loadGeneratedWorkspaces: defineFunction({
-      input: {
+      inputSchema: {
         connectionId: "string",
         workspaces: { arrayOf: "any" },
         toolUseId: { type: "string", optional: true },

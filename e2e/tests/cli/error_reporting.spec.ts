@@ -147,7 +147,7 @@ export const run = (): never => {
     };
     module.exports.jobs = { definitions: {
       failingJob: {
-        trigger: { type: "manual" },
+        type: "manual",
         retention: "forever",
         run: require("./src/jobs/orders").run,
       },

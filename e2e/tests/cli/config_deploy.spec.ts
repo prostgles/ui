@@ -1034,7 +1034,7 @@ module.exports.onMount = async ({ dbo }) => {
 };
 module.exports.functions = {
   admins: { userFilter: { type: "admin" }, functions: {
-    observeLifecycle: { input: { connectionId: "string" }, run: ({ connectionId }) => {
+    observeLifecycle: { inputSchema: { connectionId: "string" }, run: ({ connectionId }) => {
       const runtime = ${JSON.stringify(join(serverDirectory, "dist/server/src"))};
       const { connectionManager } = require(runtime + "/index");
       const { prgl } = connectionManager.getConnectionStartedInstance(connectionId);
@@ -1055,7 +1055,7 @@ module.exports.functions = {
         return destroy();
       };
     } },
-    lifecycleStatus: { input: {}, run: () => stats }
+    lifecycleStatus: { inputSchema: {}, run: () => stats }
   } }
 };`;
   writeFileSync(join(configPath, "index.js"), source);
@@ -1251,11 +1251,11 @@ test("CLI permission sync preserves shared connections, workspaces and source fu
     `
 module.exports.functions = {
   members: { userFilter: { type: "default" }, functions: {
-    sourceFunction: { input: {}, run: () => 42 },
-    attemptSharedDashboardReset: { input: {}, run: (_input, { context }) => context.resetSharedWorkspaces() }
+    sourceFunction: { inputSchema: {}, run: () => 42 },
+    attemptSharedDashboardReset: { inputSchema: {}, run: (_input, { context }) => context.resetSharedWorkspaces() }
   } },
   admins: { userFilter: { type: "admin" }, functions: {
-    syncSampleSchema: { input: { connectionId: "string" }, run: ({ connectionId }) => {
+    syncSampleSchema: { inputSchema: { connectionId: "string" }, run: ({ connectionId }) => {
       const runtime = ${JSON.stringify(join(serverDirectory, "dist/server/src"))};
       const { syncSchemaConfig } = require(runtime + "/ConnectionManager/syncSchemaConfig");
       const { statePrgl } = require(runtime + "/init/startProstgles");
@@ -2291,7 +2291,7 @@ const defineFunctions = createFunctionsDefinerWithContext<
 
 export const inferredFunctions = defineFunctions({
   cliFunction: defineFunction({
-    input: { message: "string" },
+    inputSchema: { message: "string" },
     run: ({ message }, { context, dbo }) => {
       message satisfies string;
       void context.serviceManager.getServiceWithRetries("myService");

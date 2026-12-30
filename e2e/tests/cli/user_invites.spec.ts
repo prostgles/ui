@@ -196,7 +196,7 @@ test("CLI auth providers enable connection-scoped invitations for synced users",
     expect(projectAdmin.methodSchema?.inviteUser?.function_options).toEqual(
       stateAdmin.methodSchema?.inviteUser?.function_options,
     );
-    expect(projectAdmin.methodSchema?.inviteUser?.input).toMatchObject({
+    expect(projectAdmin.methodSchema?.inviteUser?.inputSchema).toMatchObject({
       userType: {
         enum: ["connection_reader", "connection_sql"],
         title: "User type",

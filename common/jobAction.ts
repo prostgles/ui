@@ -1,20 +1,14 @@
 import type {
   AnyObject,
-  ClientServerFunction,
   DBSchemaTable,
+  JobControl,
   JobControlBinding,
   JobControlOperation,
   JobRecord,
   JSONB,
 } from "prostgles-types";
-import {
-  getFunctionInputVariants,
-  getJobControlInputOperations,
-  getKeys,
-  omitKeys,
-} from "prostgles-types";
+import { getKeys } from "prostgles-types";
 import type { ActionButtonState } from "./actionColumn";
-import type { FunctionOptions } from "./functionOptions";
 
 /** Optional output.summary shown on a successful job. */
 export const jobSummarySchema = {
@@ -35,9 +29,12 @@ type JobAction = JobLabels & JobControlBinding;
 
 export const getJobControlLabel = (
   operation: JobControlOperation,
-  labels: JobLabels | undefined,
+  job: JobAction | undefined,
   confirmationText?: string,
 ) => {
+  /* Combined controls use their custom labels for start/retry only. */
+  const labels =
+    operation === "startOrRetry" || getSingleJobOperation(job) ? job : undefined;
   if (operation === "cancel") {
     return labels?.runningText ?? "Cancel";
   }
@@ -80,17 +77,21 @@ export const getJobActionValue = (
   operation?: JobControlOperation,
   confirmationText?: string,
 ): JobActionValue => {
-  if (!options?.triggerRowArgName) {
+  if (!options?.sourceRow) {
     return {};
   }
-  const job: JobActionRow | undefined =
-    queryRow[getJobActionValueKey(options)]?.[0];
+  const job = getLinkedJobRun(options, queryRow);
   /* Only a null job ID confirms that the row has no run. */
-  if (!job && row?.[options.rowJobIdColumn] !== null) {
+  if (!job && row?.[options.sourceRow.jobIdColumn] !== null) {
     return { disabledInfo: jobDetailsUnavailable };
   }
   return getJobRunActionValue(options, job, operation, confirmationText);
 };
+
+export const getLinkedJobRun = (
+  job: JobControlBinding,
+  queryRow: AnyObject,
+): JobActionRow | undefined => queryRow[getJobActionValueKey(job)]?.[0];
 
 export const getJobRunActionValue = (
   options: JobAction | undefined,
@@ -156,53 +157,18 @@ export const getJobRunActionValue = (
   };
 };
 
-export const getJobControlMethods = (
-  method: ClientServerFunction,
-): ClientServerFunction[] => {
-  const job = method.jobControl;
-  if (!job || !method.input) return [method];
-  const variants = getFunctionInputVariants(method.input);
-  if (!variants.some(getJobControlInputOperations)) return [method];
-  const { operations } = job;
-  const options = method.function_options as FunctionOptions | undefined;
-  return getKeys(operations).flatMap((operation) => {
-    const allowedStatuses = operations[operation];
-    const fields = variants.find((fields) =>
-      getJobControlInputOperations(fields)?.includes(operation),
-    );
-    if (!allowedStatuses || !fields) return [];
-    return [
-      {
-        ...method,
-        ...(operation !== "startOrRetry" &&
-          options?.action?.job && {
-            function_options: {
-              ...options,
-              action: { ...options.action, job: undefined },
-            },
-          }),
-        input: omitKeys(fields, ["operation"]),
-        jobControl: {
-          ...job,
-          operations: { [operation]: allowedStatuses },
-        },
-        run: (args?: Record<string, unknown>) =>
-          method.run({ ...args, operation }),
-      },
-    ];
-  });
-};
+export const getJobControlForStatus = <Control extends JobControl>(
+  controls: Control[],
+  status: JobRecord["status"] | undefined,
+) =>
+  controls.find(({ operation, statuses }) =>
+    status ? statuses.includes(status) : operation === "startOrRetry",
+  );
 
-export const getJobTableActionName = ({
-  methodName,
-  operation,
-}: {
-  methodName: string;
-  operation: JobControlOperation;
-}) => `${methodName}_${operation}_byJobId`;
-
-export const getSingleJobOperation = (job: JobControlBinding | undefined) => {
-  if (!job) return;
+const getSingleJobOperation = (job: JobControlBinding | undefined) => {
+  if (!job) {
+    return;
+  }
   const [operation, secondOperation] = getKeys(job.operations);
   return secondOperation ? undefined : operation;
 };
@@ -210,6 +176,6 @@ export const getSingleJobOperation = (job: JobControlBinding | undefined) => {
 /* Every control for the same job link shares one lookup, across action columns. */
 export const getJobActionValueKey = ({
   jobsTableName,
-  rowJobIdColumn,
+  sourceRow,
 }: JobControlBinding) =>
-  `__job_${JSON.stringify([jobsTableName, rowJobIdColumn])}`;
+  `__job_${JSON.stringify([jobsTableName, sourceRow?.jobIdColumn])}`;

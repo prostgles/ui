@@ -14,7 +14,7 @@ import type { ClientSocketWithCachedData } from "prostgles-server/dist/DboBuilde
 import { getErrorAsObject } from "prostgles-server/dist/DboBuilder/dboBuilderUtils";
 import { getIsSuperUser, type DB } from "prostgles-server/dist/Prostgles";
 import type { InitResult } from "prostgles-server/dist/initProstgles";
-import { defineJoin, pickKeys, type AnyObject } from "prostgles-types";
+import { defineJoin, getKeys, pickKeys, type AnyObject } from "prostgles-types";
 import { addLog } from "../Logger";
 import { reportJobUserForeignKeyError } from "../Plugins/reportJobUserForeignKeyError";
 import type { SUser } from "../authConfig/sessionUtils";
@@ -30,6 +30,7 @@ import { getConnectionOnReady } from "./connectionOnReady";
 import { getConnectionPublish } from "../connectionPublish/getConnectionPublish";
 import { getConnectionSocketPath } from "./getConnectionSocketPath";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
+import { resolveDatabaseConfig } from "./getSchemaConfig";
 import { getCliTableConfigMigrations } from "../cli/getCliTableConfigMigrations";
 import { syncSchemaConfigResources } from "./syncSchemaConfigResources";
 import { getStartAgenticWorkflow } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/getStartAgenticWorkflow";
@@ -75,16 +76,17 @@ export const startConnection = async function (
       socketUrl: undefined,
     };
   }
-  const databaseConfig = await dbs.database_configs.findOne({
+  const configsAtStart = this.dbConfigs;
+  const initialDatabaseConfig = await dbs.database_configs.findOne({
     $existsJoined: { connections: { id: connection.id } },
   });
-  if (!databaseConfig) {
+  if (!initialDatabaseConfig) {
     throw "databaseConfig not found";
   }
-  const stateDatabaseConfig = await dbs.database_configs.findOne({
+  const initialStateConfig = await dbs.database_configs.findOne({
     $existsJoined: { connections: { is_state_db: true } },
   });
-  if (!stateDatabaseConfig) {
+  if (!initialStateConfig) {
     throw "State database config not found";
   }
 
@@ -154,6 +156,19 @@ export const startConnection = async function (
           await this.cleanupOnMount(prglInstance);
           await prglInstance.prgl.destroy();
         }
+        /* Config notifications during connection setup or teardown can supersede either read. */
+        const latestConfig = (initial: DBSSchema["database_configs"]) => {
+          if (this.dbConfigs === configsAtStart) {
+            return initial;
+          }
+          const latest = this.dbConfigs.find(({ id }) => id === initial.id);
+          /* The subscription omits layout fields and includes joined rows. */
+          return latest ?
+              { ...initial, ...pickKeys(latest, getKeys(initial)) }
+            : initial;
+        };
+        const databaseConfig = latestConfig(initialDatabaseConfig);
+        const stateDatabaseConfig = latestConfig(initialStateConfig);
         const {
           config: hotReloadConfig,
           connectionServers: { ioConnection, app },
@@ -161,7 +176,7 @@ export const startConnection = async function (
         } = await getHotReloadConfigs({
           connectionManager: this,
           connection,
-          databaseConfig,
+          resolvedConfig: resolveDatabaseConfig(databaseConfig),
           stateDatabaseConfig,
           _dbs,
           dbs,

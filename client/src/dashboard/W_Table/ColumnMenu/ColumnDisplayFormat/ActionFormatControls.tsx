@@ -5,9 +5,8 @@ import { Select } from "@components/Select/Select";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import type { DBSchemaTable } from "prostgles-types";
 import React from "react";
-import { getRowActionFunctions } from "../../../ActionPopup/getJobActionFunctions";
-import { resolveActionFunction } from "@common/resolveActionFunction";
-import { getFunctionOptions } from "@common/functionOptions";
+import { getRowActionChoices } from "../../../ActionPopup/getLinkedJobControls";
+import { getActionButtonOptions } from "./getActionButtonState";
 import { SwitchToggle } from "@components/SwitchToggle";
 
 export type ActionFormat = Extract<UserColumnFormat, { type: "Action" }>;
@@ -22,14 +21,16 @@ export const ActionFormatControls = ({
   onChange: (format: ActionFormat) => void;
 }) => {
   const { methods } = usePrgl();
-  const actions = getRowActionFunctions(methods, table);
+  const actions = getRowActionChoices(methods, table);
   const { params } = value;
-  const { action, method, hasAdditionalInputs } = resolveActionFunction(
-    methods,
-    table,
-    params,
-  );
-  const functionOptions = getFunctionOptions(method);
+  const {
+    action,
+    method,
+    jobControls,
+    mustConfirm,
+    runImmediately,
+    runImmediatelyDisabledInfo,
+  } = getActionButtonOptions(methods, table, params);
   const update = (patch: Partial<ActionFormat["params"]>) =>
     onChange({ type: "Action", params: { ...params, ...patch } });
   return (
@@ -50,28 +51,32 @@ export const ActionFormatControls = ({
             (a) => JSON.stringify([a.methodName, a.argName]) === key,
           );
           if (action) {
-            update({ methodName: action.methodName, argName: action.argName });
+            const { methodName, argName } = action;
+            update({
+              methodName,
+              argName,
+              ...(methods[methodName]?.jobControl ?
+                { runImmediately: undefined }
+              : { mustConfirm: undefined }),
+            });
           }
         }}
       />
-      <SwitchToggle
-        label="Run without a popup"
-        checked={
-          !functionOptions?.opensJob &&
-          (params.runImmediately ??
-            functionOptions?.action.runImmediately ??
-            false)
-        }
-        disabledInfo={
-          functionOptions?.opensJob ? "Job buttons open their details"
-          : hasAdditionalInputs ?
-            "This function has additional inputs"
-          : !action ?
-            "Select a function"
-          : undefined
-        }
-        onChange={(runImmediately) => update({ runImmediately })}
-      />
+      {jobControls?.some((control) => !control.hasParams) && (
+        <SwitchToggle
+          label="Require confirmation"
+          checked={mustConfirm}
+          onChange={(mustConfirm) => update({ mustConfirm })}
+        />
+      )}
+      {!method?.jobControl && (
+        <SwitchToggle
+          label="Run without a popup"
+          checked={runImmediately}
+          disabledInfo={runImmediatelyDisabledInfo}
+          onChange={(runImmediately) => update({ runImmediately })}
+        />
+      )}
       <ActionCaseControls table={table} value={params} onChange={update} />
     </FlexCol>
   );

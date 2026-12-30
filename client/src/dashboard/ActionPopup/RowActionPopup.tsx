@@ -99,7 +99,7 @@ export const RowActionPopup = ({
             row,
             queryRow,
             table,
-            argName: state.action.argName,
+            action: state.action,
             buttonStyle: (currentState ?? state).popupButton,
           }
         : undefined

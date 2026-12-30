@@ -1,7 +1,10 @@
 import type { DBSSchema } from "@common/publishUtils";
+import { getConnectionApiPaths } from "@common/utils";
+import type { getIPPolicy } from "@src/authConfig/onUseOrSocketConnected";
 import { createHttpServer } from "@src/createHttpAndIOServers/createHttpServer";
 import { createIOWebsocketServer } from "@src/createHttpAndIOServers/createIOWebsocketServer";
 import { setHttpAppSecurity } from "@src/createHttpAndIOServers/setHttpAppSecurity";
+import { upsertNamedExpressMiddleware } from "prostgles-server";
 import { isEqual } from "prostgles-types";
 import type { ConnectionManager } from "./ConnectionManager";
 import type { ConnectionHotReloadProperties } from "./getHotReloadConfigs";
@@ -12,10 +15,12 @@ export function getConnectionHttpServer(
     connection,
     databaseConfig,
     socketPath,
+    ipPolicy,
   }: {
     connection: ConnectionHotReloadProperties;
     databaseConfig: DBSSchema["database_configs"];
     socketPath: string;
+    ipPolicy: ReturnType<typeof getIPPolicy>;
   },
 ) {
   const {
@@ -48,6 +53,10 @@ export function getConnectionHttpServer(
   const { http, app } = this.dbsServer;
   const existingServer = this.connectionHttpServers.get(connectionId);
   if (existingServer) {
+    /* A restart can reuse the HTTP server. Active connections already have the latest policy from the subscription. */
+    if (!this.getActiveConnectionSilentFail(connectionId)) {
+      existingServer.ipPolicy = ipPolicy;
+    }
     const isReusingState = existingServer.type === "reusing_main_server";
 
     if (!isEqual(existingServer.config, config)) {
@@ -56,6 +65,15 @@ export function getConnectionHttpServer(
         existingServer.config.port === port &&
         existingServer.config.socketPath === socketPath
       ) {
+        /* Shared HTTP settings reload separately. Only Socket.IO consumes CORS here. */
+        if (
+          isEqual(existingServer.config.cors, cors) &&
+          existingServer.config.cors_csp_devmode_enabled ===
+            cors_csp_devmode_enabled
+        ) {
+          existingServer.config = config;
+          return existingServer;
+        }
         throw new Error(
           "TODO: swap socketio with wss to hot reload config without problems",
         );
@@ -76,11 +94,7 @@ export function getConnectionHttpServer(
     }
   }
 
-  if (
-    !is_state_db &&
-    !port &&
-    databaseConfig.config_sync?.type === "cli"
-  ) {
+  if (!is_state_db && !port && databaseConfig.config_sync?.type === "cli") {
     setHttpAppSecurity(
       app,
       databaseConfig,
@@ -121,7 +135,23 @@ export function getConnectionHttpServer(
     ...newServer,
     connectionId,
     config,
+    ipPolicy: existingServer?.ipPolicy ?? ipPolicy,
   };
+  /* REST routes run before login middleware. Keep this guard in place across config updates. */
+  const { rest } = getConnectionApiPaths(connection);
+  upsertNamedExpressMiddleware(
+    newServer.app,
+    async (httpReq, res, next) => {
+      const denied = await connectionServer.ipPolicy.checkIP({ httpReq, res });
+      if (denied) {
+        res.status(denied.httpCode).json({ error: denied.error });
+        return;
+      }
+      next();
+    },
+    `checkIP-${connectionId}`,
+    rest,
+  );
   this.connectionHttpServers.set(connectionId, connectionServer);
   return connectionServer;
 }

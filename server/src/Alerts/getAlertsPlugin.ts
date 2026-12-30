@@ -62,19 +62,18 @@ export const getAlertsPlugin = (
   const jobDefinitions = {
     __prostgles_alertSchedule: defineJob({
       display: { title: "Schedule alerts", icon: "CalendarClock" },
-      trigger: { type: "schedule", cron: "* * * * * *" },
+      type: "schedule",
+      cron: "* * * * * *",
       retention: { succeeded: { maxCount: 1 }, failed: "7d" },
       onConflict: "skip",
       run: ({ dbo }) => enqueueAlerts(dbo, options, dbs, hasLocalUsersTable),
     }),
     __prostgles_alertDelivery: defineJob({
       display: { title: "Deliver alert", icon: "BellOutline" },
-      trigger: {
-        type: "row",
-        table: names.deliveries,
-        on: ["insert"],
-        jobIdColumn: "job_id",
-      },
+      type: "row",
+      table: names.deliveries,
+      on: { insert: true },
+      jobIdColumn: "job_id",
       retry: { maxAttempts: 3, backoff: "exponential", delayMs: 1000 },
       concurrency: 4,
       run: ({ dbo, row, signal, run }) =>

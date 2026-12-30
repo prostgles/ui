@@ -13,7 +13,6 @@ process.on("SIGTERM", () => {
   });
 });
 
-import { sidKeyName } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { ProstglesState } from "@common/electronInitTypes";
 import { isObject, type DBSSchema } from "@common/publishUtils";
@@ -26,12 +25,7 @@ import type {
   DBHandlerServerRestricted,
 } from "prostgles-server";
 import type { VoidFunction } from "prostgles-server/dist/SchemaWatch/SchemaWatch";
-import {
-  getKeys,
-  getSerialisableError,
-  omitKeys,
-  type AnyObject,
-} from "prostgles-types";
+import { getKeys, getSerialisableError, omitKeys } from "prostgles-types";
 import { getAuthSetupData } from "./authConfig/subscribeToAuthSetupChanges";
 import { ConnectionManager } from "./ConnectionManager/ConnectionManager";
 import { getElectronConfig } from "./electronConfig";
@@ -121,18 +115,13 @@ app.get(API_ENDPOINTS.DBS, (req, res) => {
       : initState,
   };
 
-  const electronCreds =
-    electronConfig?.isElectron && electronConfig.hasCredentials() ?
-      electronConfig.getCredentials()
-    : undefined;
   /* Let the authenticated desktop app edit saved details after any startup error. */
   if (
-    electronCreds &&
+    electronConfig &&
     serverState.initState.state === "error" &&
-    (req.cookies as AnyObject)[sidKeyName] ===
-      electronConfig?.sidConfig.electronSid
+    serverState.electronCredsProvided
   ) {
-    serverState.electronCreds = electronCreds;
+    serverState.electronCreds = electronConfig.getCredentials();
   }
   /** Alert admin if x-real-ip is spoofable */
   let xRealIpSpoofable = false;

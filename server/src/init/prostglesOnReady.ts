@@ -9,6 +9,7 @@ import { connectionManager } from "@src/index";
 import type e from "express";
 import type { DB } from "prostgles-server/dist/Prostgles";
 import type { OnReadyCallback } from "prostgles-server/dist/initProstgles";
+import { isEqual } from "prostgles-types";
 import BackupManager from "../BackupManager/BackupManager";
 import {
   applyStartupSchemaConfig,
@@ -17,6 +18,7 @@ import {
 import { setLoggerDBS } from "../Logger";
 import { setupMCPServerHub } from "../McpHub/AnthropicMcpHub/startMcpHub";
 import { getAuth } from "../authConfig/getAuth";
+import { getIPPolicy } from "../authConfig/onUseOrSocketConnected";
 import {
   subscribeToAuthSetupChanges,
   type AuthSetupDataListener,
@@ -24,7 +26,10 @@ import {
 import { setupLLM } from "../serverFunctions/askLLM/setupLLM";
 import { initUsers } from "./initUsers";
 import { insertStateDatabase } from "./insertStateDatabase";
-import { getProstglesState } from "./tryStartProstgles";
+import {
+  getProstglesState,
+  startingProstglesResult,
+} from "./tryStartProstgles";
 import { logTimedStep } from "../utils/logTimedStep";
 
 let authSetupDataListener: AuthSetupDataListener | undefined;
@@ -58,13 +63,11 @@ export const prostglesOnReady = async (
     );
     await initUsers(db, _db);
 
-    await insertStateDatabase(
-      db,
-      _db,
-      con,
-      port,
-      getProstglesState().isElectron,
-    );
+    await insertStateDatabase(db, _db, con, port, {
+      isElectron: getProstglesState().isElectron,
+      rotatedDesktopPassword:
+        startingProstglesResult?.args.rotatedDesktopPassword,
+    });
     finishStateSetup();
     const finishLLMSetup = logTimedStep(
       "Initializing LLM providers and prompts",
@@ -97,6 +100,7 @@ export const prostglesOnReady = async (
       connectionManager,
     );
 
+    let stateAllowlists: ReturnType<typeof getIPPolicy>["allowlists"] = [];
     authSetupDataListener = subscribeToAuthSetupChanges(
       db,
       async (authData) => {
@@ -105,7 +109,8 @@ export const prostglesOnReady = async (
         const restApi = getRestApiConfig(app, connection!, stateDatabaseConfig);
         app.set("trust proxy", authData.stateDatabaseConfig.trust_proxy);
         const authSetupData = { ...authData, type: "state" as const };
-        const auth = await getAuth(app, db, _db, authSetupData);
+        const ipPolicy = getIPPolicy(_db, authData);
+        const auth = await getAuth(app, db, authSetupData, ipPolicy.checkIP);
         /** TODO: this must be merged with getHotReloadConfigs AND ProstglesInitOptions should have a getHotReloadConfigs: ({ db, _db }) => HotReloadOpts */
         await update({
           auth,
@@ -123,6 +128,11 @@ export const prostglesOnReady = async (
                 auditConfig,
               })),
         });
+        /* Include sockets that connected while the previous auth handler was active. */
+        if (!isEqual(stateAllowlists, ipPolicy.allowlists)) {
+          await ipPolicy.recheckSockets(connectionManager.dbsServer.io);
+          stateAllowlists = ipPolicy.allowlists;
+        }
       },
       authSetupDataListener,
     );

@@ -7,16 +7,23 @@ import {
   getFunctionActionValue,
   getFunctionActionValueKey,
   getFunctionOptions,
+  isJobTableAction,
 } from "@common/functionOptions";
 import { resolveActionFunction } from "@common/resolveActionFunction";
-import { getJobActionValue } from "@common/jobAction";
+import {
+  getJobActionValue,
+  getJobControlLabel,
+  getJobControlForStatus,
+  type JobActionRow,
+} from "@common/jobAction";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
-import type {
-  AnyObject,
-  DBSchemaTable,
-  ServerFunctionHandler,
+import {
+  getJobControls,
+  type AnyObject,
+  type DBSchemaTable,
+  type ServerFunctionHandler,
 } from "prostgles-types";
-import { getJobActionFunctions } from "../../../ActionPopup/getJobActionFunctions";
+import { getPreferredJobMethodName } from "../../../ActionPopup/getLinkedJobControls";
 
 export const getActionButtonState = ({
   methods,
@@ -35,26 +42,44 @@ export const getActionButtonState = ({
   stateKey: string;
   stored?: { columnName: string; details: string | undefined };
 }) => {
-  const { method, action, error, hasAdditionalInputs } = resolveActionFunction(
-    methods,
-    table,
-    params,
-  );
+  const {
+    method: publishedMethod,
+    action,
+    error,
+    runImmediately,
+    mustConfirm,
+    jobControls,
+  } = getActionButtonOptions(methods, table, params);
   const allowedActions = queryRow[ROW_ACTIONS_COLUMN] as string[] | undefined;
   const matchesLookup =
     !action || !!allowedActions?.includes(action.methodName);
-  const job = method?.jobControl;
-  if (
-    job &&
-    getJobActionFunctions(methods, table, job, allowedActions)[0]
-      ?.methodName !== params.methodName
-  )
+  if (!matchesLookup && !stored) {
     return;
-  if (!matchesLookup && !stored) return;
-  const functionOptions = getFunctionOptions(method);
+  }
+  const onJobsTable = !!jobControls;
+  const jobRow: Partial<JobActionRow> | undefined =
+    onJobsTable ? row : undefined;
+  const control =
+    jobRow?.status && jobControls ?
+      getJobControlForStatus(jobControls, jobRow.status)
+    : undefined;
+  const operation = control?.operation;
+  if (onJobsTable && !control) {
+    return;
+  }
+  const method = control?.method ?? publishedMethod;
+  const job = publishedMethod?.jobControl;
   if (
-    functionOptions?.jobTableAction &&
-    functionOptions.action.conditions?.length &&
+    !onJobsTable &&
+    job &&
+    getPreferredJobMethodName(methods, job, allowedActions) !== params.methodName
+  ) {
+    return;
+  }
+  const functionOptions = getFunctionOptions(publishedMethod);
+  if (
+    onJobsTable &&
+    functionOptions?.action.conditions?.length &&
     !queryRow[getFunctionActionValueKey(stateKey)]
   ) {
     return;
@@ -64,13 +89,20 @@ export const getActionButtonState = ({
   const executionValues = {
     text: action?.lookup.showInRowCard?.actionLabel,
     color: action?.lookup.showInRowCard?.actionColor,
-    ...getFunctionActionValue(method, queryRow, stateKey, {
+    ...getFunctionActionValue(publishedMethod, queryRow, stateKey, {
+      ...(operation && {
+        text: getJobControlLabel(operation, functionOptions?.action.job),
+      }),
+      ...(operation === "cancel" && { color: "danger", variant: "faded" }),
       ...params.defaultValue,
       ...(stateValue ? { disabledInfo: undefined, isLoading: undefined } : {}),
       ...(stateValue ? (JSON.parse(stateValue) as ActionButtonState) : {}),
     }),
   };
-  const jobOptions = functionOptions?.action.job;
+  if (operation === "startOrRetry") {
+    executionValues.color ??= "warn";
+  }
+  const jobOptions = onJobsTable ? undefined : functionOptions?.action.job;
   const actionText = executionValues.text ?? jobOptions?.jobName;
   const jobRecord = { row, queryRow };
   const jobExecutionValues = getJobActionValue(jobOptions, jobRecord);
@@ -91,6 +123,10 @@ export const getActionButtonState = ({
     error ? error
     : !row ? "Actions require an individual row"
     : values.disabledInfo || undefined;
+  const canOpenJobDetails =
+    jobOptions?.sourceRow &&
+    !error &&
+    !!row?.[jobOptions.sourceRow.jobIdColumn];
   return {
     params,
     stateKey,
@@ -110,17 +146,38 @@ export const getActionButtonState = ({
     popupButton: executionValues,
     text: values.text ?? (method ? params.methodName : "Action unavailable"),
     disabledInfo,
-    buttonDisabledInfo:
-      job?.triggerRowArgName && !error && row?.[job.rowJobIdColumn] ?
-        undefined
-      : disabledInfo,
+    buttonDisabledInfo: canOpenJobDetails ? undefined : disabledInfo,
     matchesLookup,
     stored,
+    openPopup: control ? control.hasParams : !runImmediately,
+    confirmOperation:
+      mustConfirm && !control?.hasParams ? operation : undefined,
+  };
+};
+
+export const getActionButtonOptions = (
+  methods: ServerFunctionHandler,
+  table: DBSchemaTable,
+  params: ActionColumnParams,
+) => {
+  const resolved = resolveActionFunction(methods, table, params);
+  const options = getFunctionOptions(resolved.method);
+  const jobControls =
+    resolved.method && isJobTableAction(params, methods, table.name) ?
+      getJobControls({ method: resolved.method, target: "run" })
+    : undefined;
+  const runImmediatelyDisabledInfo =
+    !resolved.action ? "Select a function"
+    : options?.opensJob ? "Job buttons open their details"
+    : resolved.hasAdditionalInputs ? "This function has additional inputs"
+    : undefined;
+  return {
+    ...resolved,
+    jobControls,
+    mustConfirm: params.mustConfirm ?? options?.action.mustConfirm ?? false,
+    runImmediatelyDisabledInfo,
     runImmediately:
-      !functionOptions?.opensJob &&
-      !hasAdditionalInputs &&
-      (params.runImmediately ??
-        functionOptions?.action.runImmediately ??
-        false),
+      !runImmediatelyDisabledInfo &&
+      (params.runImmediately ?? options?.action.runImmediately ?? false),
   };
 };

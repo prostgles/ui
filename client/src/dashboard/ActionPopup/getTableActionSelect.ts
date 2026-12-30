@@ -4,13 +4,12 @@ import {
   getFunctionOptions,
 } from "@common/functionOptions";
 import { getJobActionValueKey, getJobStatusSelect } from "@common/jobAction";
-import { jobIdColumn } from "@common/managedTableSchema";
 import {
   defineJoin,
-  getActionFunctions,
+  getJobJoinPaths,
+  getRowActions,
   type AnyObject,
   type ClientServerFunction,
-  type ParsedJoinPath,
   type ServerFunctionHandler,
 } from "prostgles-types";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
@@ -23,14 +22,14 @@ export const getTableActionSelect = (
   allowJoins = true,
 ) => {
   const select: AnyObject = {};
-  for (const { methodName } of getActionFunctions(methods, table)) {
+  for (const { methodName } of getRowActions(methods, table)) {
     const method = methods[methodName];
     Object.assign(
       select,
       getActionStateSelect(method, methodName, table, tables),
     );
     const job = method?.jobControl;
-    if (!allowJoins || !job?.triggerRowArgName) {
+    if (!allowJoins || job?.sourceRow?.table !== table.name) {
       continue;
     }
     const key = getJobActionValueKey(job);
@@ -38,17 +37,13 @@ export const getTableActionSelect = (
       continue;
     }
 
-    const jobsPath = {
-      table: job.jobsTableName,
-      on: [{ [job.rowJobIdColumn]: jobIdColumn }],
-    } satisfies ParsedJoinPath;
-
+    const { toJob } = getJobJoinPaths(job.jobsTableName, job.sourceRow);
     const jobSelect = getJobStatusSelect(
       tables.find(({ name }) => name === job.jobsTableName),
-      ["progress_message", "warnings"],
+      ["warnings"],
     );
-    if (jobSelect && getJoinOption(tables, table.name, jobsPath)) {
-      select[key] = defineJoin({ $leftJoin: [jobsPath], select: jobSelect });
+    if (jobSelect && getJoinOption(tables, table.name, toJob)) {
+      select[key] = defineJoin({ $leftJoin: [toJob], select: jobSelect });
     }
   }
   return select;
@@ -65,7 +60,11 @@ export const getActionStateSelect = (
   if (!action?.conditions?.length) {
     return {};
   }
-  const target = options?.jobTableAction?.target;
+  const job = method?.jobControl;
+  const target =
+    job?.jobsTableName === table.name && job.sourceRow ?
+      getJobJoinPaths(job.jobsTableName, job.sourceRow).toSourceRow
+    : undefined;
   if (target) {
     const targetTable = tables.find(({ name }) => name === target.table);
     if (!targetTable || !getJoinOption(tables, table.name, target)) {

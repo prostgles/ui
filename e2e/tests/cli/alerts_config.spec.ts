@@ -198,13 +198,13 @@ module.exports.alerts = {
     const bob = await deployment.connectProjectAs("bob");
     const outsider = await deployment.connectProjectAs("outsider");
     const dbo = admin.db;
-    expect(admin.methodSchema!.previewAlert!.input).toMatchObject({
+    expect(admin.methodSchema!.previewAlert!.inputSchema).toMatchObject({
       alertId: { type: "ValueLookup", table: "reminders", column: "id" },
     });
-    expect(admin.methodSchema!.previewAlert!.input).not.toHaveProperty(
+    expect(admin.methodSchema!.previewAlert!.inputSchema).not.toHaveProperty(
       "recipientId",
     );
-    expect(admin.methodSchema!.sendTestAlert!.input).toMatchObject({
+    expect(admin.methodSchema!.sendTestAlert!.inputSchema).toMatchObject({
       channel: {
         type: "ValueLookup",
         table: "reminders_channels",

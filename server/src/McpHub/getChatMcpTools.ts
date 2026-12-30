@@ -19,7 +19,7 @@ export const getChatMcpTools = async (
       select: "*",
     }),
   } as const;
-  if (!toolAccessFilter) {
+  if (!toolAccessFilter.grantFilter) {
     const tools = await dbs.mcp_server_tools.find(
       getAvailableMcpToolFilter(toolAccessFilter),
       { select },
@@ -37,7 +37,7 @@ export const getChatMcpTools = async (
         ...select,
         permittedConfigs: defineJoin({
           $innerJoin: "access_control_mcp_tools",
-          filter: toolAccessFilter,
+          filter: toolAccessFilter.grantFilter,
           select: { server_config_id: 1 },
         }),
       },

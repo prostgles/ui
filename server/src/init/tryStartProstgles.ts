@@ -20,6 +20,7 @@ type StartArguments = {
   app: Express;
   io: Server;
   con: DBSConnectionInfo | undefined;
+  rotatedDesktopPassword?: boolean;
   port: number;
   host: string;
 };

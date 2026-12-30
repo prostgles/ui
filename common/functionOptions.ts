@@ -3,13 +3,14 @@ import {
   type AnyObject,
   type ClientServerFunction,
   type JSONB,
-  type ParsedJoinPath,
   type ServerFunctionHandler,
 } from "prostgles-types";
 import {
   actionColumnParamsSchema,
+  actionExecutionSchema,
   type ActionButtonState,
   type ActionColumnsParams,
+  type ActionExecutionOption,
 } from "./actionColumn";
 import { jobActionSchema } from "./jobAction";
 
@@ -25,10 +26,16 @@ export const connectionFunctionOptionsSchema = {
     optional: true,
     description: "Tables whose headers should show this function's button",
   },
+  showOnRelatedRows: {
+    arrayOfType: { table: "string", via: { type: "string", optional: true } },
+    optional: true,
+    description:
+      "Show this action on referencing rows. Specify via when several foreign keys match.",
+  },
   action: {
     optional: true,
     type: {
-      runImmediately: actionColumnParamsSchema.runImmediately,
+      ...actionExecutionSchema,
       conditions: actionColumnParamsSchema.conditions,
       defaultValue: actionColumnParamsSchema.defaultValue,
       /** Labels for a job control function; its binding and status policy are derived automatically. */
@@ -60,11 +67,31 @@ export const functionOptionsJsonbSchema = {
 
 type OutputFields = JSONB.GetObjectType<typeof functionOutputFields>;
 export type FunctionOutput = keyof OutputFields | undefined;
-/* Keep output as a discriminant even when a display is declared separately. */
-export type FunctionOptions<Output extends FunctionOutput = FunctionOutput> =
-  JSONB.GetObjectType<typeof connectionFunctionOptionsSchema> &
-    (Output extends keyof OutputFields ? { output: Output }
-    : { output?: never });
+type ConnectionFunctionOptions = JSONB.GetObjectType<
+  typeof connectionFunctionOptionsSchema
+>;
+/* Preserve a conditional output's undefined branch when distributing over keys. */
+type DisplayOutput<
+  Output extends FunctionOutput,
+  Optional = Extract<Output, undefined>,
+> =
+  Output extends keyof OutputFields ? { output: Output | Optional }
+  : { output?: never };
+
+/* A separately declared display without a placement works with any schema. */
+export type FunctionOptions<
+  Output extends FunctionOutput = FunctionOutput,
+  ExcludedOption extends ActionExecutionOption = never,
+> = Omit<ConnectionFunctionOptions, "action"> & {
+  action?: Omit<
+    NonNullable<ConnectionFunctionOptions["action"]>,
+    ExcludedOption
+  >;
+} & DisplayOutput<Output> &
+  (
+    | { showOnRelatedRows?: never }
+    | Required<Pick<ConnectionFunctionOptions, "showOnRelatedRows">>
+  );
 export type FunctionResult<Output extends FunctionOutput> =
   [Output] extends [undefined] ? unknown
   : Pick<OutputFields, NonNullable<Output>>;
@@ -72,7 +99,6 @@ export type FunctionResult<Output extends FunctionOutput> =
 /** Includes workflow metadata resolved for the published job control. */
 export type PublishedFunctionOptions = FunctionOptions & {
   workflowKey?: string;
-  jobTableAction?: { target?: ParsedJoinPath };
 };
 export type FunctionOptionsMap = Partial<
   Record<string, FunctionOptions<undefined>>
@@ -96,17 +122,13 @@ export const getFunctionOptions = (
   };
 };
 
-export const getStandaloneFunctions = (methods: ServerFunctionHandler) =>
-  Object.entries(methods).filter(
-    ([, method]) => !getFunctionOptions(method)?.jobTableAction,
-  );
-
 export const isJobTableAction = (
   action: ActionColumnsParams["actions"][number],
   methods: ServerFunctionHandler,
+  tableName: string,
 ) =>
   "methodName" in action &&
-  !!getFunctionOptions(methods[action.methodName])?.jobTableAction;
+  methods[action.methodName]?.jobControl?.jobsTableName === tableName;
 
 export const getFunctionLabel = (method: ClientServerFunction | undefined) => {
   const options = getFunctionOptions(method);

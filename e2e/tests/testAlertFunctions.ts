@@ -45,11 +45,11 @@ export const testAlertFunctions = async ({
   );
 
   await test.step("Alert functions expose JSONB lookups and preview without deliveries", async () => {
-    expect(admin.methodSchema!.previewAlert!.input).toMatchObject({
+    expect(admin.methodSchema!.previewAlert!.inputSchema).toMatchObject({
       alertId: { type: "ValueLookup", table: "alerts", column: "id" },
       recipientId: { type: "ValueLookup", table: "users", column: "id" },
     });
-    expect(admin.methodSchema!.sendTestAlert!.input).toMatchObject({
+    expect(admin.methodSchema!.sendTestAlert!.inputSchema).toMatchObject({
       alertId: { type: "ValueLookup", table: "alerts", column: "id" },
       channel: { type: "ValueLookup", table: "alerts_channels", column: "id" },
     });

@@ -21,7 +21,7 @@ export const getAllowedChatMcpTool = async (
   }
   const access = await getMcpToolAccessFilter(dbs, chat);
   /* The hub reports server availability directly to unrestricted callers. */
-  if (!access || (await isMcpToolAllowed(dbs, access, grant))) {
+  if (access.isAdmin || (await isMcpToolAllowed(dbs, access, grant))) {
     return grant;
   }
 };

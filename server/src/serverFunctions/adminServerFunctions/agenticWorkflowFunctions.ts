@@ -25,7 +25,7 @@ import { defineFunctionGroupFunctions } from "../defineFunctionGroup";
 export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
   startAgenticWorkflow: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       ...pickKeys(startAgenticWorkflowSchema, [
         "chatId",
         "workflowId",
@@ -99,7 +99,7 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
   }),
   stopAgenticWorkflow: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       runId: "integer",
     },
     run: async ({ runId }, { user, dbo: dbs }) => {
@@ -108,7 +108,7 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
   }),
   saveWorkflowSource: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       workflowId: "integer",
       definition: "string",
       expectedDefinition: "string",
@@ -162,7 +162,7 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
   }),
   getAgenticWorkflowTypes: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       connectionId: "string",
       workflowId: { optional: true, type: "number" },
     },
@@ -177,11 +177,11 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
           })
         );
 
-      const files = await getAgenticWorkflowFiles(
+      const files = await getAgenticWorkflowFiles({
         dbs,
-        "runtime",
-        connectionId,
-        {
+        userId: user.id,
+        connection_id: connectionId,
+        tableSchemaOpts: {
           type: "full",
           ddlStatements:
             (
@@ -191,7 +191,7 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
               workflow.definition_data.databaseAccessDefinitions.ddlStatements
             : undefined,
         },
-      );
+      });
       const sourceDefinition =
         workflow?.source_key && workflow.connection_id ?
           (
@@ -214,7 +214,7 @@ export const agenticWorkflowFunctions = defineFunctionGroupFunctions({
   }),
   stopDockerContainer: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       chatId: "integer",
       toolUseId: "string",
     },

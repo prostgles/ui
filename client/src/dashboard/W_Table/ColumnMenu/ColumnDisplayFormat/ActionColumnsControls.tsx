@@ -5,7 +5,7 @@ import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React from "react";
 import type { DBSchemaTable } from "prostgles-types";
 import { ActionFormatControls } from "./ActionFormatControls";
-import { getRowActionFunctions } from "../../../ActionPopup/getJobActionFunctions";
+import { getRowActionChoices } from "../../../ActionPopup/getLinkedJobControls";
 
 export type ActionColumnsFormat = Extract<
   UserColumnFormat,
@@ -28,7 +28,7 @@ export const ActionColumnsControls = ({
   ).filter(
     (c) => c.select && c.defaultRenderAs?.params.component === "ActionColumns",
   );
-  const functions = getRowActionFunctions(methods, table);
+  const functions = getRowActionChoices(methods, table);
   const update = (actions: ActionColumnsFormat["params"]["actions"]) =>
     onChange({ type: "ActionColumns", params: { actions } });
   return (

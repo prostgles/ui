@@ -8,6 +8,7 @@ import { getEmailClient } from "./emailProvider/getEmailClient";
 import { getRandomSixDigitCode } from "./emailProvider/onEmailRegistration";
 import { getSignupUserType } from "./getSignupUserType";
 import { loginWithProvider } from "./OAuthProviders/loginWithProvider";
+import { createOAuthTotpChallenges } from "./OAuthProviders/createOAuthTotpChallenges";
 import type { SUser } from "./sessionUtils";
 import { startRateLimitedLoginAttempt } from "./startRateLimitedLoginAttempt";
 import type { AuthConfigForStateConnection } from "./subscribeToAuthSetupChanges";
@@ -29,15 +30,29 @@ export const getLogin = async (
     return undefined;
   });
   const { email: emailAuthConfig } = auth_providers ?? {};
+  const oauthChallenges = createOAuthTotpChallenges(database_config);
 
   const login: Required<
     LoginSignupConfig<DBGeneratedSchema, SUser>
-  >["login"] = async (loginParams, _, __, clientInfo, getMagicLinkUrl) => {
+  >["login"] = async (
+    loginParams,
+    _,
+    __,
+    clientInfo,
+    getMagicLinkUrl,
+    request,
+  ) => {
     log("login");
     const { ip_address, ip_address_remote, user_agent, x_real_ip } = clientInfo;
 
     if (loginParams.type === "OAuth") {
-      return loginWithProvider(loginParams, dbs, clientInfo, database_config);
+      return loginWithProvider(
+        loginParams,
+        dbs,
+        clientInfo,
+        database_config,
+        (user) => oauthChallenges.start(user, request),
+      );
     }
 
     const { username, password, totp_token, totp_recovery_code } = loginParams;
@@ -151,12 +166,16 @@ export const getLogin = async (
       if (!userFromUsername) {
         return "no-match";
       }
-      if (!isPendingInvite && !isMagicLinkLogin) {
-        /** Trying to login OAuth user using password */
-        if (userFromUsername.registration?.type === "OAuth") {
+      let consumeOAuthChallenge: (() => boolean) | undefined;
+      if (userFromUsername.registration?.type === "OAuth") {
+        consumeOAuthChallenge = oauthChallenges.get(userFromUsername, request);
+        if (password || !consumeOAuthChallenge) {
           return "is-from-OAuth";
         }
-
+        if (userFromUsername.status !== "active") {
+          return "inactive-account";
+        }
+      } else if (!isPendingInvite && !isMagicLinkLogin) {
         if (userFromUsername.passwordless_admin) {
           /** This should normally not happen because when pwdless admin is enabled login is not possible */
           return "server-error";
@@ -201,7 +220,12 @@ export const getLogin = async (
         totp_recovery_code,
         dbs,
       );
-      if (totpError) return totpError;
+      if (totpError) {
+        return totpError;
+      }
+      if (consumeOAuthChallenge && !consumeOAuthChallenge()) {
+        return "no-match";
+      }
 
       if (isPendingInvite || isMagicLinkLogin) {
         if (isPendingInvite) {

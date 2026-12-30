@@ -22,15 +22,15 @@
   "author": "",
   "license": "ISC",
   "devDependencies": {
-    "@playwright/test": "^1.64.1",
-    "@types/node": "^20.19.39",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^20.19.43",
     "@types/smtp-server": "^3.5.13",
-    "otplib": "^13.4.1"
+    "otplib": "^13.6.0"
   },
   "dependencies": {
-    "@types/pg": "^8.21.0",
-    "pg": "^8.23.0",
-    "prostgles-types": "^4.0.342",
-    "smtp-server": "^3.18.4"
+    "@types/pg": "^8.23.1",
+    "pg": "^8.23.1",
+    "prostgles-types": "^4.0.343",
+    "smtp-server": "^3.23.5"
   }
 }

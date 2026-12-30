@@ -2,11 +2,11 @@ import { getFunctionActionValue } from "@common/functionOptions";
 import { jobTargetColumns } from "@common/managedTableSchema";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { ROW_ACTIONS_COLUMN, useFetch } from "prostgles-client";
-import type { JobRecord } from "prostgles-types";
+import { getRowActions, type JobRecord } from "prostgles-types";
 import { useCallback } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 import type { getFunctionOutput } from "./getFunctionOutput";
-import { getJobActionFunctions } from "./getJobActionFunctions";
+import { getPreferredJobMethodName } from "./getLinkedJobControls";
 import { getTableActionSelect } from "./getTableActionSelect";
 
 const controlColumns = [
@@ -53,7 +53,7 @@ export const useReturnedJobControl = (
   const binding = method?.jobControl;
   const table = run && tables.find(({ name }) => name === run.target_table);
   const rowKey = run?.target_row_pkey;
-  const jobIdColumn = binding?.rowJobIdColumn;
+  const jobIdColumn = binding?.sourceRow?.jobIdColumn;
   const handler = table && db[table.name];
   const canRead =
     handler?.find &&
@@ -81,7 +81,7 @@ export const useReturnedJobControl = (
   if (!job || !method || !binding) {
     return { error };
   }
-  if (binding.manualJobIdArgName) {
+  if (!binding.sourceRow) {
     return { control: { method, manualControls: controls } };
   }
   if (!canRead || !table) {
@@ -91,14 +91,16 @@ export const useReturnedJobControl = (
     return { error: target.error };
   }
   const [queryRow] = target.data ?? [];
-  if (queryRow?.[binding.rowJobIdColumn] !== job.jobId) {
+  if (queryRow?.[jobIdColumn] !== job.jobId) {
     return { error: "The row is unavailable or no longer points to this job." };
   }
-  const [action] = getJobActionFunctions(
+  const preferred = getPreferredJobMethodName(
     matches,
-    table,
     binding,
     queryRow[ROW_ACTIONS_COLUMN],
+  );
+  const action = getRowActions(matches, table).find(
+    ({ methodName }) => methodName === preferred,
   );
   const published = action && matches[action.methodName];
   if (!published) {
@@ -110,16 +112,15 @@ export const useReturnedJobControl = (
     action.methodName,
   );
   return {
-    rowControlName: action.methodName,
     control: {
       method: published,
       disabledInfo: buttonStyle.disabledInfo,
       record: {
         /* The popup uses the link for status and display. */
-        row: { ...rowKey, [binding.rowJobIdColumn]: job.jobId },
+        row: { ...rowKey, [jobIdColumn]: job.jobId },
         queryRow,
         table,
-        argName: action.argName,
+        action,
         buttonStyle,
       },
     },

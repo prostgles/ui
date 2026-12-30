@@ -1,5 +1,19 @@
 import type { JSONB } from "prostgles-types";
+import type { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "../prostglesMcp";
 import type { DBSSchema } from "../publishUtils";
+
+export const WEBDEV_SERVER_NAME = "webdev";
+
+export const adminOnlyMcpServers = {
+  [WEBDEV_SERVER_NAME]: "WebDev requires an admin",
+} satisfies Partial<
+  Record<keyof typeof PROSTGLES_MCP_SERVERS_AND_TOOLS, string>
+>;
+
+export const isAdminOnlyMcpServer = (
+  serverName: string,
+): serverName is keyof typeof adminOnlyMcpServers =>
+  Object.hasOwn(adminOnlyMcpServers, serverName);
 
 export type McpToolGrant = Omit<
   DBSSchema["access_control_mcp_tools"],

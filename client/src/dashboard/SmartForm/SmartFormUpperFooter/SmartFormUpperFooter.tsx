@@ -1,4 +1,4 @@
-import { getActionFunctions, isObject } from "prostgles-types";
+import { getRowActions, isObject } from "prostgles-types";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
 import React, { useEffect, useState } from "react";
 import { ActionButton } from "../../W_Table/ColumnMenu/ColumnDisplayFormat/ActionButton";
@@ -32,7 +32,7 @@ export const SmartFormUpperFooter = (props: SmartFormUpperFooterProps) => {
   const allowedActions = row[ROW_ACTIONS_COLUMN] as string[] | undefined;
   const dbMethodActions =
     table ?
-      getActionFunctions(methods, table).filter(({ methodName }) =>
+      getRowActions(methods, table).filter(({ methodName }) =>
         allowedActions?.includes(methodName),
       )
     : [];

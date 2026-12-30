@@ -6,7 +6,6 @@ import type { DBSSchema } from "./publishUtils";
 import type { RequiredKeepUndefined } from "./utils";
 
 export const DEFAULT_JOB_ICON = "BriefcaseClockOutline";
-export const jobIdColumn = "id" satisfies keyof JobRecord;
 export const jobTitleColumn = "job_title";
 export const jobTargetColumns = {
   table: "target_table",

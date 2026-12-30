@@ -1,5 +1,6 @@
 import {
   getMcpToolGrantKey,
+  isAdminOnlyMcpServer,
   type McpToolGrant,
   type McpToolOption,
 } from "@common/mcp/mcpToolAccess";
@@ -40,6 +41,9 @@ const getMcpToolGrantOptions = (
 ) => {
   const options = new Map<string, McpToolGrantOption>();
   for (const { requiresConfiguration, ...grant } of availableTools) {
+    if (target === "rule" && isAdminOnlyMcpServer(grant.server_name)) {
+      continue;
+    }
     if (requiresConfiguration && target === "chat") {
       continue;
     }

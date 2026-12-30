@@ -9,7 +9,6 @@ import { mdiPlus } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import {
   isObject,
-  getCommonFunctionInputFields,
   type ClientServerFunction,
   type JobRecord,
   type Select as ColumnSelect,
@@ -18,20 +17,16 @@ import React, { useEffect, useState } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 
 export const useManualJobRun = (
-  method: ClientServerFunction,
+  method: ClientServerFunction | undefined,
   initialJobId?: string,
 ) => {
   const { db, tables } = usePrgl();
-  const binding =
-    method.jobControl?.manualJobIdArgName ? method.jobControl : undefined;
+  const binding = method?.jobControl?.sourceRow ? undefined : method?.jobControl;
   /* On opening, select the latest visible run. Null explicitly starts a new one. */
   const [selectedId, setSelectedId] = useState<string | null | undefined>(
     () => {
-      const id =
-        binding &&
-        (getFunctionOptions(method)?.defaultArgs?.[
-          binding.manualJobIdArgName
-        ] as unknown);
+      const id: unknown =
+        binding && getFunctionOptions(method)?.defaultArgs?.jobId;
       return initialJobId ?? (typeof id === "string" ? id : undefined);
     },
   );
@@ -100,20 +95,6 @@ export const useManualJobRun = (
     : !handler?.find || error || missingSelectedRun ? jobDetailsUnavailable
     : undefined;
   return {
-    getFixedArgs: (control: ClientServerFunction) => {
-      const params = getCommonFunctionInputFields(control.input ?? {}).params;
-      const hasParams =
-        params &&
-        typeof params !== "string" &&
-        isObject(params.type) &&
-        Object.keys(params.type).length;
-      return {
-        [binding.manualJobIdArgName]: jobId,
-        ...((!hasParams || control.jobControl?.operations.cancel) && {
-          params: undefined,
-        }),
-      };
-    },
     run,
     jobId,
     error: error ?? (fetchSelected ? selected.error : undefined),

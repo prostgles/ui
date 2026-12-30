@@ -12,7 +12,7 @@ export const createJobControlFunctionDefiner =
   <Definitions extends AppJobsOptions<S, Context>["definitions"]>(
     jobs: Definitions & ControlJobs<S, Context, Definitions>,
   ) =>
-    withDisplay(
+    withDisplay<S, Definitions>()(
       createServerJobControlFunctionDefiner<S, Context, SUser>()<
         ControlJobs<S, Context, Definitions>
       >(jobs),
@@ -29,9 +29,25 @@ type ControlJobs<S, Context, Definitions> = {
 };
 
 const withDisplay =
+  <S, Definitions>() =>
   <Args, Definition>(define: (args: Args) => Definition) =>
-  (args: Args & FunctionDisplayOptions<"jobId">) =>
+  (
+    args: Args &
+      FunctionDisplayOptions<
+        "jobId",
+        S,
+        JobTable<Definitions, Args>,
+        "runImmediately"
+      >,
+  ) =>
     markFunction({
       ...define(args),
       ...(args.display !== undefined && { display: args.display }),
     });
+
+type JobTable<Definitions, Args> =
+  Args extends { jobName: infer Name extends keyof Definitions } ?
+    Definitions[Name] extends { table: infer Table } ?
+      Table
+    : never
+  : never;

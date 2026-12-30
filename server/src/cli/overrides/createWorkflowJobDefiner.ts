@@ -3,9 +3,10 @@ import type {
   JobContext,
   JobDefinition,
   ParamsSchema,
-  RowTrigger,
+  ScheduleTrigger,
 } from "prostgles-server";
 import type { DBSchema } from "prostgles-types";
+import type { JobTableName } from "./createJobDefiner";
 import type { ProstglesContext } from "../../schemaConfig";
 import type { WorkflowExecution } from "../../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/defineAgenticWorkflow";
 
@@ -27,7 +28,8 @@ export type WorkflowJobUser = Extract<JobDefinition["runAs"], object> | "owner";
 export const createWorkflowJobDefiner =
   <Schema extends DBSchema, Registry extends WorkflowRegistry>() =>
   <
-    const Trigger extends JobDefinition<Schema>["trigger"],
+    Type extends JobDefinition["type"],
+    Table extends JobTableName<Schema>,
     const Params extends ParamsSchema = {},
     const Key extends keyof Registry & string = keyof Registry & string,
     Input extends WorkflowInput<Registry[NoInfer<Key>]> = WorkflowInput<
@@ -38,12 +40,14 @@ export const createWorkflowJobDefiner =
     runAs = "user",
     ...job
   }: Omit<
-    JobDefinition<Schema, WorkflowTable<Schema, Trigger>>,
-    "trigger" | "params" | "run" | "runAs"
+    JobDefinition<Schema, WorkflowTable<Type, Table>>,
+    "params" | "run" | "runAs"
   > &
-    (Trigger extends { type: "schedule" } ? { runAs: WorkflowJobUser }
+    (Type extends ScheduleTrigger["type"] ?
+      ScheduleTrigger & { runAs: WorkflowJobUser }
     : { runAs?: "user" | WorkflowJobUser }) & {
-      trigger: Trigger;
+      type: Type;
+      table?: Table & WorkflowTable<Type, Table>;
       params?: Params;
       display?: Partial<JobDisplay>;
       workflow: {
@@ -51,7 +55,7 @@ export const createWorkflowJobDefiner =
         autoApproveAllTools?: boolean;
         getInput: (
           ctx: Pick<
-            JobContext<Schema, WorkflowTable<Schema, Trigger>, Params>,
+            JobContext<Schema, WorkflowTable<Type, Table>, Params>,
             "row" | "params" | "run"
           >,
         ) => Input &
@@ -66,7 +70,7 @@ export const createWorkflowJobDefiner =
       async (
         ctx: JobContext<
           Schema,
-          WorkflowTable<Schema, Trigger>,
+          WorkflowTable<Type, Table>,
           Params,
           Pick<ProstglesContext, "startAgenticWorkflow">
         >,
@@ -90,5 +94,4 @@ export const createWorkflowJobDefiner =
     return { ...job, workflowKey, runAs, run };
   };
 
-type WorkflowTable<Schema, Trigger> =
-  Trigger extends RowTrigger<Schema, infer Table> ? Table : undefined;
+type WorkflowTable<Type, Table> = Type extends "row" ? Table : undefined;

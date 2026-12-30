@@ -6,9 +6,15 @@ import type { McpToolGrant } from "@common/mcp/mcpToolAccess";
 import type { DBSSchema } from "@common/publishUtils";
 import { getAllowedConnectionsFilter } from "@src/publish/getAllowedConnectionsFilter";
 import type { DBS } from "..";
-import { enabledServer, getMcpToolGrantFilter } from "./getMcpToolGrantFilter";
+import {
+  enabledNonAdminServer,
+  getMcpToolGrantFilter,
+} from "./getMcpToolGrantFilter";
 
-export type McpToolAccess = ReturnType<typeof getMcpToolGrantFilter> | null;
+export type McpToolAccess = {
+  isAdmin: boolean;
+  grantFilter: ReturnType<typeof getMcpToolGrantFilter> | undefined;
+};
 
 export const getMcpToolAccessFilter = async (
   dbs: DBS,
@@ -16,7 +22,10 @@ export const getMcpToolAccessFilter = async (
     ({ user_id: string } | { userType: DBSSchema["users"]["type"] }),
 ): Promise<McpToolAccess> => {
   const { connection_id } = context;
-  const noAccessFilter = { access_control_id: { $in: [] } };
+  const noAccess: McpToolAccess = {
+    isAdmin: false,
+    grantFilter: { access_control_id: { $in: [] } },
+  };
   const userType =
     "userType" in context ?
       context.userType
@@ -27,16 +36,10 @@ export const getMcpToolAccessFilter = async (
         )
       )?.type;
   if (!userType) {
-    return noAccessFilter;
+    return noAccess;
   }
 
-  const fullAccessFilter = null;
-  if (userType === USER_TYPES.ADMIN) {
-    return fullAccessFilter;
-  }
-
-  /* Connection admins get the full catalogue only on business connections. */
-  if (canManageBusinessAccess(userType)) {
+  if (userType === USER_TYPES.CONNECTION_ADMIN) {
     const connection = await dbs.connections.findOne(
       {
         $and: [
@@ -46,16 +49,43 @@ export const getMcpToolAccessFilter = async (
       },
       { select: { id: 1 } },
     );
-    return connection ? fullAccessFilter : noAccessFilter;
+    if (!connection) {
+      return noAccess;
+    }
   }
 
-  return getMcpToolGrantFilter(userType, connection_id);
+  return getMcpToolAccessForRole(userType, connection_id);
 };
 
-export const getAvailableMcpToolFilter = (access: McpToolAccess) =>
-  access ?
-    { $existsJoined: { access_control_mcp_tools: access } }
-  : { $existsJoined: { mcp_servers: enabledServer } };
+export const getMcpToolAccessForRole = (
+  userType: DBSSchema["users"]["type"],
+  connectionId?: string,
+): McpToolAccess => ({
+  isAdmin: userType === USER_TYPES.ADMIN,
+  grantFilter:
+    canManageBusinessAccess(userType) ? undefined : (
+      getMcpToolGrantFilter(userType, connectionId)
+    ),
+});
+
+export const getAvailableMcpToolFilter = (
+  { isAdmin, grantFilter }: McpToolAccess,
+  configId?: number | null,
+) =>
+  grantFilter ?
+    {
+      $existsJoined: {
+        access_control_mcp_tools:
+          configId === undefined ? grantFilter : (
+            { $and: [grantFilter, { server_config_id: configId }] }
+          ),
+      },
+    }
+  : {
+      $existsJoined: {
+        mcp_servers: isAdmin ? { enabled: true } : enabledNonAdminServer,
+      },
+    };
 
 export const isMcpToolAllowed = async (
   dbs: DBS,
@@ -67,9 +97,7 @@ export const isMcpToolAllowed = async (
       {
         server_name,
         name: tool_name,
-        ...getAvailableMcpToolFilter(
-          access && { $and: [access, { server_config_id }] },
-        ),
+        ...getAvailableMcpToolFilter(access, server_config_id),
       },
       { select: { name: 1 } },
     ),

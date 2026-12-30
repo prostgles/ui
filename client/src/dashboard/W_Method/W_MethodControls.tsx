@@ -79,7 +79,7 @@ export const W_MethodControls = ({
   const optionalArgNames: string[] = [];
   if (methodFromSchema) {
     getEntries(
-      getCommonFunctionInputFields(methodFromSchema.input ?? {}),
+      getCommonFunctionInputFields(methodFromSchema.inputSchema ?? {}),
     ).forEach(([argName, stringOrObj]) => {
       const arg =
         typeof stringOrObj === "string" ? { type: stringOrObj } : stringOrObj;
@@ -107,7 +107,7 @@ export const W_MethodControls = ({
     otherProps.setState({ args: newArgs });
   };
 
-  const inputSchema = methodFromSchema?.input ?? {};
+  const inputSchema = methodFromSchema?.inputSchema ?? {};
   const argSchema: JSONB.JSONBSchema = {
     ...getFunctionInputSchema(inputSchema, hiddenArgs),
     defaultValue: argDefaults,
@@ -210,7 +210,7 @@ export const W_MethodControls = ({
                   setError(undefined);
                   setExecution(undefined);
                   const result = await methodFromSchema.run(
-                    methodFromSchema.input ? params : undefined,
+                    methodFromSchema.inputSchema ? params : undefined,
                   );
                   setshowJSONBErrors(false);
                   setExecution({ result });

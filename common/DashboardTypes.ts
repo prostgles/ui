@@ -635,6 +635,7 @@ type ActionColumnParams = {
   methodName: string;
   argName?: string;
   runImmediately?: boolean;
+  mustConfirm?: boolean;
   joinPath?: TableJoin[];
   conditions?: {
     filter: { $and: Record<string, any>[] } | { $or: Record<string, any>[] };

@@ -1,14 +1,9 @@
 import type { JobDisplay } from "@common/managedTableSchema";
 import type { OmitDistributive } from "@common/utils";
-import {
-  createJobDefiner as createServerJobDefiner,
-  type JobContext,
-  type JobDefinition,
-  type JobsOptions,
-  type ManualTrigger,
-  type ParamsSchema,
-  type RowTrigger,
-  type ScheduleTrigger,
+import type {
+  JobDefinition,
+  JobsOptions,
+  ParamsSchema,
 } from "prostgles-server";
 import type { DBSchema } from "prostgles-types";
 import type {
@@ -16,40 +11,31 @@ import type {
   WorkflowJobUser,
 } from "./createWorkflowJobDefiner";
 
-/** CLI jobs use the server definer with an optional UI display override. */
-export const createJobDefiner = createServerJobDefiner as <
-  S = void,
-  Context = undefined,
->() => DefineJobWithDisplay<S, JobContextWithoutWorkflows<Context>>;
+/** CLI jobs accept a display override and reserve workflow access for workflow jobs. */
+export const createJobDefiner =
+  <S = void, Context = undefined>(): DefineJobWithDisplay<
+    S,
+    JobContextWithoutWorkflows<Context>
+  > =>
+  <Definition>(definition: Definition) =>
+    definition;
 
+export type JobTableName<S> = S extends DBSchema ? keyof S & string : string;
+type NonRowJobType = JobDefinition<void, undefined>["type"];
 type DefineJobWithDisplay<S, Context> = {
-  <
-    Table extends (S extends DBSchema ? keyof S & string : string),
-    const Params extends ParamsSchema = {},
-  >(
-    definition: Omit<
-      JobDefinition,
-      "trigger" | "retention" | "run" | "params"
-    > & {
-      trigger: RowTrigger<S, Table>;
-      run: (
-        ctx: JobContext<S, Table, Params, Context>,
-      ) => ReturnType<JobDefinition["run"]>;
-      retention?: never;
-      params?: Params;
+  <Table extends JobTableName<S>, const Params extends ParamsSchema = {}>(
+    definition: JobDefinition<S, Table, Params, Context> & {
+      table: Table;
     } & WithDisplay,
-  ): JobDefinition<S, Table, Params, Context> & WithDisplay;
+  ): typeof definition;
   <
     const Params extends ParamsSchema = {},
-    Trigger extends ScheduleTrigger | ManualTrigger =
-      ScheduleTrigger | ManualTrigger,
+    Type extends NonRowJobType = NonRowJobType,
   >(
     definition: JobDefinition<S, undefined, Params, Context> & {
-      trigger: Trigger;
+      type: Type;
     } & WithDisplay,
-  ): JobDefinition<S, undefined, Params, Context> & {
-    trigger: Trigger;
-  } & WithDisplay;
+  ): typeof definition;
 };
 
 type WithDisplay = { display?: Partial<JobDisplay> };

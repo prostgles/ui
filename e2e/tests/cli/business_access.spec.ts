@@ -1,12 +1,23 @@
 import prostgles from "../../../server/node_modules/prostgles-client";
-import { appendFileSync } from "node:fs";
+import { getFreePort } from "@src/utils/isPortFree";
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import {
   chatMcpToolKey,
+  WEBDEV_SERVER_NAME,
   type McpToolGrant,
 } from "../../../common/mcp/mcpToolAccess";
+import type { webdevMcpSchema } from "../../../common/mcp/webdev.mcp.schema";
 import type { DBSSchema } from "../../../common/publishUtils";
 import { getAggFuncs } from "../../../common/ColumnConfig/FUNCTIONS";
 import { getConnectionApiPaths } from "../../../common/utils";
@@ -22,6 +33,173 @@ type UserType = DBSSchema["user_types"]["id"];
 const readerType = "app_reader" as UserType;
 const editorType = "app_editor" as UserType;
 const customType = "support" as UserType;
+
+for (const dedicatedPort of [false, true]) {
+  test(`business IP allowlists apply on the ${dedicatedPort ? "dedicated" : "shared"} port`, async () => {
+    const userTypes = ["default", "public"] as const;
+    const config = {
+      id: "business-allowlist",
+      databaseConfig: { rest_api_enabled: true },
+      tableConfig: { records: { columns: { id: "serial PRIMARY KEY" } } },
+      accessControl: userTypes.map((type) => ({
+        userTypes: [type],
+        dbPermissions: { type: "All views/tables", allowAllTables: ["select"] },
+      })),
+    } satisfies SchemaConfig;
+    const configPath = createConfigTestProject(config);
+    const cleanupStarted = test.info().outputPath("cleanup-started");
+    const restartProbe = test.info().outputPath("restart-probe");
+    if (!dedicatedPort) {
+      /* Pause teardown after the restart has read its initial database configs. */
+      appendFileSync(
+        join(configPath, "index.js"),
+        `
+const fs = require("node:fs");
+const probe = ${JSON.stringify(restartProbe)};
+module.exports.onMount = () => async () => {
+  fs.writeFileSync(${JSON.stringify(cleanupStarted)}, "");
+  while (!fs.existsSync(probe)) {
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+};
+/* Probe the reused REST guard before access rule sync triggers another reload. */
+module.exports.tableConfig.records.onMount = async () => {
+  if (!fs.existsSync(probe)) { return; }
+  const response = await fetch(fs.readFileSync(probe, "utf8"), { method: "POST", redirect: "manual" });
+  if (response.status !== 403) {
+    throw new Error("Expected IP rejection during restart, got " + response.status);
+  }
+};`,
+      );
+    }
+    const deployment = await createTestDeployment({
+      configId: config.id,
+      configPath,
+      users: [
+        { key: "admin", type: "admin" },
+        ...userTypes.map((type) => ({ key: type, type })),
+      ],
+      logPath: test.info().outputPath("business-allowlist.log"),
+    });
+    try {
+      const admin = await deployment.connectStateAs("admin");
+      const connection = await admin.db.connections!.findOne({
+        db_name: deployment.projectDatabaseName,
+      });
+      if (!connection) {
+        throw new Error("Missing project connection");
+      }
+      const endpoint = new URL(deployment.endpoint);
+      const port = dedicatedPort ? await getFreePort() : null;
+      if (port) {
+        /* A disconnected project with a missing config must not block state reloads. */
+        await admin.methods!.disconnect!({ conId: connection.id });
+        const manifest = join(configPath, "package.json");
+        renameSync(manifest, `${manifest}.bak`);
+        const frameSrc = "https://frames.example.test";
+        await admin.db.database_configs!.update(
+          { db_name: deployment.stateDatabaseName },
+          { csp: { frameSrc: [frameSrc] } },
+        );
+        await expect
+          .poll(async () => {
+            const response = await fetch(endpoint, { redirect: "manual" });
+            return response.headers.get("content-security-policy");
+          })
+          .toContain(frameSrc);
+        renameSync(`${manifest}.bak`, manifest);
+        await admin.db.connections!.update({ id: connection.id }, { port });
+        endpoint.port = String(port);
+      }
+      const { ws, rest } = getConnectionApiPaths({ ...connection, port });
+      const recordsURL = new URL(`${rest}/db/records/find`, endpoint);
+      const checkAccess = async (allowed: boolean) => {
+        for (const type of userTypes) {
+          const [session] = deployment.storageStateAs(type).cookies;
+          if (!session) {
+            throw new Error(`Missing ${type} session`);
+          }
+          /* Connect directly so a state login cannot mask a missing business check. */
+          const readRecords = prostgles({
+            endpoint: endpoint.origin,
+            token: session.value,
+            socketOptions: { path: ws, transports: ["websocket"] },
+          }).then(async (client) => {
+            try {
+              return await client.db.records!.find!();
+            } finally {
+              client.socket.disconnect();
+            }
+          });
+          if (allowed) {
+            await expect(readRecords).resolves.toEqual([]);
+          } else {
+            await expect(readRecords).rejects.toMatchObject({
+              error: "Your IP is not allowed",
+            });
+          }
+          const response = await fetch(recordsURL, {
+            method: "POST",
+            headers: { Cookie: `${session.name}=${session.value}` },
+          });
+          expect(response.status).toBe(allowed ? 200 : 403);
+        }
+      };
+
+      /* The test admin and clients share an IP, so set the exclusions in SQL. */
+      const exclude = async (databaseName: string) => {
+        const existingClient = await deployment.connectProjectAs("default");
+        const excludeIP = async () => {
+          await admin.sql!(
+            "UPDATE database_configs SET allowed_ips_enabled = TRUE, allowed_ips = ARRAY['203.0.113.0/24'::cidr] WHERE db_name = $1",
+            [databaseName],
+          );
+          await expect.poll(() => existingClient.socket.connected).toBe(false);
+        };
+        /* A shared HTTP config change must not prevent subsequent IP reloads. */
+        if (!dedicatedPort && databaseName === deployment.projectDatabaseName) {
+          await admin.db.database_configs!.update(
+            { db_name: databaseName },
+            { trust_proxy: true },
+          );
+          await Promise.all([
+            admin.methods!.syncSchema!({
+              connectionId: connection.id,
+              configPath,
+            }),
+            expect
+              .poll(() => existsSync(cleanupStarted), { timeout: 15_000 })
+              .toBe(true)
+              .then(excludeIP)
+              .finally(() => writeFileSync(restartProbe, recordsURL.href)),
+          ]);
+        } else {
+          await excludeIP();
+        }
+        await checkAccess(false);
+      };
+      await expect(() => checkAccess(true)).toPass({ timeout: 10_000 });
+      await exclude(deployment.projectDatabaseName);
+      expect(admin.socket.connected).toBe(true);
+      const { ip } = await admin.methods!.getMyIP!();
+      if (!ip) {
+        throw new Error("Missing test IP");
+      }
+      await admin.db.database_configs!.update(
+        {},
+        {
+          allowed_ips_enabled: true,
+          allowed_ips: [ip],
+        },
+      );
+      await expect(() => checkAccess(true)).toPass({ timeout: 10_000 });
+      await exclude(deployment.stateDatabaseName);
+      await expect.poll(() => admin.socket.connected).toBe(false);
+    } finally {
+      await deployment.dispose();
+    }
+  });
+}
 
 test("MCP grants restrict regular users to the selected tool and configuration", async ({
   browser,
@@ -107,10 +285,57 @@ test("MCP grants restrict regular users to the selected tool and configuration",
     const snapshotGrant = { ...grant, tool_name: "get_snapshot" };
     const fetchTool = { server_name: grant.server_name, name: grant.tool_name };
     await admin.db.mcp_servers!.update(
-      { name: { $in: ["prostgles-ui", grant.server_name] } },
+      {
+        name: { $in: ["prostgles-ui", grant.server_name, WEBDEV_SERVER_NAME] },
+      },
       { enabled: true },
     );
     const connectionId = connection.id;
+    await test.step("WebDev rejects linked files and directories before writing any files", async () => {
+      const webApp = test.info().outputPath("web-app");
+      const outsideDir = test.info().outputPath("outside");
+      mkdirSync(outsideDir);
+      const outside = join(outsideDir, "outside.txt");
+      await admin.sql!(
+        "UPDATE connections SET web_app_directory = $1, web_app_templated = TRUE WHERE id = $2",
+        [webApp, connectionId],
+      );
+      expect(owner.methods!.writeWebAppFiles).toBeUndefined();
+      const relativePath = "client/src/app.ts";
+      const methods = admin.methods!;
+      await methods.writeWebAppFiles!({
+        connectionId,
+        files: { [relativePath]: "original" },
+      });
+      writeFileSync(outside, "unchanged");
+      symlinkSync(outside, join(webApp, "client/src/link.ts"));
+      symlinkSync(outsideDir, join(webApp, "client/src/linked-dir"), "dir");
+      const missing = join(outsideDir, "missing.ts");
+      symlinkSync(missing, join(webApp, "client/src/dangling.ts"));
+      const denied = {
+        message: expect.stringContaining("Symbolic links are not allowed"),
+      };
+      for (const fileName of [
+        "client/src/link.ts",
+        "client/src/linked-dir/missing.ts",
+        "client/src/dangling.ts",
+      ]) {
+        await expect(
+          methods.getWebAppFile!({ connectionId, relativePath: fileName }),
+        ).rejects.toMatchObject(denied);
+        await expect(
+          methods.writeWebAppFiles!({
+            connectionId,
+            files: { [relativePath]: "partial", [fileName]: "blocked" },
+          }),
+        ).rejects.toMatchObject(denied);
+      }
+      expect(await methods.getWebAppFile!({ connectionId, relativePath })).toBe(
+        "original",
+      );
+      expect(readFileSync(outside, "utf8")).toBe("unchanged");
+      expect(existsSync(missing)).toBe(false);
+    });
     const readerRuleKey = { access_control_id: readerRule.id };
     const ruleGrants = owner.db.access_control_mcp_tools!;
     const newChat = {
@@ -118,11 +343,11 @@ test("MCP grants restrict regular users to the selected tool and configuration",
       llm_prompt_id: prompt.id,
       model: model.id,
     };
+    const adminChat = await admin.db.llm_chats!.insert(
+      { ...newChat, user_id },
+      { returning: { id: 1 } },
+    );
     await test.step("assigning the default configuration preserves explicit auto-approval", async () => {
-      const adminChat = await admin.db.llm_chats!.insert(
-        { ...newChat, user_id },
-        { returning: { id: 1 } },
-      );
       const adminTools = admin.db.llm_chats_allowed_mcp_tools!;
       const adminGrant = { ...grant, chat_id: adminChat.id };
       await adminTools.insert({
@@ -199,14 +424,20 @@ test("MCP grants restrict regular users to the selected tool and configuration",
     const getChatTools = () =>
       reader.methods!.getLLMAllowedChatTools!({ chatId: readerChat.id });
     const readerProject = await deployment.connectProjectAs("reader");
-    const callProxy = () =>
-      readerProject.methods!.checkMcpProxyGrant!({ chatId: readerChat.id });
+    const callProxy = ({ server_name, tool_name }: McpToolGrant = grant) =>
+      readerProject.methods!.checkMcpProxyGrant!({
+        chatId: readerChat.id,
+        server_name,
+        tool_name,
+      });
     const pendingApprovals = { chat_id: readerChat.id, response: null };
-    const expectProxyDenial = async () => {
-      const response = await callProxy();
+    const expectProxyDenial = async (requested: McpToolGrant = grant) => {
+      const response = await callProxy(requested);
       expect(response).toEqual({
         status: 401,
-        body: { error: "Tool web/fetch is not allowed" },
+        body: {
+          error: `Tool ${requested.server_name}/${requested.tool_name} is not allowed`,
+        },
       });
       expect(
         await reader.db.mcp_tool_approval_requests!.find(pendingApprovals),
@@ -214,6 +445,80 @@ test("MCP grants restrict regular users to the selected tool and configuration",
     };
     expect(await getChatTools()).toEqual([]);
     await expectProxyDenial();
+
+    await test.step("only instance admins can use WebDev, even with saved grants", async () => {
+      const webDev = {
+        server_name: WEBDEV_SERVER_NAME,
+        tool_name: "read_files" satisfies keyof typeof webdevMcpSchema,
+        server_config_id: null,
+      } satisfies McpToolGrant;
+      expect(
+        await admin.methods!.getMcpToolOptions!({ connectionId }),
+      ).toContainEqual(webDev);
+      await admin.db.llm_chats_allowed_mcp_tools!.insert({
+        ...webDev,
+        chat_id: adminChat.id,
+      });
+      expect(
+        await admin.methods!.getLLMAllowedChatTools!({ chatId: adminChat.id }),
+      ).toContainEqual(expect.objectContaining(webDev));
+      const ownerTools = owner.db.llm_chats_allowed_mcp_tools!;
+      const ownerGrant = { ...webDev, chat_id: ownerChat.id };
+      const readerGrant = { ...readerRuleKey, ...webDev };
+      await expect(ownerTools.insert(ownerGrant)).rejects.toMatchObject(
+        accessDenied,
+      );
+      await expect(ruleGrants.insert(readerGrant)).rejects.toMatchObject({
+        message: expect.stringContaining("WebDev requires an admin"),
+      });
+
+      /* Restore pre-existing grants without running the new grant checks. */
+      await admin.sql!(
+        `INSERT INTO access_control_mcp_tools (access_control_id, server_name, tool_name)
+         VALUES ($1, $2, $3)`,
+        [readerRule.id, webDev.server_name, webDev.tool_name],
+      );
+      await admin.sql!(
+        `INSERT INTO llm_chats_allowed_mcp_tools (chat_id, server_name, tool_name, auto_approve)
+         VALUES ($1, $3, $4, true), ($2, $3, $4, true)`,
+        [ownerChat.id, readerChat.id, webDev.server_name, webDev.tool_name],
+      );
+      for (const user of [owner, reader]) {
+        expect(
+          await user.methods!.getMcpToolOptions!({ connectionId }),
+        ).not.toContainEqual(webDev);
+        expect(
+          await user.db.mcp_server_tools!.find({
+            server_name: webDev.server_name,
+          }),
+        ).toEqual([]);
+      }
+      const allowedOwnerTools = await owner.methods!.getLLMAllowedChatTools!({
+        chatId: ownerChat.id,
+      });
+      expect(allowedOwnerTools).toContainEqual(expect.objectContaining(grant));
+      expect(allowedOwnerTools).not.toContainEqual(
+        expect.objectContaining(webDev),
+      );
+      const ownerProject = await deployment.connectProjectAs("owner");
+      const workflowSdk = await ownerProject.methods!.getWorkflowSdk!({
+        connectionId,
+      });
+      expect(workflowSdk).toContain(JSON.stringify(grant.server_name));
+      expect(workflowSdk).not.toContain(JSON.stringify(webDev.server_name));
+      expect(
+        await ownerProject.methods!.checkMcpProxyGrant!({
+          chatId: ownerChat.id,
+          server_name: webDev.server_name,
+          tool_name: webDev.tool_name,
+        }),
+      ).toMatchObject({ status: 401 });
+      expect(await getChatTools()).toEqual([]);
+      await expectProxyDenial(webDev);
+      await ownerTools.delete(ownerGrant);
+      await chatTools.delete({ ...webDev, chat_id: readerChat.id });
+      await ruleGrants.delete(readerGrant);
+    });
 
     /* The matching rule activates the existing chat grant. */
     const visibleTools = () =>
@@ -1814,7 +2119,11 @@ const createBusinessAccessDeployment = () => {
   } satisfies SchemaConfig;
   const configPath = createConfigTestProject(config);
   const serverPath = resolve(__dirname, "../../../server/dist/server/src");
-  /* Call the real proxy as the reader without starting a container. */
+  const workflowPath = join(
+    serverPath,
+    "McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow",
+  );
+  /* Call the real proxy without starting a container. */
   const proxyPath = join(
     serverPath,
     "McpHub/DockerSandbox/dockerMCPServerProxy",
@@ -1826,22 +2135,34 @@ const createBusinessAccessDeployment = () => {
     const state = require(${JSON.stringify(join(serverPath, "init/startProstgles"))});
     const { getOrCreateDockerMCPServerProxy } = require(${JSON.stringify(join(proxyPath, "dockerMCPServerProxy"))});
     const { dockerContainerAuthRegistry } = require(${JSON.stringify(join(proxyPath, "dockerContainerAuthRegistry"))});
+    const getWorkflowSdk = {
+      inputSchema: { connectionId: "string" },
+      run: async ({ connectionId }, { user }) => {
+        const { getOrchestrationContainerFiles } = require(${JSON.stringify(join(workflowPath, "runtimeSetup/getOrchestrationContainerFiles"))});
+        const { WORKFLOW_SDK_FILE_NAME } = require(${JSON.stringify(join(workflowPath, "runtimeSdk/workflowConstants"))});
+        const files = await getOrchestrationContainerFiles({
+          dbs: state.statePrgl.db, userId: user.id, connection_id: connectionId,
+          workflowTs: "", tableSchemaOpts: { type: "generic" }, package_dependencies: undefined,
+        });
+        return files[WORKFLOW_SDK_FILE_NAME];
+      },
+    };
     module.exports.functions = {
       editors: {
         userFilter: { type: "app_editor" },
         functions: { addRecord: {
-          input: { value: "string" },
+          inputSchema: { value: "string" },
           run: async ({ value }, { dbo, user }) => {
             await dbo.records.insert({ value });
             return user.type;
           }
         } }
       },
-      readers: {
-        userFilter: { type: ${JSON.stringify(readerType)} },
-        functions: { checkMcpProxyGrant: {
-          input: { chatId: "integer" },
-          run: async ({ chatId }, { user }) => {
+      proxyUsers: {
+        userFilter: { type: { $in: [${JSON.stringify(readerType)}, "connection_admin"] } },
+        functions: { getWorkflowSdk, checkMcpProxyGrant: {
+          inputSchema: { chatId: "integer", server_name: "string", tool_name: "string" },
+          run: async ({ chatId, server_name, tool_name }, { user }) => {
             const chat = await state.statePrgl.db.llm_chats.findOne({ id: chatId, user_id: user.id });
             if (!chat) {
               throw new Error("Missing proxy test chat");
@@ -1852,10 +2173,11 @@ const createBusinessAccessDeployment = () => {
               user, secret, sid_token: "test", timestamp: new Date(), jobRunId: undefined,
               mcpToolsScope: { chat, messageId: undefined },
             }, async () => {
-              const response = await fetch(proxy.getBaseUrl("bridge") + "/mcp-proxy/" + secret + "/web/fetch", {
+              const route = [secret, server_name, tool_name].map(encodeURIComponent).join("/");
+              const response = await fetch(proxy.getBaseUrl("bridge") + "/mcp-proxy/" + route, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ url: "https://example.test" }),
+                body: JSON.stringify(server_name === ${JSON.stringify(WEBDEV_SERVER_NAME)} ? { filePaths: [] } : { url: "https://example.test" }),
                 signal: AbortSignal.timeout(10000),
               });
               return { status: response.status, body: await response.json() };

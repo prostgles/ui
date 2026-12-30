@@ -1,4 +1,8 @@
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
+import {
+  adminOnlyMcpServers,
+  isAdminOnlyMcpServer,
+} from "@common/mcp/mcpToolAccess";
 import type { TableHooks } from "prostgles-server";
 import { usersTableHooks } from "./users.tableHooks";
 import { connectionsTableHooks } from "./connections.tableHooks";
@@ -24,6 +28,11 @@ export const tableHooks = {
       {
         commands: { insert: 1, update: 1 },
         validate: async ({ row, dbx }) => {
+          if (isAdminOnlyMcpServer(row.server_name)) {
+            throw new Error(
+              `${adminOnlyMcpServers[row.server_name]} and cannot be delegated`,
+            );
+          }
           /* Ensure config is specified if server requires it. */
           if (row.server_config_id !== null) {
             return;

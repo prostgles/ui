@@ -37,14 +37,12 @@ export const getEmailOutboxPlugin = (
     jobDefinitions: {
       __prostgles_emailDelivery: defineJob({
         display: { title: "Deliver email", icon: "EmailOutline" },
-        trigger: {
-          type: "row",
-          table: names.outbox,
-          on: ["insert"],
-          jobIdColumn: "job_id",
-          /* Alert emails retain their alert job, including its permission checks on retries. */
-          when: { alert_delivery_id: null },
-        },
+        type: "row",
+        table: names.outbox,
+        on: { insert: true },
+        jobIdColumn: "job_id",
+        /* Alert emails retain their alert job, including its permission checks on retries. */
+        when: { alert_delivery_id: null },
         retry: { maxAttempts: 3, backoff: "exponential", delayMs: 1000 },
         concurrency: 4,
         run: async ({ dbo, row, signal }) => {

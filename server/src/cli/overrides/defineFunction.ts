@@ -1,3 +1,4 @@
+import type { ActionExecutionOption } from "@common/actionColumn";
 import type {
   FunctionOptions,
   FunctionOutput,
@@ -11,7 +12,11 @@ import type {
   SessionUser,
   UnrestrictedFunctionContext,
 } from "prostgles-server";
-import type { JSONBObjectTypeIfDefined, MaybePromise } from "prostgles-types";
+import type {
+  DBSchema,
+  JSONBObjectTypeIfDefined,
+  MaybePromise,
+} from "prostgles-types";
 
 const definedFunction = Symbol("defineFunction");
 export type FunctionMarker = { readonly [definedFunction]: true };
@@ -25,9 +30,35 @@ export const defineFunction: DefineFunction<true> & DefineFunction<false> =
 
 export type FunctionDisplayOptions<
   Output extends FunctionOutput = FunctionOutput,
+  S = void,
+  Target = never,
+  ExcludedOption extends ActionExecutionOption = never,
 > = {
-  display?: FunctionOptions<Output | undefined>;
+  display?: FunctionOptions<Output | undefined, ExcludedOption> &
+    (S extends DBSchema ? { showOnRelatedRows?: RelatedRow<S, Target>[] }
+    : unknown);
 };
+
+type RelatedRow<S extends DBSchema, Target> =
+  Target extends keyof S ? ReferenceOptions<S[Target]["referencedBy"]> : never;
+
+type ReferenceOptions<References> = {
+  [Table in keyof References]: References[Table] extends (
+    readonly [infer Column]
+  ) ?
+    { table: Table; via?: Column }
+  : References[Table] extends readonly (infer Column)[] ?
+    { table: Table; via: Column }
+  : never;
+}[keyof References];
+
+type LookupTable<Input> =
+  Input extends readonly (infer Variant)[] ? LookupTable<Variant>
+  : Extract<
+      Input[keyof Input],
+      { type: "RowLookup" | "ValueLookup"; table: string }
+    >["table"];
+
 export type FunctionDefinitionWithDisplay = ServerFunctionDefinition &
   FunctionDisplayOptions;
 
@@ -60,15 +91,20 @@ export type ServerFunctionDefinitions<
 >;
 
 type DefineFunction<Unrestricted extends boolean> = <
-  const Input extends ServerFunctionDefinition["input"] = undefined,
+  const Input extends ServerFunctionDefinition["inputSchema"] = undefined,
   S = void,
   SUser extends SessionUser = SessionUser,
   Context = undefined,
   Output extends FunctionOutput = undefined,
   Return extends FunctionResult<Output> = FunctionResult<Output>,
 >(
-  definition: FunctionDisplayOptions<Output> & {
-    input?: Input;
+  definition: FunctionDisplayOptions<
+    Output,
+    S,
+    LookupTable<Input>,
+    "mustConfirm"
+  > & {
+    inputSchema?: Input;
     description?: string;
     run: (
       args: JSONBObjectTypeIfDefined<Input>,

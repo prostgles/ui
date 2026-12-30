@@ -263,6 +263,7 @@ export const startAgenticWorkflowContainer = async (
       volumes: parsedUserInputValue?.volumes,
       files: await getOrchestrationContainerFiles({
         dbs,
+        userId: user_id,
         workflowTs: workflow_function_definition,
         package_dependencies,
         tableSchemaOpts:

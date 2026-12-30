@@ -1,4 +1,5 @@
 import {
+  getRowLookupValue,
   isDefined,
   isObject,
   pickKeys,
@@ -15,7 +16,6 @@ import {
   OPTIONS_LIMIT,
 } from "../../dashboard/SmartForm/SmartFormField/fetchForeignKeyOptions";
 import { getTableRowIdentityColumns } from "../../dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
-import { getRowLookupValue } from "@common/resolveActionFunction";
 import type { FullOption, OptionKey } from "../Select/Select";
 import type { LookupOptions } from "../Select/LookupSelect";
 

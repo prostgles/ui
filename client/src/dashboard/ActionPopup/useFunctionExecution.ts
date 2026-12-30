@@ -19,16 +19,19 @@ export const useFunctionExecution = (
   );
   const [showErrors, setShowErrors] = useState(false);
   const [execution, setExecution] = useState<Execution>({ status: "idle" });
-  const input = method.input ?? {};
+  const inputSchema = method.inputSchema ?? {};
   const fixedNames = Object.keys(fixedArgs);
-  const editableSchema = getFunctionInputSchema(input, fixedNames);
+  const editableSchema = getFunctionInputSchema(inputSchema, fixedNames);
   const isRunning = execution.status === "running";
   const params = Object.fromEntries(
     Object.entries({ ...args, ...fixedArgs }).filter(
       ([, value]) => value !== undefined,
     ),
   );
-  const hasErrors = !isCompleteJSONB(params, getFunctionInputSchema(input));
+  const hasErrors = !isCompleteJSONB(
+    params,
+    getFunctionInputSchema(inputSchema),
+  );
   const setResult = (result: unknown) => {
     setExecution({ status: "success", result });
   };
@@ -42,7 +45,7 @@ export const useFunctionExecution = (
     setShowErrors(false);
     setExecution({ status: "running" });
     try {
-      const result = await method.run(method.input ? params : undefined);
+      const result = await method.run(method.inputSchema ? params : undefined);
       setResult(result);
       onExecuted?.(result);
     } catch (error) {
@@ -59,7 +62,7 @@ export const useFunctionExecution = (
     },
     editableSchema,
     editableArgNames: [
-      ...new Set(getFunctionInputVariants(input).flatMap(Object.keys)),
+      ...new Set(getFunctionInputVariants(inputSchema).flatMap(Object.keys)),
     ].filter((name) => !fixedNames.includes(name)),
     showErrors,
     hasErrors,
@@ -78,15 +81,15 @@ type Execution =
 const getDefaultFunctionArgs = (method: ClientServerFunction): AnyObject => {
   const defaults = getFunctionOptions(method)?.defaultArgs ?? {};
   return Object.fromEntries(
-    Object.entries(getCommonFunctionInputFields(method.input ?? {})).flatMap(
-      ([name, input]) => {
-        const value =
-          name in defaults ? defaults[name]
-          : typeof input !== "string" && "defaultValue" in input ?
-            input.defaultValue
-          : undefined;
-        return value === undefined ? [] : [[name, value]];
-      },
-    ),
+    Object.entries(
+      getCommonFunctionInputFields(method.inputSchema ?? {}),
+    ).flatMap(([name, input]) => {
+      const value =
+        name in defaults ? defaults[name]
+        : typeof input !== "string" && "defaultValue" in input ?
+          input.defaultValue
+        : undefined;
+      return value === undefined ? [] : [[name, value]];
+    }),
   );
 };

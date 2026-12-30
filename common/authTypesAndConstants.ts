@@ -1,4 +1,5 @@
 export const sidKeyName = "sid_token" as const;
+export const oauthTotpUsernameParam = "oauthTotpUsername";
 
 export const USER_TYPES = {
   ADMIN: "admin",

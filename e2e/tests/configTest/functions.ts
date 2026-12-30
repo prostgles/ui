@@ -23,7 +23,7 @@ export const functions = {
     userFilter: { type: "invalidId" },
     functions: {
       [CONFIG_TEST.deniedFunctionName]: defineFunction({
-        input: { value: "string" },
+        inputSchema: { value: "string" },
         run: ({ value }) => {
           value satisfies string;
           return value.length;

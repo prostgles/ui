@@ -1,4 +1,4 @@
-import { readFile } from "fs/promises";
+import { getValidatedWebAppPath } from "@src/serverFunctions/adminServerFunctions/webApp/getValidatedWebAppPath";
 import { glob } from "glob";
 import { dirname, join } from "path";
 
@@ -23,11 +23,11 @@ export const searchWebDevFiles = async ({
   maxLineLength?: number;
   folder: "client" | "e2e" | "";
 }) => {
-  const cwd = join(web_app_directory, folder);
-  const extensionMatch =
-    extensions.length === 1 ? extensions[0] : `{${extensions.join(",")}}`;
-  const pattern = `**/*.${extensionMatch}`;
-  const results = await glob(pattern, {
+  const { filePath: cwd } = getValidatedWebAppPath({
+    web_app_directory,
+    relativePath: folder,
+  });
+  const results = await glob("**/*.*", {
     ignore: [
       "**/node_modules/**",
       "**/dist/**",
@@ -36,15 +36,17 @@ export const searchWebDevFiles = async ({
     ],
     maxDepth,
     cwd,
-    nodir: true,
-    absolute: false,
-    posix: true,
+    withFileTypes: true,
   });
 
-  const filteredResults =
-    fileNameQuery ?
-      results.filter((filePath) => filePath.includes(fileNameQuery))
-    : results;
+  const filteredResults = results
+    .filter((entry) => entry.isFile())
+    .map((entry) => entry.relativePosix())
+    .filter(
+      (filePath) =>
+        (!fileNameQuery || filePath.includes(fileNameQuery)) &&
+        extensions.some((extension) => filePath.endsWith(`.${extension}`)),
+    );
 
   const lastFolderFileCount: Map<string, number> = new Map();
   const result: {
@@ -53,7 +55,11 @@ export const searchWebDevFiles = async ({
   }[] = [];
 
   for (const filePath of filteredResults.slice(0, limit)) {
-    const content = await readFile(join(cwd, filePath), "utf-8");
+    const { read } = getValidatedWebAppPath({
+      web_app_directory,
+      relativePath: join(folder, filePath),
+    });
+    const content = await read();
     if (
       contentQuery &&
       !content.toLowerCase().includes(contentQuery.toLowerCase())

@@ -1,6 +1,5 @@
 import type { JSONB } from "prostgles-types";
-import { isNotEmpty, isObject } from "prostgles-types";
-import { isLookupPrimitive } from "@common/resolveActionFunction";
+import { isLookupPrimitive, isNotEmpty, isObject } from "prostgles-types";
 import { getEntries } from "@common/utils";
 
 export const getSchemaFromField = (s: JSONB.FieldType): JSONB.FieldTypeObj =>

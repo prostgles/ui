@@ -1,5 +1,7 @@
 import { getSignupUserType } from "../getSignupUserType";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
+import type { Users } from "@src/index";
+import type { Profile } from "passport";
 import type {
   LoginClientInfo,
   LoginParams,
@@ -16,57 +18,62 @@ type LoginReturnType = ReturnType<
 >;
 
 export const loginWithProvider = async (
-  loginParams: Extract<LoginParams, { type: "OAuth" }>,
+  {
+    provider,
+    profile,
+  }: {
+    provider: Extract<LoginParams, { type: "OAuth" }>["provider"];
+    profile: Profile;
+  },
   db: DBOFullyTyped<DBGeneratedSchema>,
   clientInfo: LoginClientInfo,
   database_config: AuthConfigForStateConnection["stateDatabaseConfig"],
+  startTotpChallenge: (user: Users) => void,
 ): Promise<LoginReturnType> => {
   const { user_agent } = clientInfo;
-  const { provider, profile } = loginParams;
   const auth_provider_user_id = profile.id;
   if (!auth_provider_user_id) {
     return "server-error";
   }
   const username = `${provider}-${auth_provider_user_id}`;
   const auth_provider = provider;
-  const name =
-    profile.displayName ||
-    (loginParams.provider === "github" ? loginParams.profile.username
-    : loginParams.provider === "google" ? loginParams.profile.name?.givenName
-    : loginParams.provider === "facebook" ? loginParams.profile.name?.givenName
-    : loginParams.profile.name?.givenName);
-  const email = profile.emails?.[0]?.value;
+  const matchingUser = await db.users.findOne({ auth_provider, username });
+  /* The callback already passed the IP limit. Count each submitted code as a login attempt. */
+  if (matchingUser?.status === "active" && matchingUser["2fa"]?.enabled) {
+    startTotpChallenge(matchingUser);
+    return "totp-token-missing";
+  }
+
   const rateLimitInfo = await startRateLimitedLoginAttempt(db, clientInfo, {
     auth_type: "oauth",
     auth_provider: provider,
   });
-  if ("success" in rateLimitInfo) return rateLimitInfo.code;
+  if ("success" in rateLimitInfo) {
+    return rateLimitInfo.code;
+  }
   const { onSuccess, ip, failedTooManyTimes } = rateLimitInfo;
   if (failedTooManyTimes) {
     return "rate-limit-exceeded";
   }
-  const matchingUser = await db.users.findOne({ auth_provider, username });
+  let user: Users;
   if (matchingUser) {
-    if (matchingUser.status !== "active") return "inactive-account";
-    await onSuccess();
-    const session = await upsertSession({
-      user: matchingUser,
-      ip,
-      user_agent,
-      db,
-      database_config,
-    });
-    return { session, response: { success: true } };
+    if (matchingUser.status !== "active") {
+      return "inactive-account";
+    }
+    user = matchingUser;
   } else {
     if (database_config.auth_providers?.signupMode !== "public") {
       return "no-match";
     }
-    const newUser = await db.users
+    const name =
+      profile.displayName ||
+      (provider === "github" ? profile.username : profile.name?.givenName);
+    user = await db.users
       .insert(
         {
           username,
           name,
-          email,
+          email: profile.emails?.[0]?.value,
           auth_provider,
           auth_provider_user_id,
           auth_provider_profile: profile,
@@ -86,14 +93,15 @@ export const loginWithProvider = async (
         console.error(e);
         return Promise.reject("Could not create user");
       });
-    await onSuccess();
-    const session = await upsertSession({
-      user: newUser,
-      ip,
-      db,
-      user_agent,
-      database_config,
-    });
-    return { session, response: { success: true } };
   }
+
+  await onSuccess();
+  const session = await upsertSession({
+    user,
+    ip,
+    db,
+    user_agent,
+    database_config,
+  });
+  return { session, response: { success: true } };
 };

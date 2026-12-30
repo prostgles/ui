@@ -1,9 +1,13 @@
 import { getFunctionOptions } from "@common/functionOptions";
-import { getActionFunctionArgs } from "@common/resolveActionFunction";
 import Btn from "@components/Btn";
 import { SvgIcon } from "@components/SvgIcon";
 import { mdiInformationOutline } from "@mdi/js";
-import type { ClientServerFunction, DBSchemaTable } from "prostgles-types";
+import {
+  getRowActionArgs,
+  jobsTableIdColumn,
+  type ClientServerFunction,
+  type DBSchemaTable,
+} from "prostgles-types";
 import React, { useState } from "react";
 import { ActionPopup } from "../../../ActionPopup/ActionPopup";
 import { useOpenRowPopup } from "@components/Popup/RowPopupProvider";
@@ -46,13 +50,14 @@ export const ActionButton = (
   const matchesLookup = state?.matchesLookup ?? true;
   const record =
     action && row && queryRow && tableAction ?
-      { row, queryRow, table: tableAction.table, argName: action.argName }
+      { row, table: tableAction.table, action }
     : undefined;
-  const runImmediately =
-    state?.runImmediately ??
-    (functionOptions?.action.runImmediately &&
-      !functionOptions.opensJob &&
-      !Object.keys(method?.input ?? {}).length);
+  const openPopup =
+    state?.openPopup ??
+    (!functionOptions?.action.runImmediately ||
+      functionOptions.opensJob ||
+      !!Object.keys(method?.inputSchema ?? {}).length);
+  const confirmOperation = state?.confirmOperation;
   return (
     <div
       className="flex-row ai-center gap-p5"
@@ -60,6 +65,20 @@ export const ActionButton = (
     >
       {matchesLookup && (
         <Btn
+          key={
+            confirmOperation ?
+              JSON.stringify([row?.[jobsTableIdColumn], confirmOperation])
+            : undefined
+          }
+          clickConfirmation={
+            confirmOperation ?
+              {
+                message: `${text} (${state.actionName})?`,
+                buttonText: "Confirm",
+                color: confirmOperation === "cancel" ? "danger" : "action",
+              }
+            : undefined
+          }
           size={tableAction ? "small" : undefined}
           color={values.color ?? "action"}
           variant={values.variant ?? (compactJob ? "text" : "filled")}
@@ -71,17 +90,8 @@ export const ActionButton = (
           onClickPromiseMode="noTickIcon"
           onClickPromise={async (event) => {
             if (!method || (tableAction && !record)) return;
-            if (runImmediately) {
-              await method.run(
-                record ?
-                  getActionFunctionArgs(
-                    method,
-                    record.argName,
-                    record.row,
-                    record.table,
-                  )
-                : undefined,
-              );
+            if (!openPopup) {
+              await method.run(record && getRowActionArgs(record));
             } else if (tableAction && state) {
               const { x, bottom } = event.currentTarget.getBoundingClientRect();
               openRowPopup((onClose) => (

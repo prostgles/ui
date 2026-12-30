@@ -26,7 +26,7 @@ export const userServerFunctions = {
     functions: {
       approveToolUse: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           id: "integer",
           response: { enum: ["approve", "deny", "auto-approve"] as const },
           schema: "string",
@@ -35,7 +35,7 @@ export const userServerFunctions = {
       }),
       askLLM: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connectionId: "string",
           schema: "string",
           chatId: "integer",
@@ -70,7 +70,7 @@ export const userServerFunctions = {
         },
       }),
       getFullPrompt: defineFunction({
-        input: {
+        inputSchema: {
           prompt: "string",
           schema: "string",
           connectionId: "string",
@@ -86,7 +86,7 @@ export const userServerFunctions = {
       }),
       stopAskLLM: defineFunction({
         unrestrictedDbAccess: true,
-        input: { chatId: "integer" },
+        inputSchema: { chatId: "integer" },
         run: async ({ chatId }, { dbo: dbs, user }) => {
           if (!chatId) throw "Chat ID is required";
           const chat = await dbs.llm_chats.findOne({ id: chatId });
@@ -105,7 +105,7 @@ export const userServerFunctions = {
         },
       }),
       sendFeedback: defineFunction({
-        input: {
+        inputSchema: {
           details: "string",
           email: { type: "string", optional: true },
         },
@@ -122,7 +122,7 @@ export const userServerFunctions = {
       }),
       generateToken: defineFunction({
         unrestrictedDbAccess: true,
-        input: { days: "integer" },
+        inputSchema: { days: "integer" },
         run: async ({ days }, { dbo: dbs, clientReq, clientInfo, user }) => {
           const { socket } = clientReq;
           if (!socket) {
@@ -186,7 +186,7 @@ export const userServerFunctions = {
       }),
       enable2FA: defineFunction({
         unrestrictedDbAccess: true,
-        input: { token: "string" },
+        inputSchema: { token: "string" },
         run: async ({ token }, { dbo: dbs, user }) => {
           const latestUser = await dbs.users.findOne({ id: user.id });
           const secret = latestUser?.["2fa"]?.secret;
@@ -225,7 +225,7 @@ export const userServerFunctions = {
       }),
       changePassword: defineFunction({
         unrestrictedDbAccess: true,
-        input: { oldPassword: "string", newPassword: "string" },
+        inputSchema: { oldPassword: "string", newPassword: "string" },
         run: async ({ newPassword, oldPassword }, { dbo: dbs, user }) => {
           const hashedCurrentPassword = getPasswordHash(user, oldPassword);
           if (user.password !== hashedCurrentPassword) {
@@ -239,7 +239,7 @@ export const userServerFunctions = {
       }),
       getLLMAllowedChatTools: defineFunction({
         unrestrictedDbAccess: true,
-        input: { chatId: "integer" },
+        inputSchema: { chatId: "integer" },
         run: async (
           { chatId },
           { dbo: dbs, user },
@@ -258,7 +258,7 @@ export const userServerFunctions = {
       }),
       getMcpToolOptions: defineFunction({
         unrestrictedDbAccess: true,
-        input: { connectionId: "string" },
+        inputSchema: { connectionId: "string" },
         run: async ({ connectionId }, { dbo: dbs, user }) => {
           if (!connectionId) {
             return [];

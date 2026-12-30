@@ -74,7 +74,6 @@ const styledUserDisplay = {
   outputTable: "users",
 } satisfies FunctionOptions;
 const startTargetAction = {
-  runImmediately: true,
   defaultValue: { text: "Start target" },
   job: { runningText: "Processing target" },
 } satisfies FunctionOptions["action"];
@@ -104,7 +103,16 @@ const config = {
         customTables: [
           { tableName: "users", select: true },
           { tableName: "tasks", select: true },
-          { tableName: "job_targets", select: true },
+          { tableName: "job_sources", select: true },
+          {
+            tableName: "job_targets",
+            select: {
+              fields: "*",
+              forcedFilterDetailed: {
+                $and: [{ fieldName: "should_fail", type: "=", value: false }],
+              },
+            },
+          },
         ],
       },
     },
@@ -220,6 +228,14 @@ const config = {
         }),
       },
       constraints: { job: "FOREIGN KEY (job_id) REFERENCES action_jobs(id)" },
+    },
+    job_sources: {
+      columns: {
+        name: "text PRIMARY KEY",
+        target_id: "integer REFERENCES job_targets(id)",
+        /* The job control must infer target_id even with a direct link to a run. */
+        other_job_id: "uuid REFERENCES action_jobs(id)",
+      },
     },
     users: {
       columns: {
@@ -426,16 +442,16 @@ test.beforeAll(async () => {
     module.exports.functions = {
       admins: { userFilter: { type: "admin" }, functions: {
         inspectUser: {
-          input: { user: { type: "RowLookup", table: "users" } },
+          inputSchema: { user: { type: "RowLookup", table: "users" } },
           run: async ({ user }) => ({ received: user }),
         },
         inspectEmail: {
-          input: { email: { type: "ValueLookup", table: "users", column: "email" } },
+          inputSchema: { email: { type: "ValueLookup", table: "users", column: "email" } },
           run: async ({ email }) => ({ received: email }),
         },
         styledUser: defineFunction({
           display: ${JSON.stringify(styledUserDisplay)},
-          input: { user: { type: "RowLookup", table: "users" }, note: "string", amount: "number", enabled: "boolean" },
+          inputSchema: { user: { type: "RowLookup", table: "users" }, note: "string", amount: "number", enabled: "boolean" },
           run: async ({ user, note, amount, enabled }) => {
             if (note !== "Shared note" || amount !== 0 || enabled !== false) throw new Error("Function defaults missing");
             return { received: user, markdownContent: "**Reviewed** " + user.name };
@@ -447,11 +463,11 @@ test.beforeAll(async () => {
               text: "Shared email", icon: "Email", cardPlacement: "header", color: "indigo", variant: "outline",
             } },
           },
-          input: { email: { type: "ValueLookup", table: "users", column: "email" } },
+          inputSchema: { email: { type: "ValueLookup", table: "users", column: "email" } },
           run: async ({ email }) => ({ received: email }),
         }),
         filteredUser: {
-          input: { user: { type: "RowLookup", table: "users", filter: {
+          inputSchema: { user: { type: "RowLookup", table: "users", filter: {
             $and: [
               { email: { $ilike: "alice@%" } },
               { name: { $ne: { $prostglesContext: { objectName: "user", objectPropertyName: "id" } } } },
@@ -460,12 +476,12 @@ test.beforeAll(async () => {
           run: async ({ user }) => ({ received: user }),
         },
         filteredEmail: {
-          input: { email: { type: "ValueLookup", table: "users", column: "email", filter: {
+          inputSchema: { email: { type: "ValueLookup", table: "users", column: "email", filter: {
             $existsJoined: { path: [{ table: "tasks", on: [{ id: "user_id" }] }], filter: { status: "open" } },
           } } },
           run: async ({ email }) => ({ received: email }),
         },
-        unrelated: { input: { text: "string" }, run: async ({ text }) => text },
+        unrelated: { inputSchema: { text: "string" }, run: async ({ text }) => text },
         showTargetRun: defineFunction({
           display: { title: "Show target run", showInTableHeader: ["users"], output: "jobId" },
           run: async (_, { dbo }) => {
@@ -475,7 +491,7 @@ test.beforeAll(async () => {
         }),
         ambiguousUser: defineFunction({
           display: { action: { runImmediately: true } },
-          input: {
+          inputSchema: {
             user: { type: "RowLookup", table: "users" },
             email: { type: "ValueLookup", table: "users", column: "email", optional: true },
           },
@@ -483,7 +499,7 @@ test.beforeAll(async () => {
         }),
         reviewUserWithNote: defineFunction({
           display: { output: "markdownContent", action: { runImmediately: true } },
-          input: { user: { type: "RowLookup", table: "users" }, note: "string" },
+          inputSchema: { user: { type: "RowLookup", table: "users" }, note: "string" },
           run: async ({ user, note }) => {
             if (note === "error") throw new Error("Review failed");
             if (note === "false") return false;
@@ -495,14 +511,14 @@ test.beforeAll(async () => {
           },
         }),
         markUser: {
-          input: { user: { type: "RowLookup", table: "users" } },
+          inputSchema: { user: { type: "RowLookup", table: "users" } },
           run: async ({ user }, { dbo }) => {
             await dbo.users.update({ id: user.id }, { action: { text: "Marked" } });
           },
         },
         startUserAction: defineFunction({
           display: { action: { runImmediately: true } },
-          input: { user: { type: "RowLookup", table: "users" } },
+          inputSchema: { user: { type: "RowLookup", table: "users" } },
           run: async ({ user }, { dbo }) => {
             await dbo.users.update({ id: user.id }, { action: {
               text: "Stop", methodName: "stopUserAction", isLoading: true,
@@ -512,7 +528,7 @@ test.beforeAll(async () => {
         }),
         stopUserAction: defineFunction({
           display: { action: { runImmediately: true } },
-          input: { id: { type: "ValueLookup", table: "users", column: "id" } },
+          inputSchema: { id: { type: "ValueLookup", table: "users", column: "id" } },
           run: async ({ id }, { dbo }) => {
             await dbo.users.update({ id }, { action: {
               text: "Retry", details: "Stopped. Ready to **retry**.",
@@ -542,7 +558,7 @@ test.beforeAll(async () => {
       tableName: "action_jobs",
       definitions: {
         refreshUsers: {
-          trigger: { type: "manual" },
+          type: "manual",
           retention: "forever",
           run: async ({ dbo, progressMessage, signal }) => {
             await progressMessage("Refreshing users");
@@ -555,7 +571,7 @@ test.beforeAll(async () => {
         },
         processTarget: {
           display: { title: "Process target", icon: "Cog", color: "indigo" },
-          trigger: { type: "row", table: "job_targets", on: ["update"], columns: ["job_id"], jobIdColumn: "job_id" },
+          type: "row", table: "job_targets", on: { update: ["job_id"] }, jobIdColumn: "job_id",
           run: async ({ row, dbo, signal, progressWithMessage, fail }) => {
             await progressWithMessage(1, 2, "Working on target");
             while ((await dbo.job_targets.findOne({ id: row.id })).blocked) {
@@ -602,7 +618,7 @@ test.beforeAll(async () => {
         description: ${JSON.stringify(targetJobDescription)},
         operation,
         display: operation === "startOrRetry" ? { action: ${JSON.stringify(startTargetAction)} }
-          : operation === "rerun" ? { title: "Rerun target" } : undefined,
+          : operation === "rerun" ? { title: "Rerun target" } : { action: { mustConfirm: true } },
       });
     }
   `,
@@ -655,6 +671,237 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await disposeDeployment?.();
   if (configPath) rmSync(configPath, { recursive: true, force: true });
+});
+
+test("related row actions share target job progress, filters and permissions in tables and cards", async ({
+  page,
+}) => {
+  const state = await deployment.connectStateAs("admin");
+  const sourcePath = `${configPath}/index.js`;
+  const originalSource = readFileSync(sourcePath, "utf8");
+  const sourceOptions = {
+    card: {
+      headerColumn: "name",
+      summaryFields: ["inspect", "preview"],
+    },
+    columns: {
+      target_id: { show: false },
+      inspect: {
+        format: { type: "Action", params: { methodName: "inspectSource" } },
+      },
+      preview: {
+        nested: {
+          path: [{ table: "job_targets", on: [{ target_id: "id" }] }],
+          columns: [
+            {
+              name: "preview",
+              format: {
+                type: "Action",
+                params: { methodName: "previewTarget" },
+              },
+            },
+          ],
+        },
+      },
+    },
+  } satisfies Partial<TableOptions>;
+  /* Keep the extra target actions local to this scenario. */
+  appendFileSync(
+    sourcePath,
+    `
+    module.exports.connection.table_options.job_sources = ${JSON.stringify(sourceOptions)};
+    module.exports.tableConfig.job_sources.columns.stored_inspect = ${JSON.stringify(
+      createActionColumn("inspectSource", { text: "Stored inspection" }),
+    )};
+    Object.assign(module.exports.functions.shared.functions.startTargetJob.display, ${JSON.stringify(
+      {
+        showOnRelatedRows: [{ table: "job_sources" }],
+        showInTableHeader: ["job_sources"],
+      } satisfies FunctionOptions,
+    )});
+    module.exports.functions.admins.functions.releaseTarget = defineFunction({
+      inputSchema: { id: { type: "ValueLookup", table: "job_targets", column: "id", filter: { title: "Shared target" } } },
+      display: {
+        showOnRelatedRows: [{ table: "job_sources", via: "target_id" }],
+        action: {
+          runImmediately: true,
+          defaultValue: { text: "Released" },
+          conditions: [{
+            filter: { $and: [{ fieldName: "blocked", type: "=", value: true }] },
+            value: { text: "Release target" },
+          }],
+        },
+      },
+      run: async ({ id }, { dbo }) => dbo.job_targets.update({ id }, { blocked: false }),
+    });
+    Object.assign(module.exports.functions.shared.functions, {
+      previewTarget: defineFunction({
+        inputSchema: { row: { type: "RowLookup", table: "job_targets", filter: { title: "Shared target" } } },
+        display: { showOnRelatedRows: [{ table: "job_sources", via: "target_id" }] },
+        run: async ({ row }) => row.title,
+      }),
+      inspectSource: {
+        inputSchema: { row: { type: "RowLookup", table: "job_sources" } },
+        run: async ({ row }) => row.name,
+      },
+      linkSource: {
+        inputSchema: { row: { type: "RowLookup", table: "job_sources", filter: { target_id: null } } },
+        run: async ({ row }) => row.name,
+      },
+    });
+    `,
+  );
+  const { project } = await deployment.syncSchema();
+  const original = await state.db.windows!.findOne(usersWindowFilter);
+  assert.ok(original);
+  const [shared, restricted, memberTarget] =
+    await project.db.job_targets!.insertMany!(
+      [
+        { title: "Shared target" },
+        { title: "Restricted", should_fail: true, blocked: false },
+        { title: "Member target", blocked: false },
+      ],
+      { returning: { id: 1 } },
+    );
+  assert.ok(shared && restricted && memberTarget);
+  const sources = project.db.job_sources!;
+  const startTarget = { name: "Start target", exact: true };
+  const releaseTarget = { name: "Release target", exact: true };
+  const rows = page.getByTestId("TableBody").getByRole("row");
+  const cards = page.getByTestId("CardView.row");
+  const popup = page.getByTestId("ActionPopup");
+  const start = popup.getByRole("button", { name: "Start", exact: true });
+  const startFromHeader = async (targetTitle: string) => {
+    await page
+      .getByTestId("Window.W_QuickMenu")
+      .getByRole("button", { name: "Process target", exact: true })
+      .click();
+    await popup.locator("fieldset").getByRole("button").click();
+    await page.getByRole("option", { name: targetTitle }).click();
+    await start.click();
+  };
+  const options = {
+    ...original.options,
+    refresh: { type: "Realtime", throttleSeconds: 0 },
+  } as const;
+  try {
+    await sources.insertMany!([
+      { name: "First source", target_id: shared.id },
+      { name: "Second source", target_id: shared.id },
+      { name: "Restricted source", target_id: restricted.id },
+      { name: "Unlinked source" },
+    ]);
+    await state.db.windows!.update(
+      { id: original.id },
+      { table_name: "job_sources", columns: null, options },
+    );
+    await page
+      .context()
+      .addCookies(deployment.storageStateAs("member").cookies);
+    await page.goto(deployment.dashboardUrl);
+    await expect(rows).toHaveCount(4);
+    const restrictedRow = rows.filter({ hasText: "Restricted source" });
+    await expect(rows.getByRole("button", startTarget)).toHaveCount(2);
+    await expect(restrictedRow.getByRole("button", startTarget)).toHaveCount(0);
+    await expect(rows.getByRole("button", releaseTarget)).toHaveCount(0);
+
+    /* Members can start a job and see its ID without access to the jobs table. */
+    await startFromHeader("Member target");
+    await expect(popup).toContainText("Job details unavailable");
+    const memberRun = await project.db.job_targets!.findOne!(
+      { id: memberTarget.id },
+      { select: { job_id: 1 } },
+    );
+    assert.ok(memberRun && typeof memberRun.job_id === "string");
+    await expect(popup.getByLabel("Action result")).toContainText(
+      memberRun.job_id,
+    );
+    await expect(start).toHaveCount(0);
+
+    await page.goto("about:blank");
+    await page.context().addCookies(deployment.storageStateAs("admin").cookies);
+    await page.goto(deployment.dashboardUrl);
+    const first = rows.filter({ hasText: "First source" });
+    await expect(restrictedRow.getByRole("button", startTarget)).toBeVisible();
+    /* A header can start a row without a job ID and follow its returned run. */
+    await startFromHeader("Restricted");
+    await expect(popup).toContainText("Target failed");
+    await expect(popup.getByRole("button", { name: "Retry" })).toBeEnabled();
+    await popup.getByTestId("Popup.close").click();
+
+    await first.getByRole("button", startTarget).click();
+    await start.click();
+    await expect(popup).toContainText("Working on target");
+    await popup.getByTestId("Popup.close").click();
+
+    for (const records of [rows, cards]) {
+      if (records === cards) {
+        await state.db.windows!.update(
+          { id: original.id },
+          { options: { ...options, viewAs: { type: "card" } } },
+        );
+      }
+      for (const source of ["First source", "Second source"]) {
+        await expect(
+          records.filter({ hasText: source }).getByRole("button", startTarget),
+        ).toHaveAttribute("aria-busy", "true");
+      }
+      const button = (name: string) =>
+        records.getByRole("button", { name, exact: true });
+      await expect(button(releaseTarget.name)).toHaveCount(2);
+      const unlinked = records.filter({ hasText: "Unlinked source" });
+      await expect(unlinked.getByRole("button", startTarget)).toHaveCount(0);
+      await expect(button("linkSource")).toHaveCount(1);
+      await expect(
+        unlinked.getByRole("button", { name: "linkSource" }),
+      ).toBeVisible();
+      /* Explicit local and nested placements only replace their own defaults. */
+      await expect(button("inspectSource")).toHaveCount(4);
+      await expect(button("Stored inspection")).toHaveCount(4);
+      await expect(button("previewTarget")).toHaveCount(2);
+    }
+
+    const second = cards.filter({ hasText: "Second source" });
+    await second.getByRole("button", startTarget).click();
+    await expect(popup.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "1",
+    );
+    await expect(
+      popup.getByRole("button", { name: "Cancel", exact: true }),
+    ).toBeEnabled();
+    await popup.getByTestId("Popup.close").click();
+    await second.getByRole("button", releaseTarget).click();
+    await expect(cards.getByRole("button", { name: "Released" })).toHaveCount(
+      2,
+    );
+    const firstControl = cards
+      .filter({ hasText: "First source" })
+      .getByRole("button", startTarget);
+    await expect(firstControl).not.toHaveAttribute("aria-busy", "true");
+    await firstControl.click();
+    await expect(
+      popup.getByRole("button", { name: "Rerun", exact: true }),
+    ).toBeEnabled();
+  } finally {
+    await page.goto("about:blank");
+    await state.db.windows!.update(
+      { id: original.id },
+      {
+        table_name: original.table_name,
+        columns: original.columns,
+        options: original.options,
+      },
+    );
+    await sources.delete!({});
+    await project.db.job_targets!.delete!({
+      id: { $in: [shared.id, restricted.id, memberTarget.id] },
+    });
+    project.disconnect();
+    state.disconnect();
+    writeFileSync(sourcePath, originalSource);
+    (await deployment.syncSchema()).project.disconnect();
+  }
 });
 
 test("linked column cells open filtered aggregates and linked records", async ({
@@ -1704,7 +1951,8 @@ test("cards align header controls and wrap content-sized actions only when space
       "Manager Id",
     );
     await expect(body.locator(":scope > div > .o-auto")).toHaveText(["Bob"]);
-    await expect(actions).toHaveCount(0);
+    /* Other automatic actions remain in the summary beside the explicit layout. */
+    await expect(actions).toHaveCount(1);
     await expect(inspectUser).toHaveCount(0);
     const recipientButton = { name: "Inspect recipient", exact: true };
     await expect(header.getByRole("button", recipientButton)).toHaveText(
@@ -1790,7 +2038,7 @@ test("cards align header controls and wrap content-sized actions only when space
       detailActions.getByRole("button", recipientButton),
     ).toHaveCount(0);
     await expect(detailActions).toHaveCSS("justify-content", "flex-end");
-    await expect(detailActions.locator(".CardAction")).toHaveCount(3);
+    await expect(detailActions.locator(".CardAction")).toHaveCount(4);
     await expect(detailActions).toBeInViewport({ ratio: 1 });
     await expect(detailActions.locator("label")).toHaveCount(0);
     await expect(
@@ -1806,7 +2054,7 @@ test("cards align header controls and wrap content-sized actions only when space
       .locator(".CardHeader")
       .getByRole("button", { name: "Bob", exact: true })
       .click();
-    await expect(detailActions.locator(".CardAction")).toHaveCount(4);
+    await expect(detailActions.locator(".CardAction")).toHaveCount(5);
     await expect(details).toContainText("bob@example.com");
     await expect(details).not.toContainText(originalAlice!.email);
     await page.getByTestId("Popup.close").last().click();
@@ -2168,9 +2416,7 @@ test("sectioned cards order fields independently of table visibility and reveal 
     appendFileSync(
       sourcePath,
       `
-      const { card: userCard, columns: userColumns } = module.exports.connection.table_options.users;
-      /* Configure the action explicitly so no generated Actions field precedes the section. */
-      userColumns.action = { renderAs: { type: "Action", params: { methodName: "startUserAction" } } };
+      const userCard = module.exports.connection.table_options.users.card;
       Object.assign(userCard, ${JSON.stringify({
         summaryFields: [],
         excludeFromAdditional: ["name_copy", "manager_id"],
@@ -2240,7 +2486,6 @@ test("sectioned cards order fields independently of table visibility and reveal 
     appendFileSync(
       sourcePath,
       `
-      delete userColumns.action;
       userCard.layoutSections = [];
       `,
     );
@@ -2566,19 +2811,45 @@ test("unconfigured cards reserve summary slots for headers and keep overflow in 
     await page.getByTestId("Popup.close").last().click();
     await page.setViewportSize(originalViewport);
 
-    /* Headers hidden in the table still reserve their places in the card summary. */
+    /* Hidden headers still count toward the limit. Action-only columns are extra. */
+    const userActions = {
+      path: [{ table: "users", on: [{ user_id: "id" }] }],
+      columns: [
+        {
+          name: "inspect",
+          format: { type: "Action", params: { methodName: "inspectUser" } },
+        },
+      ],
+    } satisfies ColumnConfig["nested"];
     await state.db.windows!.update(
       { id: originalWindow!.id },
       {
-        columns: columns.map((column) =>
-          ["title", "avatar_url"].includes(column.name) ?
-            { ...column, show: false }
-          : column,
-        ),
+        columns: [
+          { name: "user_actions", nested: userActions },
+          ...columns.map((column) =>
+            ["title", "avatar_url"].includes(column.name) ?
+              { ...column, show: false }
+            : column,
+          ),
+          {
+            name: "user_details",
+            nested: {
+              ...userActions,
+              columns: [{ name: "name" }, ...userActions.columns],
+            },
+          },
+        ],
       },
     );
-    await expect(fields).toHaveCount(6);
+    await expect(
+      card.getByRole("button", { name: "inspectUser" }),
+    ).toBeVisible();
+    await expect(fields).toHaveCount(7);
+    await expect(card.locator('[data-card-field="extra_2"]')).toBeVisible();
     await expect(card.locator('[data-card-field="extra_3"]')).toHaveCount(0);
+    await expect(card.locator('[data-card-field="user_details"]')).toHaveCount(
+      0,
+    );
   } finally {
     await page.goto("about:blank");
     writeFileSync(sourcePath, originalSource);
@@ -4310,11 +4581,12 @@ test("reference displays resolve into ordinary linked columns", async ({
     ).toHaveCount(3);
 
     /* An omitted reference display inherits only the card header. */
-    const syncOptions = async () => {
+    const syncOptions = async (extraConfig = "") => {
       writeFileSync(
         sourcePath,
         originalSource +
-          `\nmodule.exports.connection.table_options = ${JSON.stringify(options)};`,
+          `\nmodule.exports.connection.table_options = ${JSON.stringify(options)};` +
+          extraConfig,
       );
       await sync();
     };
@@ -4399,9 +4671,20 @@ test("reference displays resolve into ordinary linked columns", async ({
     ).toHaveCount(3);
     await expect(table.getByTestId("LinkedColumn.OpenRecord")).toHaveCount(0);
 
-    /* Card headers also work for composite foreign keys. */
+    /* A related action selected via one member still joins on the entire key. */
     options.categories = { card: { headerColumn: "label" } };
-    await syncOptions();
+    await syncOptions(`
+      module.exports.functions.admins.functions.activateCategory = defineFunction({
+        inputSchema: { row: { type: "RowLookup", table: "categories" } },
+        display: {
+          showOnRelatedRows: [{ table: "category_items", via: "category_code" }],
+          action: { runImmediately: true, defaultValue: { text: "Activate category" } },
+        },
+        run: async ({ row }, { dbo }) => dbo.categories.update(
+          { tenant_id: row.tenant_id, code: row.code }, { active: true }
+        ),
+      });
+    `);
 
     // Composite FKs include hidden and zero-valued keys; unrelated user_id columns stay plain.
     await project.db.categories!.insertMany!([
@@ -4414,6 +4697,21 @@ test("reference displays resolve into ordinary linked columns", async ({
       user_id: 42,
       __managed_category_code: "Existing column",
     });
+    await state.db.windows!.update(
+      { id: windowId },
+      { table_name: "category_items", columns: null },
+    );
+    await openDashboard();
+    await table.getByRole("button", { name: "Activate category" }).click();
+    await expect
+      .poll(() =>
+        project.db.categories!.find!(
+          { active: true },
+          { select: { tenant_id: 1 } },
+        ),
+      )
+      .toEqual([{ tenant_id: 0 }]);
+    await project.db.categories!.update!({ tenant_id: 0 }, { active: false });
     await state.db.windows!.update(
       { id: windowId },
       {
@@ -6987,7 +7285,9 @@ test("jobs batch mapped target references and open the linked record from the li
       expect.arrayContaining(targets),
     );
     expect(jobRequests.map(({ param2 }) => param2?.select)).toContainEqual(
-      expect.objectContaining({ Actions: { $jsonb_build_object: ["id"] } }),
+      expect.objectContaining({
+        Actions: { $jsonb_build_object: ["id", "status"] },
+      }),
     );
     await expect(
       page.locator('[role="columnheader"][data-key="Actions"]'),
@@ -7007,6 +7307,26 @@ test("jobs batch mapped target references and open the linked record from the li
       "style",
       /width: 100%;/,
     );
+    /* The jobs table lets users place each published operation independently. */
+    await page.getByTestId("AddColumnMenu").click();
+    await page.getByText("Add action column", { exact: true }).click();
+    const picker = page.getByTestId("ActionFormat.function");
+    await picker.click();
+    const choices = picker.getByTestId("SearchList.List");
+    await expect(choices).toContainText("startTargetJob (jobId)");
+    await choices.getByText("rerunTargetJob (jobId)", { exact: true }).click();
+    const mustConfirm = page.getByLabel("Require confirmation", {
+      exact: true,
+    });
+    await expect(mustConfirm).toBeEnabled();
+    await expect(mustConfirm).not.toBeChecked();
+    await expect(page.getByLabel("Run without a popup")).toHaveCount(0);
+    await picker.click();
+    await choices.getByText("cancelTargetJob (jobId)", { exact: true }).click();
+    await expect(mustConfirm).toBeChecked();
+    await page.getByText("Require confirmation", { exact: true }).click();
+    await expect(mustConfirm).not.toBeChecked();
+    await page.getByTestId("Popup.close").last().click();
     await first.click();
     const card = page.getByTestId("SmartCardList").locator(".SmartCard");
     await expect(card).toContainText("First target");
@@ -7040,6 +7360,7 @@ test("job cards control manual runs and only the current run of each target row"
   const state = await deployment.connectStateAs("admin");
   const project = await deployment.connectProjectAs("admin");
   const reader = await deployment.connectProjectAs(jobReader);
+  const member = await deployment.connectProjectAs("member");
   const original = await state.db.windows!.findOne(usersWindowFilter);
   assert.ok(original);
   const { id } = await project.db.job_targets!.insert!(
@@ -7047,18 +7368,25 @@ test("job cards control manual runs and only the current run of each target row"
     { returning: { id: 1 } },
   );
   try {
+    expect(
+      Object.keys(project.methodSchema!).filter((name) =>
+        name.endsWith("_byJobId"),
+      ),
+    ).toEqual([]);
     await project.methods!.startTargetJob!({ row: { id } });
     await project.methods!.startRefresh!({ operation: "startOrRetry" });
     /* Both runs are readable, only the target control is published to this reader. */
     const jobs = await reader.db.action_jobs!.find!(
       { status: { $in: ["running", "pending"] } },
-      { select: { job_name: 1, [ROW_ACTIONS_COLUMN]: 1 } },
+      { select: { id: 1, job_name: 1, [ROW_ACTIONS_COLUMN]: 1 } },
     );
-    expect(
-      jobs.find((job) => job.job_name === "processTarget")?.[
-        ROW_ACTIONS_COLUMN
-      ],
-    ).toHaveLength(1);
+    const targetJob = jobs.find((job) => job.job_name === "processTarget");
+    assert.ok(targetJob);
+    expect(targetJob[ROW_ACTIONS_COLUMN]).toEqual(["cancelTargetJob"]);
+    /* The member can read the target but cannot look up the job. */
+    await expect(
+      member.methods!.cancelTargetJob!({ jobId: targetJob.id }),
+    ).rejects.toBeDefined();
     expect(
       jobs.find((job) => job.job_name === "queuedRefresh")?.[
         ROW_ACTIONS_COLUMN
@@ -7100,6 +7428,12 @@ test("job cards control manual runs and only the current run of each target row"
         .getByRole("button", { name: "Retry" }),
     ).toBeVisible();
     await targetActions.click();
+    const confirmation = page.getByTestId("Btn.ClickConfirmation");
+    await expect(confirmation).toContainText("Cancel");
+    await confirmation.getByRole("button", { name: "Cancel" }).click();
+    await expect(targetActions).toHaveText(["Cancel"]);
+    await targetActions.click();
+    await page.getByTestId("Btn.ClickConfirmation.Confirm").click();
     await expect(targetActions).toHaveText(["Retry"]);
     await project.db.job_targets!.update!({ id }, { blocked: false });
     await targetActions.click();
@@ -7122,6 +7456,7 @@ test("job cards control manual runs and only the current run of each target row"
     await project.sql!(
       "DELETE FROM action_jobs WHERE job_name = 'queuedRefresh'",
     );
+    member.disconnect();
     reader.disconnect();
     project.disconnect();
     state.disconnect();
@@ -7455,6 +7790,21 @@ test("a returned row job follows retries and never offers controls for a replace
   }
 });
 
+const getEditableTargetControl = (action: FunctionOptions["action"]) => `
+    module.exports.jobs.definitions.processTarget.params = {
+      size: { jsonbSchema: { type: "number" }, default: 10 },
+    };
+    module.exports.functions.shared.functions.startTargetJob =
+      defineJobControl({
+        jobName: "processTarget",
+        allowParamOverrides: true,
+        display: { action: ${JSON.stringify(action)} },
+        operation: ["cancel", "rerun", "startOrRetry"],
+      });
+    delete module.exports.functions.shared.functions.rerunTargetJob;
+    delete module.exports.functions.shared.functions.cancelTargetJob;
+`;
+
 test("unconfigured job columns show status and group job controls before other actions", async ({
   page,
 }) => {
@@ -7493,6 +7843,7 @@ test("unconfigured job columns show status and group job controls before other a
   } satisfies TableOptions["card"];
   const unconfiguredSource =
     originalSource +
+    getEditableTargetControl(jobAction) +
     `
     delete module.exports.connection.table_options.job_targets;
     module.exports.connection.table_options.action_jobs = {
@@ -7502,21 +7853,13 @@ test("unconfigured job columns show status and group job controls before other a
       createActionColumn("inspectTarget", { text: "Inspect target" }),
     )};
     module.exports.functions.admins.functions.inspectTarget = {
-      input: { row: { type: "RowLookup", table: "job_targets" } },
+      inputSchema: { row: { type: "RowLookup", table: "job_targets" } },
       run: async ({ row }) => ({ received: row }),
     };
     module.exports.functions.admins.functions.describeTarget = {
-      input: { row: { type: "RowLookup", table: "job_targets" } },
+      inputSchema: { row: { type: "RowLookup", table: "job_targets" } },
       run: async ({ row }) => row.id,
     };
-    module.exports.functions.shared.functions.startTargetJob =
-      defineJobControl({
-        jobName: "processTarget",
-        display: { action: ${JSON.stringify(jobAction)} },
-        operation: ["cancel", "rerun", "startOrRetry"],
-      });
-    delete module.exports.functions.shared.functions.rerunTargetJob;
-    delete module.exports.functions.shared.functions.cancelTargetJob;
   `;
   const target = await project.db.job_targets!.insert!(
     {
@@ -7615,6 +7958,18 @@ test("unconfigured job columns show status and group job controls before other a
     });
     await expect(processNow).toHaveClass(/btn-color-danger/);
     await expect(processNow).toHaveClass(/btn-outline/);
+    const setJobSize = async (size: number) => {
+      const fields = popup.locator("fieldset");
+      await fields.getByRole("button", { name: "Show more" }).click();
+      await fields.getByRole("button", { name: "params" }).click();
+      await fields.getByLabel("size").fill(String(size));
+    };
+    const getLinkedRun = () =>
+      project.db.action_jobs!.findOne!(
+        { $existsJoined: { job_targets: { id: target.id } } },
+        { select: { status: 1, params: 1 } },
+      );
+    await setJobSize(12);
     await processNow.click();
     await expect(popup.getByText("Job request submitted")).toHaveCount(0);
     await expect(popup.getByLabel("Action result")).toHaveCount(0);
@@ -7626,6 +7981,10 @@ test("unconfigured job columns show status and group job controls before other a
       has: page.getByText("Status", { exact: true }),
     });
     await expect(jobStatus).toContainText("succeeded");
+    expect(await getLinkedRun()).toEqual({
+      status: "succeeded",
+      params: { size: 12 },
+    });
     const moreDetails = popup.getByRole("button", { name: "More details" });
     await moreDetails.click();
     await expect(
@@ -7663,6 +8022,7 @@ test("unconfigured job columns show status and group job controls before other a
     });
     await queueTarget.click();
     await expect(jobStatus).toContainText("running");
+    await expect(popup.locator("fieldset")).toHaveCount(0);
     await popup.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(jobStatus).toContainText("cancelled");
     const retry = popup.getByRole("button", { name: "Retry", exact: true });
@@ -7722,8 +8082,18 @@ test("unconfigured job columns show status and group job controls before other a
     );
     await completedJob.click();
     await expect(jobStatus).toContainText("succeeded");
-    await project.db.job_targets!.update!({ id: target.id }, { blocked: true });
-    await queueTarget.click();
+    const previousRun = await project.db.job_targets!.update!(
+      { id: target.id },
+      { blocked: true },
+      { multi: false, returning: { job_id: 1 } },
+    );
+    assert.ok(previousRun && typeof previousRun.job_id === "string");
+    const rerun = () =>
+      project.methods!.startTargetJob!({
+        jobId: previousRun.job_id,
+        operation: "rerun",
+      });
+    await rerun();
     await expect(jobStatus).toContainText("running");
     await expect(completedJob).toHaveCount(0);
     await expect(
@@ -7734,6 +8104,8 @@ test("unconfigured job columns show status and group job controls before other a
       { blocked: false },
     );
     await expect(jobStatus).toContainText("succeeded");
+    /* Both runs succeeded, but only the current job ID can be rerun. */
+    await expect(rerun()).rejects.toBeDefined();
     await popup.getByTestId("Popup.close").click();
     await expect(card.locator('[data-card-field="id"]')).toBeVisible();
     await expect(
@@ -7809,6 +8181,11 @@ test("unconfigured job columns show status and group job controls before other a
         .filter({ hasText: "Target processed" })
         .first(),
     ).toBeVisible();
+    const currentJob = await project.db.action_jobs!.findOne!(
+      { id: jobId },
+      { select: { [ROW_ACTIONS_COLUMN]: 1 } },
+    );
+    expect(currentJob?.[ROW_ACTIONS_COLUMN]).toEqual(["startTargetJob"]);
 
     /* Explicit reference and stored-column formats override the defaults. */
     await page.goto("about:blank");
@@ -7839,6 +8216,35 @@ test("unconfigured job columns show status and group job controls before other a
       "describeTarget",
       "inspectTarget",
     ]);
+    /* A jobs-table override keeps the column label and collects params before rerunning. */
+    const rerunLabel = "Process with options";
+    await state.db.windows!.update(
+      { id: originalWindow!.id },
+      {
+        table_name: "action_jobs",
+        columns: [
+          {
+            name: "custom_rerun",
+            show: true,
+            format: {
+              type: "Action",
+              params: {
+                methodName: "startTargetJob",
+                defaultValue: { text: rerunLabel, disabledInfo: "" },
+              },
+            },
+          },
+        ],
+      },
+    );
+    await table.getByRole("button", { name: rerunLabel, exact: true }).click();
+    await setJobSize(25);
+    await popup.getByRole("button", { name: rerunLabel, exact: true }).click();
+    await expect(popup).toBeHidden();
+    await expect.poll(getLinkedRun).toEqual({
+      status: "succeeded",
+      params: { size: 25 },
+    });
   } finally {
     await page.goto("about:blank");
     writeFileSync(sourcePath, originalSource);
@@ -7908,7 +8314,7 @@ test("job action buttons retain their names across states and keep controls in t
     });
     expect(project.methodSchema!.startTargetJob!.jobControl).toMatchObject({
       jobsTableName: "action_jobs",
-      rowJobIdColumn: "job_id",
+      sourceRow: { table: "job_targets", jobIdColumn: "job_id" },
       operations: { startOrRetry: ["failed", "cancelled"] },
     });
     expect(
@@ -8115,9 +8521,8 @@ test("job action buttons retain their names across states and keep controls in t
     const functionPicker = page.getByTestId("ActionFormat.function");
     await expect(functionPicker).toContainText("startTargetJob (row)");
     await expect(functionPicker).toBeDisabled();
-    await expect(
-      page.getByLabel("Run without a popup", { exact: true }),
-    ).toBeDisabled();
+    await expect(page.getByLabel("Run without a popup")).toHaveCount(0);
+    await expect(page.getByLabel("Require confirmation")).toHaveCount(0);
     await page.getByTestId("Popup.close").last().click();
     /* Unavailable or blocked job actions collapse into one disabled button. */
     const unavailableActions = await actionCell("unavailable");
@@ -8963,6 +9368,7 @@ test("action columns omit buttons already shown by visible foreign keys", async 
         params: {
           actions: [
             { methodName: "inspectUser", argName: "user" },
+            { columnName: "action" },
             {
               methodName: "inspectEmail",
               conditions: [
@@ -9003,6 +9409,10 @@ module.exports.connection.table_options.users.columns = ${JSON.stringify({
                 actions: [
                   { methodName: "inspectUser" },
                   {
+                    methodName: "startUserAction",
+                    defaultValue: { text: "Start by row" },
+                  },
+                  {
                     methodName: "ambiguousUser",
                     argName: "user",
                     defaultValue: { text: "Inspect by row" },
@@ -9033,6 +9443,13 @@ module.exports.connection.table_options.users.columns = ${JSON.stringify({
       exact: true,
     });
     await expect(inspectUser).toHaveCount(1);
+    /* Matching the default method does not replace the stored button. */
+    await expect(
+      alice.getByRole("button", { name: "Start by row", exact: true }),
+    ).toBeVisible();
+    await expect(
+      alice.getByRole("button", { name: "Start", exact: true }),
+    ).toBeVisible();
     await expect(
       alice.getByRole("button", { name: "Inspect by row", exact: true }),
     ).toBeVisible();
@@ -9562,7 +9979,7 @@ test("action columns hide functions whose lookup filters do not match the row", 
   const project = await deployment.connectProjectAs("admin");
   const originalWindow = await state.db.windows!.findOne(usersWindowFilter);
   try {
-    expect(project.methodSchema!.filteredUser!.input).toMatchObject({
+    expect(project.methodSchema!.filteredUser!.inputSchema).toMatchObject({
       user: {
         filter: {
           $and: [
@@ -10024,6 +10441,10 @@ test("CLI action columns validate bindings and conditions before publishing", as
   const originalSource = readFileSync(sourcePath, "utf8");
   const invalidActions = [
     {
+      params: { methodName: "inspectUser", mustConfirm: true },
+      message: "mustConfirm",
+    },
+    {
       params: { methodName: "missingAction" },
       message: 'Action function "missingAction" is not available',
     },
@@ -10065,6 +10486,32 @@ test("CLI action columns validate bindings and conditions before publishing", as
   ];
   const sync = () => deployment.syncSchema();
   try {
+    /* Both values of runImmediately are invalid on job controls, even without params. */
+    writeFileSync(
+      sourcePath,
+      originalSource + getEditableTargetControl({ runImmediately: true }),
+    );
+    await expect(sync()).rejects.toMatchObject({
+      message: expect.stringMatching(
+        /startTargetJob.*runImmediately.*mustConfirm/,
+      ),
+    });
+    const invalidJobColumn = {
+      format: {
+        type: "Action",
+        params: { methodName: "rerunTargetJob", runImmediately: false },
+      },
+    } satisfies Pick<ColumnConfig, "format">;
+    writeFileSync(
+      sourcePath,
+      originalSource +
+        `\nmodule.exports.connection.table_options.action_jobs = {
+          columns: { rerun: ${JSON.stringify(invalidJobColumn)} }
+        };`,
+    );
+    await expect(sync()).rejects.toMatchObject({
+      error: expect.stringMatching(/columns.rerun.*runImmediately.*mustConfirm/),
+    });
     for (const { params, message } of invalidActions) {
       writeFileSync(
         sourcePath,

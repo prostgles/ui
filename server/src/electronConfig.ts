@@ -1,3 +1,4 @@
+import { sidKeyName } from "@common/authTypesAndConstants";
 import { envNames } from "@common/envNames";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import * as fs from "fs";
@@ -160,7 +161,8 @@ export const getElectronConfig = () => {
     isElectron: true,
     port,
     sidConfig: electronConfig,
-    hasCredentials: () => !!getCredentialsResult().data,
+    hasSessionCookie: (cookies: unknown) =>
+      isObject(cookies) && cookies[sidKeyName] === electronConfig.electronSid,
     getCredentials: () => getCredentialsResult().data,
     getCredentialsResult,
     focusWindow,

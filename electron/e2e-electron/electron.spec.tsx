@@ -1,3 +1,4 @@
+import { sidKeyName } from "../../common/authTypesAndConstants";
 import { envNames } from "../../common/envNames";
 import { API_ENDPOINTS } from "../../common/utils";
 import {
@@ -17,9 +18,9 @@ const userDataDir = mkdtempSync(join(tmpdir(), "prostgles-desktop-e2e-"));
 
 const start = Date.now();
 const urlsOpened: string[] = [];
-test.beforeAll(async () => {
+const launchDesktop = async () => {
   process.env.CI = "e2e";
-  electronApp = await electron.launch({
+  const electronApp = await electron.launch({
     args: [
       __dirname + "/../build/main.js",
       "--no-sandbox",
@@ -50,6 +51,11 @@ test.beforeAll(async () => {
   electronApp
     .process()
     .stderr?.on("data", (error) => console.log(`stderr: ${error}`));
+  return electronApp;
+};
+
+test.beforeAll(async () => {
+  electronApp = await launchDesktop();
 });
 
 test.afterAll(async () => {
@@ -73,6 +79,34 @@ test.afterAll(async () => {
 });
 
 test.setTimeout(2 * 60e3);
+
+test("five failed setup requests lock Electron setup until restart", async ({
+  request,
+}) => {
+  if (!electronApp) {
+    throw new Error("Electron did not start");
+  }
+  const page = await electronApp.firstWindow();
+  await page.getByTestId("ElectronSetup.Next").waitFor();
+  const setupUrl = new URL(API_ENDPOINTS.DBS, page.url()).href;
+  const invalidCookie = { headers: { Cookie: `${sidKeyName}=invalid` } };
+  for (let pair = 0; pair < 2; pair++) {
+    expect((await request.get(setupUrl)).status()).toBe(403);
+    expect((await request.post(setupUrl, invalidCookie)).status()).toBe(403);
+  }
+  expect((await page.request.get(setupUrl)).status()).toBe(200);
+  expect((await request.post(setupUrl)).status()).toBe(423);
+  expect((await page.request.post(setupUrl)).status()).toBe(423);
+  await page.reload();
+  await expect(page.getByTestId("ErrorComponent")).toContainText(
+    "Restart Prostgles Desktop",
+  );
+
+  await electronApp.close();
+  electronApp = await launchDesktop();
+  const restartedPage = await electronApp.firstWindow();
+  await restartedPage.getByTestId("ElectronSetup.Next").waitFor();
+});
 
 test("renders the first page", async () => {
   if (!electronApp) {

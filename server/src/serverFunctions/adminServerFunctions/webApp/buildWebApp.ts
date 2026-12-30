@@ -1,8 +1,8 @@
 import type { DBSClient } from "@src/index";
 import { isTesting } from "@src/init/utils";
 import { rmSync } from "fs";
-import { join } from "path";
 import { getTemplatedWebAppConnection } from "./getTemplatedWebAppConnection";
+import { getValidatedWebAppPath } from "./getValidatedWebAppPath";
 import { runDockerForWebApp } from "./runDockerForWebApp";
 
 export const buildWebApp = async (
@@ -14,8 +14,11 @@ export const buildWebApp = async (
     connectionId,
   );
   if (clean) {
-    for (const dir of ["e2e", "client"]) {
-      const dirToClean = join(web_app_directory, dir);
+    for (const relativePath of ["e2e", "client"]) {
+      const { filePath: dirToClean } = getValidatedWebAppPath({
+        web_app_directory,
+        relativePath,
+      });
       rmSync(`${dirToClean}/node_modules`, {
         recursive: true,
         force: true,

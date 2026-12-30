@@ -29,7 +29,7 @@ export const getUserInviteFunctions = (
         },
         description:
           "The user inherits the selected type's access. Sending again replaces a pending invitation. Disable the user to revoke it.",
-        input: {
+        inputSchema: {
           email: "string",
           userType:
             connection ?

@@ -9,10 +9,7 @@ import type {
 } from "@common/ColumnConfig/ColumnConfig";
 import { isJobTableAction } from "@common/functionOptions";
 import { resolveActionColumns } from "@common/resolveActionColumns";
-import {
-  jobIdColumn,
-  type ClientTableOptions,
-} from "@common/managedTableSchema";
+import type { ClientTableOptions } from "@common/managedTableSchema";
 import {
   getActionStateSelect,
   getTableActionSelect,
@@ -20,10 +17,12 @@ import {
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { FILE_TABLE_SELECT } from "@components/MediaViewer/managedTableUtils";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
-import type {
-  AnyObject,
-  DBSchemaTable,
-  ServerFunctionHandler,
+import {
+  jobsTableIdColumn,
+  type AnyObject,
+  type DBSchemaTable,
+  type JobRecord,
+  type ServerFunctionHandler,
 } from "prostgles-types";
 import { FILE_ANNOTATION_SELECT } from "../../ManagedColumn/fileAnnotation";
 import { getReferenceJoinPath } from "../../tableUtils/getReferenceJoinPath";
@@ -34,6 +33,11 @@ type FormatColumn = Pick<
   ColumnConfigWithInfo,
   "format" | "info" | "name" | "defaultRenderAs" | "computedConfig"
 >;
+
+const jobActionColumns = [
+  jobsTableIdColumn,
+  "status",
+] satisfies (keyof JobRecord)[];
 
 export const getColumnFormat = (
   column: FormatColumn,
@@ -115,16 +119,19 @@ export const getFormatColumnSelect = ({
     );
     const onlyJobControls =
       actions.length > 0 &&
-      selectableColumns.includes(jobIdColumn) &&
-      actions.every((action) => isJobTableAction(action, methods));
+      selectableColumns.includes(jobsTableIdColumn) &&
+      actions.every((action) => isJobTableAction(action, methods, table.name));
     const select: AnyObject = {
       [dataKey]: {
         $jsonb_build_object:
-          onlyJobControls ? [jobIdColumn] : selectableColumns,
+          onlyJobControls ?
+            jobActionColumns.filter((name) => selectableColumns.includes(name))
+          : selectableColumns,
       },
       [ROW_ACTIONS_COLUMN]: 1,
     };
     if (
+      !onlyJobControls &&
       actions.some(
         (action) =>
           "columnName" in action || methods[action.methodName]?.jobControl,

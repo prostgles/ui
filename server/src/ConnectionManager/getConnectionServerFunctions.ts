@@ -1,16 +1,21 @@
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBSSchema } from "@common/publishUtils";
+import { getActionExecutionError } from "@common/resolveActionFunction";
 import type { FunctionDefinitionWithDisplay } from "@src/cli/overrides/defineFunction";
-import type { SchemaConfig } from "@src/schemaConfig";
+import type { SUser } from "@src/authConfig/sessionUtils";
+import type { ProstglesContext, SchemaConfig } from "@src/schemaConfig";
 import {
   getConnectionInviteUserTypeFilter,
   getUserInviteFunctions,
   userInviteFunctions,
 } from "@src/serverFunctions/userInviteFunctions";
-import { defineJoin, type ServerFunctionGroup } from "prostgles-server";
+import {
+  defineJoin,
+  getJobTableActions,
+  type ServerFunctionGroup,
+} from "prostgles-server";
 import { getKeys } from "prostgles-types";
 import type { DBS } from "..";
-import { getJobTableActions } from "../Plugins/getJobTableActions";
 import { mergeDefinitions } from "../Plugins/mergeDefinitions";
 import type { parsePlugins } from "../Plugins/parsePlugins";
 import { modifyClientFunctionSchema } from "./modifyClientFunctionSchema";
@@ -93,7 +98,7 @@ export const getConnectionServerFunctions = async ({
       ) => Promise<unknown>;
     }>(m.run)!.run;
     publishMethods[groupName].functions[m.name] = {
-      input: m.arguments.reduce((a, v) => ({ ...a, [v.name]: v }), {}),
+      inputSchema: m.arguments.reduce((a, v) => ({ ...a, [v.name]: v }), {}),
       description: m.description,
       display: {
         defaultArgs: Object.fromEntries(
@@ -153,16 +158,31 @@ export const getConnectionFunctionConfig = ({
 > & {
   connectionFunctions: ConnectionFunctions;
   functionOptions: ConnectionHotReloadProperties["function_options"];
-}) => ({
-  functions: getJobTableActions({
-    jobs,
-    functions:
-      mergeDefinitions(connectionFunctions, functions, "Function group") ?? {},
-    functionOptions,
-  }),
-  modifyClientFunctionSchema: modifyClientFunctionSchema(
-    functionOptions,
-    jobDisplays,
-    jobs,
-  ),
-});
+}) => {
+  const merged =
+    mergeDefinitions(connectionFunctions, functions, "Function group") ?? {};
+  for (const group of Object.values(merged)) {
+    for (const [name, method] of Object.entries<FunctionDefinitionWithDisplay>(
+      group.functions,
+    )) {
+      const error = getActionExecutionError(method, {
+        ...method.display?.action,
+        ...functionOptions?.[name]?.action,
+      });
+      if (error) {
+        throw new Error(`Function "${name}": ${error}`);
+      }
+    }
+  }
+  return {
+    functions: getJobTableActions<void, SUser, ProstglesContext>({
+      jobs,
+      functions: merged,
+    }),
+    modifyClientFunctionSchema: modifyClientFunctionSchema(
+      functionOptions,
+      jobDisplays,
+      jobs,
+    ),
+  };
+};

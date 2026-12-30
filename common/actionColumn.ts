@@ -47,15 +47,26 @@ export type ActionButtonState = JSONB.GetObjectType<
 export type ActionProperty = keyof ActionButtonState;
 export const ACTION_PROPERTIES = getKeys(actionDisplayStateSchema);
 
-export const actionColumnParamsSchema = {
-  methodName: "string",
-  argName: { type: "string", optional: true },
+export const actionExecutionSchema = {
   runImmediately: {
     type: "boolean",
     optional: true,
     description:
-      "Run without a popup when no additional inputs are needed. Jobs always open their details.",
+      "Run a regular action without a popup when no additional inputs are needed.",
   },
+  mustConfirm: {
+    type: "boolean",
+    optional: true,
+    description:
+      "Ask for confirmation before running a jobs-table control that has no input form.",
+  },
+} as const;
+export type ActionExecutionOption = keyof typeof actionExecutionSchema;
+
+export const actionColumnParamsSchema = {
+  methodName: "string",
+  argName: { type: "string", optional: true },
+  ...actionExecutionSchema,
   joinPath: {
     optional: true,
     arrayOf: parsedJoinPathSchema,

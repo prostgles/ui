@@ -29,7 +29,7 @@ const templateDir = join(
 export const webAppServerFunctions = defineFunctionGroupFunctions({
   createWebAppFromTemplate: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       connectionId: "string",
       clean: { type: "boolean", optional: true },
     },
@@ -81,20 +81,20 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   buildWebApp: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
       clean: { type: "boolean", optional: true },
     },
     run: buildWebApp,
   }),
   testWebApp: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
     },
     run: testWebApp,
   }),
   writeWebAppFiles: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
       bypassAllowList: { type: "boolean", optional: true },
       files: {
@@ -107,7 +107,7 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
     run: writeWebAppFiles,
   }),
   getWebAppComponents: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
     },
     run: async ({ connectionId }, { dbo }) => {
@@ -122,7 +122,7 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   getWebAppFileList: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
     },
     run: async ({ connectionId }, { dbo }) => {
@@ -150,7 +150,7 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   readFile: defineFunction({
-    input: {
+    inputSchema: {
       filePath: "string",
     },
     run: async ({ filePath }) => {
@@ -159,7 +159,7 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   saveFile: defineFunction({
-    input: {
+    inputSchema: {
       filePath: "string",
       content: "string",
     },
@@ -170,7 +170,7 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   getWebAppFile: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
       relativePath: "string",
     },
@@ -180,16 +180,15 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
         connectionId,
         true,
       );
-      const { filePath } = getValidatedWebAppPath({
+      const { read } = getValidatedWebAppPath({
         web_app_directory,
         relativePath,
       });
-      const content = await readFile(filePath, "utf-8");
-      return content;
+      return read();
     },
   }),
   saveWebAppFile: defineFunction({
-    input: {
+    inputSchema: {
       connectionId: "string",
       fileName: "string",
       content: "string",
@@ -199,9 +198,11 @@ export const webAppServerFunctions = defineFunctionGroupFunctions({
         dbo,
         connectionId,
       );
-      const filePath = join(web_app_directory, fileName);
-      await mkdir(join(filePath, ".."), { recursive: true });
-      await writeFile(filePath, content, "utf-8");
+      const { write } = getValidatedWebAppPath({
+        web_app_directory,
+        relativePath: fileName,
+      });
+      await write(content);
       return true;
     },
   }),

@@ -2,11 +2,10 @@ import { getSmartGroupFilter, type DetailedFilter } from "@common/filterUtils";
 import {
   useAsyncEffectQueue,
   useEffectDeep,
-  getActionFunctions,
   ROW_ACTIONS_COLUMN,
   type TableHandlerClient,
 } from "prostgles-client";
-import { type AnyObject, omitKeys } from "prostgles-types";
+import { type AnyObject, getRowActions, omitKeys } from "prostgles-types";
 import { useEffect, useMemo, useState } from "react";
 import { getTableActionSelect } from "../ActionPopup/getTableActionSelect";
 import type { DBSchemaTableWJoins } from "../Dashboard/dashboardUtils";
@@ -154,8 +153,9 @@ export const useSmartFormMode = (
         : undefined;
       const tableActionSelect = getTableActionSelect(methods, table, tables);
       const select: AnyObject = { "*": 1, ...tableActionSelect };
-      if (getActionFunctions(methods, table).length)
+      if (getRowActions(methods, table).length) {
         select[ROW_ACTIONS_COLUMN] = 1;
+      }
 
       if (
         table.fileTableName &&

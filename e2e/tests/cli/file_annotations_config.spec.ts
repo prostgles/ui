@@ -2777,7 +2777,7 @@ module.exports.jobs = {
   tableName: "app_jobs",
   definitions: {
     check: {
-      trigger: { type: "row", table: "job_checks", on: ["insert"], jobIdColumn: "job_id" },
+      type: "row", table: "job_checks", on: { insert: true }, jobIdColumn: "job_id",
       run: async ({ row, dbo, warn }) => {
         await warn("Check the file type");
         await warn("Check the file name");
@@ -2873,6 +2873,11 @@ module.exports.onMount = ({ dbo, context }) => {
     const project = await deployment.connectProjectAs("admin");
     const { tableSchema } = project;
     let { db, methods } = project;
+    expect(
+      Object.values(project.methodSchema ?? {}).filter(
+        (method) => method.jobControl?.jobName === "extractFileText",
+      ),
+    ).toHaveLength(1);
     /* Job display defaults survive merging plugin jobs and custom table options. */
     expect(
       tableSchema?.find((table) => table.name === "app_jobs"),
@@ -3431,8 +3436,9 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
     await page.reload();
 
     /* A completed job can rerun without a file-status flag. */
-    const rerun = (await methods!.rerunFileTextExtraction!({
+    const rerun = (await methods!.extractFileText!({
       row: { id: replacement.id },
+      operation: "rerun",
     })) as { jobId: string };
     expect(rerun.jobId).not.toBe(replacement.text_extraction_job_id);
     await expect
@@ -3448,8 +3454,9 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
     await expect
       .poll(() => db.extraction_calls!.count!({ name: "cancelled" }))
       .toBe(1);
-    await methods!.cancelFileTextExtraction!({
+    await methods!.extractFileText!({
       row: { id: cancelled.id },
+      operation: "cancel",
     });
     await expect
       .poll(
@@ -3477,6 +3484,7 @@ module.exports.jobs.definitions.check.run = async ({ row, dbo }) => {
     await db.job_checks!.update!({ id: 1 }, { released: true });
     const retried = (await methods!.extractFileText!({
       row: { id: cancelled.id },
+      operation: "startOrRetry",
     })) as { jobId: string };
     await expect
       .poll(

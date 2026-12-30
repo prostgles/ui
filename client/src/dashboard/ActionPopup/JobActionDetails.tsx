@@ -19,7 +19,7 @@ type JobActionDetailsProps = {
   icon: string | undefined;
   selectRun?: React.ReactNode;
   controls?: React.ReactNode;
-  renderFallback?: () => React.ReactNode;
+  renderFallback: () => React.ReactNode;
   tableName: string;
   jobId: string | undefined;
   emptyMessage?: string;
@@ -108,7 +108,7 @@ export const JobActionDetails = ({
         {error || summary.error ?
           <ErrorComponent error={error ?? summary.error} findMsg={true} />
         : !job && message && <div className="text-1">{message}</div>}
-        {!job && !loadingJob && renderFallback?.()}
+        {!job && !loadingJob && renderFallback()}
       </SmartCard>
     </section>
   );

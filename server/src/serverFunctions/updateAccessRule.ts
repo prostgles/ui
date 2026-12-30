@@ -15,7 +15,7 @@ const changes = <const T extends JSONB.ObjectType["type"]>(arrayOfType: T) =>
 const { dbPermissions, dbsPermissions, llm_budget } =
   tableConfigAccessControl.access_control.columns;
 
-const input = {
+const inputSchema = {
   accessControlId: "integer",
   rule: {
     optional: true,
@@ -49,7 +49,7 @@ export const accessRuleFunctions = defineFunctionGroup({
   },
   functions: {
     updateAccessRule: defineFunction({
-      input,
+      inputSchema,
       run: (
         {
           accessControlId,
@@ -59,7 +59,7 @@ export const accessRuleFunctions = defineFunctionGroup({
           credentials,
           prompts,
           mcpTools,
-        }: JSONB.GetObjectType<typeof input, DBGeneratedSchema>,
+        }: JSONB.GetObjectType<typeof inputSchema, DBGeneratedSchema>,
         { withClientDbTx },
       ) =>
         withClientDbTx(async (dbx) => {

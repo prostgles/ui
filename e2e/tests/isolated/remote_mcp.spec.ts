@@ -1,12 +1,8 @@
 import { envNames } from "../../../common/envNames";
-import { execFileSync, spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { getFreePort } from "@src/utils/isPortFree";
 import {
   createTestDeployment,
   type TestDeployment,
 } from "../../../server/dist/server/src/testing";
-import { ROOT_DIR } from "../svgScreenshots/utils/constants";
 import {
   completeMcpConsent,
   testRemoteMcpRecovery,
@@ -19,78 +15,16 @@ import {
   runDbsSql,
   TWENTY_SECONDS_OR_MORE,
 } from "../utils/utils";
-import { expect, test } from "./fixtures";
-
-const imageName = "mcp-keycloak";
+import { expect, test } from "./keycloakFixtures";
 
 test.skip(!!process.env[envNames.onlyVideo], "Only recording videos");
 
-test.beforeAll("Build the mock MCP image", () => {
-  const buildTimeout = 10 * 60_000;
-  test.setTimeout(buildTimeout);
-  execFileSync(
-    "docker",
-    ["build", "-t", imageName, "./e2e/tests/testAskLLM/mockRemoteMcp"],
-    { cwd: ROOT_DIR, stdio: "inherit", timeout: buildTimeout },
-  );
-});
-
-test("Remote MCP server", async ({ page }) => {
+test("Remote MCP server", async ({ page, keycloak }) => {
   test.setTimeout(4 * 60_000);
 
   let deployment: TestDeployment | undefined;
-  const containerName = `mcp-keycloak-e2e-${randomUUID()}`;
-
-  const [mcpPort, keycloakPort] = await Promise.all([
-    getFreePort(),
-    getFreePort(),
-  ]);
-  const mcpOrigin = `http://localhost:${mcpPort}`;
-  const keycloakOrigin = `http://localhost:${keycloakPort}`;
-  const container = spawn(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "--name",
-      containerName,
-      "-p",
-      `${keycloakPort}:8080`,
-      "-p",
-      `${mcpPort}:3000`,
-      "-e",
-      `MCP_ORIGIN=${mcpOrigin}`,
-      "-e",
-      `KC_HOSTNAME=${keycloakOrigin}`,
-      imageName,
-    ],
-    { cwd: process.cwd(), stdio: "inherit" },
-  );
+  const { mcpOrigin, keycloakOrigin } = keycloak;
   try {
-    await expect
-      .poll(
-        async () => {
-          try {
-            const ready = await Promise.all([
-              page.request.get(
-                `${mcpOrigin}/.well-known/oauth-protected-resource/mcp`,
-              ),
-              page.request.get(
-                `${keycloakOrigin}/.well-known/oauth-authorization-server/realms/mcp`,
-              ),
-            ]);
-
-            return ready.every((response) => response.status() === 200);
-          } catch {
-            return false;
-          }
-        },
-        {
-          timeout: 2 * 60_000,
-          intervals: [500, 1_000, 2_000],
-        },
-      )
-      .toBe(true);
     const configId = "remote-mcp-e2e";
     deployment = await createTestDeployment({
       configId,
@@ -299,11 +233,6 @@ test("Remote MCP server", async ({ page }) => {
     await saveConfigAndRefreshToolsAndDeleteConfig();
     */
   } finally {
-    try {
-      await deployment?.dispose();
-    } finally {
-      execFileSync("docker", ["rm", "-f", containerName], { stdio: "ignore" });
-      container.kill("SIGTERM");
-    }
+    await deployment?.dispose();
   }
 });

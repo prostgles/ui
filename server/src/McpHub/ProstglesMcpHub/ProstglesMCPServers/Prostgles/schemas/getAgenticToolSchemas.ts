@@ -30,6 +30,7 @@ export const getAgenticWorkflowToolSchema = async ({
   const workflowTsSchema = await getDefineAgenticWorkflowTsWithDbAndMcpTypes({
     dbs,
     purpose: "agent-prompt",
+    userId: undefined,
     dbGeneratedSchema: undefined,
   });
 

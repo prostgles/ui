@@ -29,16 +29,13 @@ export const getFilesTableJobs = (
       icon: "FileDocumentOutline",
       color: "indigo",
     },
-    trigger: {
-      type: "row",
-      table: fileTable.tableName,
-      on: ["insert", "update"],
-      columns: ["storage_key"],
-      jobIdColumn: "text_extraction_job_id",
-      when: {
-        content_type: {
-          $in: [...CONVERTABLE_DOCUMENT_TYPES, ...CONVERTABLE_IMAGE_TYPES],
-        },
+    type: "row",
+    table: fileTable.tableName,
+    on: { insert: true, update: ["storage_key"] },
+    jobIdColumn: "text_extraction_job_id",
+    when: {
+      content_type: {
+        $in: [...CONVERTABLE_DOCUMENT_TYPES, ...CONVERTABLE_IMAGE_TYPES],
       },
     },
     params: {

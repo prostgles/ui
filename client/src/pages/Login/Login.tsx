@@ -5,6 +5,7 @@ import FormField from "@components/FormField/FormField";
 import { useAuthState } from "prostgles-client";
 import React from "react";
 import { useNavigate } from "react-router";
+import { oauthTotpUsernameParam } from "@common/authTypesAndConstants";
 import { ROUTES } from "@common/utils";
 import type { Prgl } from "../../App";
 import { AuthenticationNotificationPopup } from "./AuthenticationNotificationPopup";
@@ -18,10 +19,16 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
   const params = new URLSearchParams(window.location.search);
   const invitationToken =
     register ? (params.get("invitationToken") ?? undefined) : undefined;
+  const oauthUsername = new URLSearchParams(window.location.hash.slice(1)).get(
+    oauthTotpUsernameParam,
+  );
   const authState = useAuthState({
     auth,
-    initialState: register ? "registerWithPassword" : "login",
-    initialUsername: register ? (params.get("email") ?? "") : "",
+    initialState:
+      register ? "registerWithPassword"
+      : oauthUsername ? "loginTotp"
+      : "login",
+    initialUsername: (register ? params.get("email") : oauthUsername) ?? "",
     invitationToken,
   });
   const {
@@ -39,6 +46,8 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
     !isOnLogin ?
       invitationToken ? "Set your password"
       : "Sign up"
+    : formHandlers?.show.totpCode || formHandlers?.show.totpRecoveryCode ?
+      "Two-factor authentication"
     : !formHandlers?.show.password ? "Continue with email"
     : "Sign in";
 
@@ -137,7 +146,16 @@ export const Login = ({ auth, register = false }: LoginFormProps) => {
 
         <LoginTotpFormFields {...authState} />
 
-        {error && <ErrorComponent data-command="Login.error" error={error} />}
+        {error && (
+          <ErrorComponent
+            data-command="Login.error"
+            error={
+              oauthUsername && result?.code === "is-from-OAuth" ?
+                "This sign-in has expired. Sign in with your provider again."
+              : error
+            }
+          />
+        )}
 
         <Btn
           loading={loading}

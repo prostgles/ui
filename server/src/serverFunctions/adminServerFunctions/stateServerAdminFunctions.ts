@@ -51,12 +51,12 @@ export const stateServerAdminFunctions = {
     userFilter: { type: USER_TYPES.ADMIN },
     functions: {
       prostglesSignup: defineFunction({
-        input: { email: "string", code: "string" },
+        inputSchema: { email: "string", code: "string" },
         run: ({ email, code }) => prostglesSignup(email, code),
       }),
       ...webAppServerFunctions,
       makeDirectory: defineFunction({
-        input: { path: "string", folderName: "string" },
+        inputSchema: { path: "string", folderName: "string" },
         run: async ({ path, folderName }) => {
           if (!path) throw "Path is required";
           if (!folderName) throw "Folder name is required";
@@ -66,7 +66,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       glob: defineFunction({
-        input: {
+        inputSchema: {
           pattern: { type: "string", optional: true },
           cwd: { type: "string", optional: true },
           timeout: { type: "integer", optional: true },
@@ -120,7 +120,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       disablePasswordless: defineFunction({
-        input: {
+        inputSchema: {
           username: "string",
           password: "string",
           origin: "string", // to be added to allowed origins for CORS
@@ -170,7 +170,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       getConnectionDBTypes: defineFunction({
-        input: { conId: { type: "string", optional: true } },
+        inputSchema: { conId: { type: "string", optional: true } },
         run: async ({ conId }) => {
           if (!statePrgl) throw "statePrgl missing";
           /** No connection id = state connection */
@@ -182,7 +182,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       runSql: defineFunction({
-        input: {
+        inputSchema: {
           connectionId: "string",
           query: "string",
           mode: { enum: ["default", "readOnly"], optional: true },
@@ -213,7 +213,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       runConnectionQuery: defineFunction({
-        input: {
+        inputSchema: {
           conId: "string",
           query: "string",
           args: { type: "any", optional: true },
@@ -239,7 +239,7 @@ export const stateServerAdminFunctions = {
       }),
       toggleService: defineFunction({
         unrestrictedDbAccess: true,
-        input: { serviceName: "string", enable: "boolean" },
+        inputSchema: { serviceName: "string", enable: "boolean" },
         run: async ({ serviceName, enable }, { dbo: dbs }) => {
           const serviceManager = getServiceManager<ServiceRegistry>();
           if (!Object.hasOwn(serviceManager.services, serviceName)) {
@@ -254,7 +254,7 @@ export const stateServerAdminFunctions = {
       }),
       getDBSize: defineFunction({
         unrestrictedDbAccess: true,
-        input: { conId: "string" },
+        inputSchema: { conId: "string" },
         run: async ({ conId }, { dbo, sql }) => {
           // TODO: move state db to connectionManager
           const connection = await dbo.connections.findOne({ id: conId });
@@ -274,14 +274,14 @@ export const stateServerAdminFunctions = {
         },
       }),
       getIsSuperUser: defineFunction({
-        input: { conId: "string" },
+        inputSchema: { conId: "string" },
         run: async ({ conId }) => {
           const c = connectionManager.getConnectionStartedInstance(conId);
           return getIsSuperUser(c.prgl._db);
         },
       }),
       openLocalFile: defineFunction({
-        input: { connectionId: "string", fileId: "string" },
+        inputSchema: { connectionId: "string", fileId: "string" },
         run: async ({ connectionId, fileId }) => {
           const electron = getElectronConfig();
           if (!electron) {
@@ -314,7 +314,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       getFileFolderSizeInBytes: defineFunction({
-        input: { conId: { type: "string", optional: true } },
+        inputSchema: { conId: { type: "string", optional: true } },
         run: async ({ conId }) => {
           const dirSize = (directory: string): number => {
             if (!existsSync(directory)) return 0;
@@ -344,13 +344,13 @@ export const stateServerAdminFunctions = {
         },
       }),
       testDBConnection: defineFunction({
-        input: { connection: { record: { values: "unknown" } } },
+        inputSchema: { connection: { record: { values: "unknown" } } },
         run: async ({ connection }) => {
           return testDBConnection(connection);
         },
       }),
       validateConnection: defineFunction({
-        input: { connection: "any" }, // TODO: add type c: Connections
+        inputSchema: { connection: "any" }, // TODO: add type c: Connections
         run: ({ connection }) => {
           const validatedConnection = validateConnection(connection);
           return { validatedConnection };
@@ -364,7 +364,7 @@ export const stateServerAdminFunctions = {
       }),
       createConnection: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connection: { record: { values: "any" } },
           origin: "string",
           sampleSchemaName: { type: "string", optional: true },
@@ -389,7 +389,7 @@ export const stateServerAdminFunctions = {
       }),
       syncSchema: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connectionId: "string",
           configPath: "string",
           setupTemplate: { type: "boolean", optional: true },
@@ -409,7 +409,7 @@ export const stateServerAdminFunctions = {
       }),
       findSchemaConfigSource: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connectionId: "string",
           tableNames: "string[]",
           functionNames: "string[]",
@@ -447,7 +447,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       reloadSchema: defineFunction({
-        input: { conId: "string" },
+        inputSchema: { conId: "string" },
         run: async ({ conId }) => {
           connectionManager.getConnectionStartedInstance(conId);
           await connectionManager.withActiveConnection(conId, (c) =>
@@ -457,7 +457,7 @@ export const stateServerAdminFunctions = {
       }),
       deleteConnection: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           id: "string",
           dropDatabase: "boolean",
         },
@@ -467,7 +467,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       disconnect: defineFunction({
-        input: { conId: "string" },
+        inputSchema: { conId: "string" },
         run: async ({ conId }) => {
           return connectionManager.disconnect(conId);
         },
@@ -475,7 +475,7 @@ export const stateServerAdminFunctions = {
       ...backupServerFunctions,
       setFileStorage: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connId: "string",
           tableConfig: {
             type: FILE_TABLE_CONFIG_SCHEMA,
@@ -494,20 +494,20 @@ export const stateServerAdminFunctions = {
       }),
       getStatus: defineFunction({
         unrestrictedDbAccess: true,
-        input: { connId: "string" },
+        inputSchema: { connId: "string" },
         run: ({ connId }, { dbo: dbs }) => getStatus(connId, dbs),
       }),
       getSampleSchemas: defineFunction({
         run: () => getSampleSchemas(),
       }),
       getCompiledTS: defineFunction({
-        input: { ts: "string" },
+        inputSchema: { ts: "string" },
         run: ({ ts }) => {
           return getCompiledTS(ts);
         },
       }),
       killPID: defineFunction({
-        input: {
+        inputSchema: {
           connId: "string",
           id_query_hash: "string",
           type: { enum: ["cancel", "terminate"], optional: true },
@@ -517,7 +517,7 @@ export const stateServerAdminFunctions = {
       }),
       setOnMount: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connId: "string",
           changes: {
             type: {
@@ -550,7 +550,7 @@ export const stateServerAdminFunctions = {
       }),
       setTableConfig: defineFunction({
         unrestrictedDbAccess: true,
-        input: {
+        inputSchema: {
           connId: "string",
           changes: {
             type: {
@@ -580,7 +580,7 @@ export const stateServerAdminFunctions = {
         },
       }),
       getNodeTypes: defineFunction({
-        input: {
+        inputSchema: {
           projectPath: { type: "string", optional: true },
         },
         run: ({ projectPath }) => {

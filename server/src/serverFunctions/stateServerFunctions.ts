@@ -30,7 +30,7 @@ export const stateServerFunctions = {
     functions: {
       loadGeneratedWorkspaces: loadGeneratedWorkspacesFunction,
       startConnection: defineFunction({
-        input: { connectionId: "string" },
+        inputSchema: { connectionId: "string" },
         unrestrictedDbAccess: true,
         run: async (
           { connectionId },

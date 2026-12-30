@@ -13,7 +13,7 @@ import { defineFunctionGroupFunctions } from "../defineFunctionGroup";
 export const backupServerFunctions = defineFunctionGroupFunctions({
   backupConnections: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       connectionNames: { optional: true, type: "string[]" },
       allActive: { optional: true, type: "boolean" },
       name: "string",
@@ -58,7 +58,7 @@ export const backupServerFunctions = defineFunctionGroupFunctions({
   }),
   restoreConnections: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       backupName: "string",
     },
     run: async ({ backupName }, { dbo: dbs }) => {
@@ -86,7 +86,7 @@ export const backupServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   pgDump: defineFunction({
-    input: {
+    inputSchema: {
       conId: "string",
       credId: { oneOf: ["number", { enum: [null] }] },
       opts: {
@@ -103,7 +103,7 @@ export const backupServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   pgRestore: defineFunction({
-    input: {
+    inputSchema: {
       bkpId: "string",
       connId: { type: "string", optional: true },
       opts: "any",
@@ -112,7 +112,7 @@ export const backupServerFunctions = defineFunctionGroupFunctions({
       getBackupManager().pgRestore({ bkpId, connId }, undefined, opts),
   }),
   bkpDelete: defineFunction({
-    input: {
+    inputSchema: {
       bkpId: "string",
       force: { type: "boolean", optional: true },
     },
@@ -120,7 +120,7 @@ export const backupServerFunctions = defineFunctionGroupFunctions({
   }),
 
   streamBackupFile: defineFunction({
-    input: {
+    inputSchema: {
       data: {
         oneOfType: [
           {

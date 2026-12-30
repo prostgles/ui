@@ -46,7 +46,7 @@ export const getAlertFunctions = (
           },
           description:
             "Preview the saved alert without sending or suppressing deliveries.",
-          input: {
+          inputSchema: {
             alertId: {
               ...alertInput,
               showInRowCard: {},
@@ -98,7 +98,7 @@ export const getAlertFunctions = (
           },
           description:
             "Send the saved alert only to yourself, including when disabled. Test sends ignore schedules and deduplication.",
-          input: {
+          inputSchema: {
             alertId: {
               ...alertInput,
               showInRowCard: {},

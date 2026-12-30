@@ -1,13 +1,14 @@
 import { fromEntries } from "@common/utils";
+import { getIPPolicy } from "@src/authConfig/onUseOrSocketConnected";
 import { setHttpAppSecurity } from "@src/createHttpAndIOServers/setHttpAppSecurity";
 import type { DB } from "prostgles-server/dist/Prostgles";
 import {
   getKeys,
   getSerialisableError,
-  isDefined,
+  isEqual,
   pickKeys,
 } from "prostgles-types";
-import { type DBS } from "../index";
+import type { DatabaseConfigs, DBS } from "../index";
 import { type ConnectionManager } from "./ConnectionManager";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
 import { resolveDatabaseConfig } from "./getSchemaConfig";
@@ -89,57 +90,57 @@ export async function initConnectionManager(
     const stateDatabaseConfig = dbConfigs.find((dc) =>
       dc.connections.some((c) => c.is_state_db),
     );
-    for (const databaseConfig of dbConfigs) {
-      for (const connectionPartialItem of databaseConfig.connections) {
-        const prglCon = this.getActiveConnectionSilentFail(
-          connectionPartialItem.id,
-        );
-        if (!prglCon && !connectionPartialItem.is_state_db) continue;
-        const { schemaConfig, databaseConfig: configuredDatabaseConfig } =
-          resolveDatabaseConfig(databaseConfig);
-        const configuredConnection = {
-          ...connectionPartialItem,
-          ...schemaConfig?.connection,
-        };
-        const stateConnectionPort = stateDatabaseConfig?.connections
-          .map((c) => c.port || undefined)
-          .find(isDefined);
-        const { is_state_db } = connectionPartialItem;
-        const app = is_state_db ? this.dbsServer.app : prglCon?.app;
-        if (app && stateDatabaseConfig && stateConnectionPort) {
-          setHttpAppSecurity(
-            app,
-            configuredDatabaseConfig,
-            configuredConnection,
-            stateConnectionPort,
-            this.connectionPorts,
-          );
-        }
-
-        if (stateDatabaseConfig && prglCon?.prgl && !prglCon.con.is_state_db) {
-          await this.withActiveConnection(
-            connectionPartialItem.id,
-            async (activeConnection) => {
-              const { config: hotReloadConfig } = await getHotReloadConfigs({
-                connectionManager: this,
-                connection: connectionPartialItem,
-                databaseConfig: databaseConfig,
-                stateDatabaseConfig,
-                dbs,
-                _dbs: db,
-              });
-              await activeConnection.prgl.update(hotReloadConfig);
-              activeConnection.dbConf = {
-                ...activeConnection.dbConf,
-                ...pickKeys(databaseConfig, getKeys(dbConfColumnListSelect)),
-              };
-            },
-          );
-          await this.setSyncUserSub();
-        }
-      }
+    if (!stateDatabaseConfig) {
+      return;
     }
-    this.database_configs = dbConfigs;
+    const stateConnectionPort = stateDatabaseConfig.connections.find(
+      ({ port }) => port,
+    )?.port;
+    const connections = dbConfigs.flatMap(getReloadConnections);
+    /* A failed reload must not delay IP revocations on other servers. */
+    await refreshIPPolicies(this, db, connections, stateDatabaseConfig);
+
+    for (const { connection, databaseConfig, resolveConfig } of connections) {
+      const app =
+        connection.is_state_db ?
+          this.dbsServer.app
+        : this.getActiveConnectionSilentFail(connection.id)?.app;
+      if (!app) {
+        continue;
+      }
+      const resolvedConfig = resolveConfig();
+      if (stateConnectionPort) {
+        setHttpAppSecurity(
+          app,
+          resolvedConfig.databaseConfig,
+          connection,
+          stateConnectionPort,
+          this.connectionPorts,
+        );
+      }
+      if (connection.is_state_db) {
+        continue;
+      }
+      await this.withActiveConnection(
+        connection.id,
+        async (activeConnection) => {
+          const { config } = await getHotReloadConfigs({
+            connectionManager: this,
+            connection,
+            resolvedConfig,
+            stateDatabaseConfig,
+            dbs,
+            _dbs: db,
+          });
+          await activeConnection.prgl.update(config);
+          activeConnection.dbConf = {
+            ...activeConnection.dbConf,
+            ...pickKeys(databaseConfig, getKeys(dbConfColumnListSelect)),
+          };
+        },
+      );
+      await this.setSyncUserSub();
+    }
   };
   let resolveInitialConfig!: () => void;
   let rejectInitialConfig!: (error: unknown) => void;
@@ -187,3 +188,47 @@ export async function initConnectionManager(
 
   await this.accessControlHotReload();
 }
+
+const getReloadConnections = (
+  databaseConfig: ConnectionManager["dbConfigs"][number],
+) => {
+  /* Share one resolution per database without opening disconnected projects. */
+  let resolved: ReturnType<typeof resolveDatabaseConfig> | undefined;
+  const resolveConfig = () =>
+    (resolved ??= resolveDatabaseConfig(databaseConfig));
+  return databaseConfig.connections.map((connection) => ({
+    connection,
+    databaseConfig,
+    resolveConfig,
+  }));
+};
+
+const refreshIPPolicies = async (
+  manager: ConnectionManager,
+  db: DB,
+  connections: ReturnType<typeof getReloadConnections>,
+  stateDatabaseConfig: DatabaseConfigs,
+) => {
+  await Promise.all(
+    connections.map(async ({ connection, databaseConfig, resolveConfig }) => {
+      const server = manager.connectionHttpServers.get(connection.id);
+      if (!server) {
+        return;
+      }
+      /* The REST guard can outlive a disconnected project. */
+      const instance = manager.prglConnections.get(connection.id);
+      const ipPolicy = getIPPolicy(db, {
+        stateDatabaseConfig,
+        connectionDatabaseConfig:
+          !instance || instance.state === "error" ?
+            databaseConfig
+          : resolveConfig().databaseConfig,
+      });
+      if (isEqual(server.ipPolicy.allowlists, ipPolicy.allowlists)) {
+        return;
+      }
+      server.ipPolicy = ipPolicy;
+      await ipPolicy.recheckSockets(server.ioConnection);
+    }),
+  );
+};

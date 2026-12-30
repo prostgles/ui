@@ -6,7 +6,10 @@ import {
 import { actionColumnValueSchema } from "@common/createActionColumn";
 import type { TableColumn } from "@common/DashboardTypes";
 import { functionOptionsSchema, hasJobOutput } from "@common/functionOptions";
-import { resolveActionFunction } from "@common/resolveActionFunction";
+import {
+  resolveActionFunction,
+  resolveRelatedAction,
+} from "@common/resolveActionFunction";
 import type { UserColumnFormat } from "@common/columnDisplayFormat.schema";
 import type { TableOptions } from "@common/managedTableSchema";
 import { isDeepStrictEqual } from "node:util";
@@ -35,17 +38,21 @@ export const validateSchemaConfigActions = async ({
       Object.entries(group.functions),
     ),
   );
-  const getActionTable = (table: (typeof tables)[number]) => ({
+  const actionTables = tables.map((table) => ({
     name: table.name,
-    columns: table.columns.map(({ name }) => ({ name, select: true })),
-  });
+    columns: table.columns.map(({ name, references }) => ({
+      name,
+      references,
+      select: true,
+    })),
+  }));
   const validateFormat = async (
     format: TableColumn["format"] | UserColumnFormat,
     tableName: string,
     location: string,
   ) => {
     if (format?.type !== "Action" && format?.type !== "ActionColumns") return;
-    const table = tables.find((table) => table.name === tableName);
+    const table = actionTables.find((table) => table.name === tableName);
     if (!table)
       throw new Error(
         `${location}: action table "${tableName}" does not exist`,
@@ -83,11 +90,7 @@ export const validateSchemaConfigActions = async ({
         }
         continue;
       }
-      const { error } = resolveActionFunction(
-        methods,
-        getActionTable(table),
-        action,
-      );
+      const { error } = resolveActionFunction(methods, table, action);
       if (error) throw new Error(`${location}: ${error}`);
       try {
         const expression = getActionCaseSelect(action);
@@ -110,7 +113,7 @@ export const validateSchemaConfigActions = async ({
   };
   const validateFunctionOptions = async (
     methodName: string,
-    { display, input, jobControl }: FunctionDefinitionWithDisplay,
+    { display, inputSchema, jobControl }: FunctionDefinitionWithDisplay,
     location: string,
   ) => {
     if (!display) {
@@ -130,8 +133,15 @@ export const validateSchemaConfigActions = async ({
     if (display.action?.job && !jobControl) {
       throw new Error(`${location}: job labels require a job control function`);
     }
+    for (const placement of display.showOnRelatedRows ?? []) {
+      if (!resolveRelatedAction(actionTables, methods, methodName, placement)) {
+        throw new Error(
+          `${location}.showOnRelatedRows: expected one direct foreign key from "${placement.table}" to a single lookup of "${methodName}". Specify via to select the foreign key.`,
+        );
+      }
+    }
     for (const [argName, field] of Object.entries(
-      getCommonFunctionInputFields(input ?? {}),
+      getCommonFunctionInputFields(inputSchema ?? {}),
     )) {
       if (
         typeof field === "string" ||
@@ -139,7 +149,7 @@ export const validateSchemaConfigActions = async ({
       ) {
         continue;
       }
-      const { job, ...action } = display.action ?? {};
+      const { job: _job, ...action } = display.action ?? {};
       await validateFormat(
         { type: "Action", params: { methodName, argName, ...action } },
         field.table,
@@ -243,14 +253,10 @@ export const validateSchemaConfigActions = async ({
       );
       if (!data) throw new Error(`${tableName}.${columnName}: ${error}`);
       if (!data.methodName) continue;
-      const table = tables.find((table) => table.name === tableName);
+      const table = actionTables.find((table) => table.name === tableName);
       if (!table)
         throw new Error(`Stored action table "${tableName}" does not exist`);
-      const resolved = resolveActionFunction(
-        methods,
-        getActionTable(table),
-        data,
-      );
+      const resolved = resolveActionFunction(methods, table, data);
       if (resolved.error)
         throw new Error(`${tableName}.${columnName}: ${resolved.error}`);
     }

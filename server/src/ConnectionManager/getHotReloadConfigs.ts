@@ -1,5 +1,9 @@
 import type { RequiredKeepUndefined } from "@common/utils";
-import { getAuthSetupData } from "@src/authConfig/subscribeToAuthSetupChanges";
+import { getIPPolicy } from "@src/authConfig/onUseOrSocketConnected";
+import {
+  getAuthSetupData,
+  type AuthConfigForConnection,
+} from "@src/authConfig/subscribeToAuthSetupChanges";
 import { generatedFolderName, srcFolderName } from "@src/cli/cliTemplateFiles";
 import { IS_PROD } from "@src/init/utils";
 import type { ProstglesContext } from "@src/schemaConfig";
@@ -18,7 +22,7 @@ import {
 } from "./getConnectionServerFunctions";
 import { getConnectionSocketPath } from "./getConnectionSocketPath";
 import {
-  resolveDatabaseConfig,
+  type resolveDatabaseConfig,
   validateUserSyncConfig,
 } from "./getSchemaConfig";
 import type { CONNECTION_HOT_RELOAD_COLUMNS } from "./initConnectionManager";
@@ -55,30 +59,38 @@ export const getHotReloadConfigs = async ({
   dbs,
   _dbs,
   connection,
-  databaseConfig,
+  resolvedConfig,
   connectionManager,
   stateDatabaseConfig,
 }: {
   connectionManager: ConnectionManager;
   connection: ConnectionHotReloadProperties;
-  databaseConfig: DatabaseConfigs;
+  resolvedConfig: ReturnType<typeof resolveDatabaseConfig>;
   stateDatabaseConfig: DatabaseConfigs;
   dbs: DBS;
   _dbs: DB;
 }) => {
-  const resolved = resolveDatabaseConfig(databaseConfig);
   /* A saved connection can load an edited config file without a table write. */
-  validateUserSyncConfig(resolved);
-  const { schemaConfig, databaseConfig: configuredDatabaseConfig } = resolved;
+  validateUserSyncConfig(resolvedConfig);
+  const { schemaConfig, databaseConfig: configuredDatabaseConfig } =
+    resolvedConfig;
   const configuredConnection = {
     ...connection,
     ...schemaConfig?.connection,
   };
   const { socketPath, socketUrl } = getConnectionSocketPath(connection);
+  const authData = {
+    type: "connection",
+    stateDatabaseConfig,
+    connectionDatabaseConfig: configuredDatabaseConfig,
+    connection: configuredConnection,
+    passwordlessAdmin: getAuthSetupData().passwordlessAdmin,
+  } satisfies AuthConfigForConnection;
   const connectionServers = connectionManager.getConnectionHttpServer({
     connection: configuredConnection,
     databaseConfig: configuredDatabaseConfig,
     socketPath,
+    ipPolicy: getIPPolicy(_dbs, authData),
   });
   const { app } = connectionServers;
 
@@ -111,13 +123,7 @@ export const getHotReloadConfigs = async ({
     stateDatabaseId: stateDatabaseConfig.id,
   });
 
-  const auth = await getConnectionAuth(app, dbs, _dbs, {
-    type: "connection",
-    stateDatabaseConfig,
-    connectionDatabaseConfig: configuredDatabaseConfig,
-    connection: configuredConnection,
-    passwordlessAdmin: getAuthSetupData().passwordlessAdmin,
-  });
+  const auth = await getConnectionAuth(connectionServers, dbs, _dbs, authData);
   const activeConnection = connectionManager.getActiveConnectionSilentFail(
     connection.id,
   );

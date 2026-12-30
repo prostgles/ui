@@ -180,15 +180,7 @@ export const getFilesPlugin = async ({
             functions: {
               extractFileText: defineJobControl({
                 jobName: "extractFileText",
-                operation: "startOrRetry",
-              }),
-              cancelFileTextExtraction: defineJobControl({
-                jobName: "extractFileText",
-                operation: "cancel",
-              }),
-              rerunFileTextExtraction: defineJobControl({
-                jobName: "extractFileText",
-                operation: "rerun",
+                operation: ["startOrRetry", "cancel", "rerun"],
               }),
             },
           },

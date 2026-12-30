@@ -62,10 +62,12 @@ if (
 export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
   dbs,
   purpose,
+  userId,
   dbGeneratedSchema,
 }: {
   dbs: DBS;
   purpose: "runtime" | "agent-prompt";
+  userId: string | undefined;
   dbGeneratedSchema: string | undefined;
 }) => {
   const defineAgenticWorkflowTsContent =
@@ -74,7 +76,7 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
     : defineAgenticWorkflowTs;
   const mcpServerToolDefinitions =
     purpose === "agent-prompt" ? undefined : (
-      await getToolTypescriptSchemas(dbs, "*", "workflow", "compact")
+      await getToolTypescriptSchemas(dbs, "*", "workflow", "compact", userId)
     );
 
   const startOfReplace = defineAgenticWorkflowTsContent.indexOf(
@@ -154,12 +156,17 @@ export type TableSchemaOpts =
     }
   | { type: "generic" };
 
-export const getAgenticWorkflowFiles = async (
-  dbs: DBS,
-  purpose: "runtime" | "agent-prompt",
-  connection_id: string,
-  tableSchemaOpts: TableSchemaOpts,
-) => {
+export const getAgenticWorkflowFiles = async ({
+  dbs,
+  userId,
+  connection_id,
+  tableSchemaOpts,
+}: {
+  dbs: DBS;
+  userId: string | undefined;
+  connection_id: string;
+  tableSchemaOpts: TableSchemaOpts;
+}) => {
   const stateDb = connectionManager.connections?.find(
     (c) => c.id === connection_id && c.is_state_db,
   );
@@ -178,7 +185,8 @@ export const getAgenticWorkflowFiles = async (
   const defineAgenticWorkflowTsWithSchemas =
     await getDefineAgenticWorkflowTsWithDbAndMcpTypes({
       dbs,
-      purpose,
+      purpose: "runtime",
+      userId,
       dbGeneratedSchema: dbSchema,
     });
   return {

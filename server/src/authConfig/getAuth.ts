@@ -5,7 +5,6 @@ import { getBackupManager } from "@src/init/prostglesOnReady";
 import type { Express } from "express";
 import type { AuthConfig } from "prostgles-server/dist/Auth/AuthTypes";
 import type { DBHandlerServer } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
-import type { DB } from "prostgles-server/dist/Prostgles";
 import { sendClientIndex } from "../init/sendClientIndex";
 import type { DBS } from "../index";
 import { getEmailAuthProvider } from "./emailProvider/getEmailAuthProvider";
@@ -13,7 +12,7 @@ import { getLogin } from "./getLogin";
 import { getGetUser } from "./getUser";
 import { getOAuthLoginProviders } from "./OAuthProviders/getOAuthLoginProviders";
 import { getOnMagicLinkOrOTP } from "./onMagicLinkOrOTP";
-import { getOnUseOrSocketConnected } from "./onUseOrSocketConnected";
+import type { getIPPolicy } from "./onUseOrSocketConnected";
 import { authCookieOpts, type SUser } from "./sessionUtils";
 import { type AuthConfigForStateOrConnection } from "./subscribeToAuthSetupChanges";
 import { updateRemoteMcpAuthorizationCode } from "@src/McpHub/AnthropicMcpHub/McpOAuth/updateRemoteMcpAuthorizationCode";
@@ -36,8 +35,8 @@ export type GetAuthResult = Awaited<ReturnType<typeof getAuth>>;
 export const getAuth = async (
   app: Express,
   dbs: DBS,
-  _dbs: DB,
   authSetupData: AuthConfigForStateOrConnection,
+  checkIP: ReturnType<typeof getIPPolicy>["checkIP"],
 ) => {
   const database_config =
     authSetupData.type === "state" ?
@@ -47,7 +46,7 @@ export const getAuth = async (
   const auth = {
     sidKeyName,
     cacheSession: true,
-    onUseOrSocketConnected: getOnUseOrSocketConnected(_dbs, authSetupData),
+    onUseOrSocketConnected: (_sid, _client, reqInfo) => checkIP(reqInfo),
     getUser: getGetUser(dbs, authSetupData),
     findUser: (userFilter) =>
       dbs.users.findOne({ $and: [userFilter, { status: "active" }] }),

@@ -1,4 +1,3 @@
-import { getStandaloneFunctions } from "@common/functionOptions";
 import { getFunctionInputVariants } from "prostgles-types";
 import Btn from "@components/Btn";
 import { getSearchRanking } from "@components/SearchList/searchMatchUtils/getSearchRanking";
@@ -104,12 +103,12 @@ export const useSearchAllListProps = ({
       .concat(
         !typesToSearch.includes("actions") ?
           []
-        : getStandaloneFunctions(methods).map(([methodKey, method]) => ({
+        : Object.entries(methods).map(([methodKey, method]) => ({
             key: methodKey,
             label: methodKey,
             subLabel: [
               ...new Set(
-                getFunctionInputVariants(method.input ?? {}).flatMap(
+                getFunctionInputVariants(method.inputSchema ?? {}).flatMap(
                   Object.keys,
                 ),
               ),

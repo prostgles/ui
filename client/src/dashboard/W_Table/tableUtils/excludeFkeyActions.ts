@@ -13,14 +13,7 @@ export const excludeFkeyActions = (
   table: DBSchemaTable,
   methods: ServerFunctionHandler,
 ): ColumnConfigWithInfo[] => {
-  const getBindingKey = (
-    params: ReturnType<typeof resolveActionColumns>[number],
-  ) => {
-    if ("columnName" in params) return;
-    const { action } = resolveActionFunction(methods, table, params);
-    return action && JSON.stringify([action.methodName, action.argName]);
-  };
-  const fkeyActions = new Set(
+  const isDuplicate = getActionMatcher(
     columns
       .filter(
         (column) =>
@@ -29,19 +22,13 @@ export const excludeFkeyActions = (
           !column.nested &&
           !column.computedConfig,
       )
-      .flatMap((column) =>
-        resolveActionColumns(getColumnActions(column) ?? [], methods, table),
-      )
-      .map(getBindingKey)
-      .filter(isDefined),
+      .flatMap((column) => getColumnActions(column) ?? []),
+    table,
+    methods,
   );
-  if (!fkeyActions.size) return columns;
-  const isDuplicate = (
-    params: ReturnType<typeof resolveActionColumns>[number],
-  ) => {
-    const binding = getBindingKey(params);
-    return binding && fkeyActions.has(binding);
-  };
+  if (!isDuplicate) {
+    return columns;
+  }
   return columns.flatMap((column) => {
     const { format } = column;
     if (column.info || column.nested || column.computedConfig) return [column];
@@ -59,4 +46,40 @@ export const excludeFkeyActions = (
         [{ ...column, format: { ...format, params: { actions } } }]
       : [];
   });
+};
+
+type ResolvedAction = ReturnType<typeof resolveActionColumns>[number];
+
+/* Explicit columns can bind a method, a stored action or all controls of a job. */
+export const getActionMatcher = (
+  actions: Parameters<typeof resolveActionColumns>[0],
+  table: DBSchemaTable,
+  methods: ServerFunctionHandler,
+) => {
+  const getBindingKey = (binding: ResolvedAction) => {
+    /* A stored action can change methods independently on each row. */
+    if ("columnName" in binding) {
+      return JSON.stringify({ columnName: binding.columnName });
+    }
+    const job = methods[binding.methodName]?.jobControl;
+    if (job?.sourceRow?.table === table.name) {
+      return JSON.stringify({ jobName: job.jobName });
+    }
+    const argName =
+      binding.argName ??
+      resolveActionFunction(methods, table, binding).action?.argName;
+    return argName && JSON.stringify([binding.methodName, argName]);
+  };
+  const keys = new Set(
+    resolveActionColumns(actions, methods, table)
+      .map(getBindingKey)
+      .filter(isDefined),
+  );
+  if (!keys.size) {
+    return;
+  }
+  return (params: ResolvedAction) => {
+    const key = getBindingKey(params);
+    return key && keys.has(key);
+  };
 };

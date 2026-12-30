@@ -214,7 +214,7 @@ const handler = {
             dbs,
             "*",
             undefined,
-            undefined,
+            context.user_id,
           );
           return mcpTools.map(({ server_name, name }) => {
             return { server_name, tool_name: name };
@@ -358,12 +358,12 @@ const getRestrictedMcpToolOptions = async (
   dbs: DBS,
   context: McpCallContext,
 ) => {
-  const access = await getMcpToolAccessFilter(dbs, context);
-  if (!access) {
+  const { grantFilter } = await getMcpToolAccessFilter(dbs, context);
+  if (!grantFilter) {
     return null;
   }
   /* Default each tool to its newest permitted configuration. */
-  const grants = await dbs.access_control_mcp_tools.find(access, {
+  const grants = await dbs.access_control_mcp_tools.find(grantFilter, {
     select: {
       server_name: 1,
       tool_name: 1,

@@ -1,8 +1,5 @@
 import type { getAllowedLlmIds } from "../ConnectionManager/fetchUserAccessControlRules";
-import {
-  canManageBusinessAccess,
-  USER_TYPES,
-} from "@common/authTypesAndConstants";
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSSchema } from "@common/publishUtils";
 import type { Publish } from "prostgles-server/dist/PublishParser/PublishParser";
@@ -12,8 +9,8 @@ import {
   getAvailableMcpToolFilter,
   isMcpToolAllowed,
   getMcpToolAccessFilter,
+  getMcpToolAccessForRole,
 } from "@src/McpHub/getMcpToolAccessFilter";
-import { getMcpToolGrantFilter } from "@src/McpHub/getMcpToolGrantFilter";
 
 export const getPublishLLM = (
   user_id: string,
@@ -174,9 +171,7 @@ export const getPublishLLM = (
           select: {
             fields: "*",
             forcedFilter: getAvailableMcpToolFilter(
-              canManageBusinessAccess(userType) ? null : (
-                getMcpToolGrantFilter(userType)
-              ),
+              getMcpToolAccessForRole(userType),
             ),
           },
         }

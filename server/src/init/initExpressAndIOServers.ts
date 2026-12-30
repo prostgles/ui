@@ -2,13 +2,14 @@ import { logOutgoingHttpRequests } from "./logOutgoingHttpRequests";
 logOutgoingHttpRequests(false);
 
 import { sidKeyName } from "@common/authTypesAndConstants";
+import type { ProstglesState } from "@common/electronInitTypes";
 import { API_ENDPOINTS, ROUTES } from "@common/utils";
 import { getAuthSetupData } from "@src/authConfig/subscribeToAuthSetupChanges";
 import cookieParser from "cookie-parser";
 import express, { json, urlencoded } from "express";
 import _http from "http";
 import { Server } from "socket.io";
-import { DIRECTORIES } from "../electronConfig";
+import { DIRECTORIES, getElectronConfig } from "../electronConfig";
 import { includes } from "prostgles-types";
 import { IS_PROD, isTesting } from "./utils";
 import { addImgToSvgProxyRoute } from "./addImgToSvgProxyRoute";
@@ -38,6 +39,35 @@ export const initExpressAndIOServers = () => {
         );
       });
       next();
+    });
+  }
+
+  app.use(cookieParser());
+  const electron = getElectronConfig();
+  if (electron) {
+    /* Share the failure limit across setup reads and writes until desktop restart. */
+    let attemptsRemaining = 5;
+    app.use(API_ENDPOINTS.DBS, (req, res, next) => {
+      if (attemptsRemaining && electron.hasSessionCookie(req.cookies)) {
+        next();
+        return;
+      }
+      if (attemptsRemaining) {
+        attemptsRemaining--;
+      }
+      const error =
+        attemptsRemaining ?
+          "Invalid desktop session."
+        : "Setup locked. Restart Prostgles Desktop to continue.";
+      res.status(attemptsRemaining ? 403 : 423);
+      if (req.method === "GET") {
+        res.json({
+          isElectron: true,
+          initState: { state: "error", errorType: "init", error },
+        } satisfies ProstglesState);
+        return;
+      }
+      res.json(error);
     });
   }
 
@@ -90,8 +120,6 @@ export const initExpressAndIOServers = () => {
       fallthrough: false,
     }),
   );
-
-  app.use(cookieParser());
 
   /* Bookmarks saved before the move to /auth/login may still use /login with a returnURL. */
   app.get("/login", (req, res) => {

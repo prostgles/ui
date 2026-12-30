@@ -3,6 +3,7 @@ import type { DBSSchema } from "@common/publishUtils";
 import { USER_TYPES } from "@common/authTypesAndConstants";
 import { getEntries } from "@common/utils";
 import type { DBS } from "@src/index";
+import { nonAdminServers } from "@src/McpHub/getMcpToolGrantFilter";
 import { getProstglesMcpHub } from "@src/McpHub/ProstglesMcpHub/ProstglesMcpHub";
 import { tout } from "@src/utils/tout";
 import { getKeys, isDefined, isEmpty } from "prostgles-types";
@@ -32,8 +33,14 @@ export const getValidatedMcpServerToolsAllowed = async (
     );
   const requestedServerNames =
     toolsFilter === "*" ? undefined : getKeys(toolsFilter);
+  const admin =
+    userId &&
+    (await dbs.users.findOne(
+      { id: userId, type: USER_TYPES.ADMIN },
+      { select: { id: 1 } },
+    ));
   /* Only admins may briefly enable a server to discover its tools. */
-  if (requestedServerNames && userId) {
+  if (requestedServerNames && admin) {
     const serversWithNoTools = await dbs.mcp_servers.find({
       name: { $in: requestedServerNames },
       enabled: false,
@@ -42,10 +49,7 @@ export const getValidatedMcpServerToolsAllowed = async (
       },
     });
     const serversWithNoToolsNames = serversWithNoTools.map((s) => s.name);
-    if (
-      serversWithNoToolsNames.length &&
-      (await dbs.users.findOne({ id: userId, type: USER_TYPES.ADMIN }))
-    ) {
+    if (serversWithNoToolsNames.length) {
       await dbs.mcp_servers.update(
         { name: { $in: serversWithNoToolsNames } },
         {
@@ -63,11 +67,12 @@ export const getValidatedMcpServerToolsAllowed = async (
     }
   }
   const serverToolsWithDefaultDescriptions = await dbs.mcp_server_tools.find(
-    !serverToolNames ?
-      {}
-    : {
-        $or: serverToolNames,
-      },
+    {
+      $and: [
+        serverToolNames ? { $or: serverToolNames } : {},
+        userId && !admin ? { server_name: nonAdminServers.name } : {},
+      ],
+    },
     {
       select: {
         name: 1,

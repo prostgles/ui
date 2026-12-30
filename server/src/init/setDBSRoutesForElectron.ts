@@ -88,6 +88,7 @@ const onPostDBSRequestHandler =
         throw "db_conn or db_host Missing";
       }
 
+      let rotatedDesktopPassword = false;
       const { data: validatedCredentials, error } = await tryCatchV2(
         async () => {
           if (mode === "manual") {
@@ -119,6 +120,7 @@ const onPostDBSRequestHandler =
                   `ALTER USER ${db_user} WITH ENCRYPTED PASSWORD $1 SUPERUSER`,
                   [db_pass],
                 );
+                rotatedDesktopPassword = true;
               } else {
                 db_pass = initialCredentials.db_pass;
               }
@@ -159,6 +161,7 @@ const onPostDBSRequestHandler =
         app,
         io,
         con: validatedCredentials,
+        rotatedDesktopPassword,
         port,
         host,
       });
@@ -167,27 +170,6 @@ const onPostDBSRequestHandler =
         throw startup;
       }
       electronConfig.setCredentials(validatedCredentials);
-      /* Update existing state connection info from the database if changed */
-      if (validatedCredentials) {
-        void startup.dbs.connections
-          .findOne({
-            db_name: validatedCredentials.db_name,
-            db_user: validatedCredentials.db_user,
-            db_pass: { $ne: validatedCredentials.db_pass },
-          })
-          .then((stateConnection) => {
-            if (!stateConnection) {
-              return;
-            }
-            return startup.dbs.connections.update(
-              { id: stateConnection.id },
-              {
-                db_pass: validatedCredentials.db_pass,
-                db_conn: validatedCredentials.db_conn,
-              },
-            );
-          });
-      }
       res.json({ msg: "DBS changed. Restart system" });
       return;
     } catch (err) {

@@ -1,19 +1,20 @@
 import type { McpToolOption } from "@common/mcp/mcpToolAccess";
 import type { DBS } from "..";
 import type { McpToolAccess } from "./getMcpToolAccessFilter";
+import { nonAdminServers } from "./getMcpToolGrantFilter";
 
 export const getMcpToolOptions = async (
   dbs: DBS,
   access: McpToolAccess,
 ): Promise<McpToolOption[]> => {
-  if (access) {
-    return dbs.access_control_mcp_tools.find(access, {
+  if (access.grantFilter) {
+    return dbs.access_control_mcp_tools.find(access.grantFilter, {
       select: { server_name: 1, tool_name: 1, server_config_id: 1 },
     });
   }
 
   const servers = await dbs.mcp_servers.find(
-    {},
+    access.isAdmin ? {} : nonAdminServers,
     {
       select: {
         name: 1,

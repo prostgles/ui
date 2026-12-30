@@ -5,13 +5,11 @@ import {
 } from "@common/functionOptions";
 import {
   getJobActionValue,
-  getJobControlMethods,
+  getJobControlForStatus,
   getJobRunActionValue,
-  getJobTableActionName,
-  getSingleJobOperation,
+  getLinkedJobRun,
   type JobActionValue,
 } from "@common/jobAction";
-import { getActionFunctionArgs } from "@common/resolveActionFunction";
 import Btn, { type BtnProps } from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol, FlexRow, FlexRowWrap } from "@components/Flex";
@@ -23,11 +21,15 @@ import { SvgIcon } from "@components/SvgIcon";
 import { mdiCheck, mdiPlay, mdiReload } from "@mdi/js";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { ROW_ACTIONS_COLUMN } from "prostgles-client";
-import type {
-  AnyObject,
-  ClientServerFunction,
-  DBSchemaTable,
-  JobControlOperation,
+import {
+  getJobControls,
+  getRowActionArgs,
+  jobsTableIdColumn,
+  type AnyObject,
+  type ClientServerFunction,
+  type DBSchemaTable,
+  type JobControlOperation,
+  type RowAction,
 } from "prostgles-types";
 import React from "react";
 import { getTableRowIdentityColumns } from "../W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
@@ -35,7 +37,7 @@ import { JobTargetReference } from "../W_Table/ManagedColumn/JobTarget";
 import { useFunctionExecution } from "./useFunctionExecution";
 import { useManualJobRun } from "./useManualJobRun";
 import { JobActionDetails } from "./JobActionDetails";
-import { getJobActionFunctions } from "./getJobActionFunctions";
+import { getLinkedJobMethods } from "./getLinkedJobControls";
 import { getFunctionOutput } from "./getFunctionOutput";
 import { useReturnedJobControl } from "./useReturnedJobControl";
 
@@ -62,7 +64,6 @@ export const ActionPopup = ({
   manualControls?: ClientServerFunction[];
   returnedJob?: {
     jobId: string;
-    rowControlName: string | undefined;
     result: unknown;
     onExecuted: (result: unknown) => void;
   };
@@ -70,65 +71,82 @@ export const ActionPopup = ({
     row: AnyObject;
     queryRow: AnyObject;
     table: DBSchemaTable;
-    argName: string;
+    action: RowAction;
     buttonStyle: ReturnType<typeof getFunctionActionValue>;
   };
   onClose: VoidFunction;
 }) => {
   const { db, tables, methods } = usePrgl();
-  const controls =
-    manualControls?.flatMap(getJobControlMethods) ??
-    getJobControlMethods(publishedMethod);
-  const manual = useManualJobRun(publishedMethod, returnedJob?.jobId);
-  const manualStatus = manual?.run?.status;
-  const method =
-    controls.find(({ jobControl }) =>
-      manualStatus ?
-        jobControl &&
-        Object.values(jobControl.operations).some((statuses) =>
-          statuses.includes(manualStatus),
-        )
-      : jobControl?.operations.startOrRetry,
-    ) ??
-    controls[0] ??
-    publishedMethod;
-  const operation = getSingleJobOperation(method.jobControl);
-  const functionOptions = getFunctionOptions(method);
-  const jobActionValue =
-    record ?
+  const binding = publishedMethod.jobControl;
+  const onJobsTable = binding && record?.table.name === binding.jobsTableName;
+  const manual = useManualJobRun(
+    record ? undefined : publishedMethod,
+    returnedJob?.jobId,
+  );
+  const onSourceRow = record && binding?.sourceRow?.table === record.table.name;
+  const linkedJob =
+    onSourceRow ? getLinkedJobRun(binding, record.queryRow) : undefined;
+  /* A status change selects both the operation and its editable fields. */
+  const controlMethods =
+    onSourceRow ?
+      getLinkedJobMethods(methods, binding, record.queryRow[ROW_ACTIONS_COLUMN])
+    : (manualControls ?? [publishedMethod]).map((method) => ({
+        methodName: undefined,
+        method,
+      }));
+  /* A header has no row yet. Pick one to start the job, then follow the returned run. */
+  const pickSourceRow = !record && !!binding?.sourceRow;
+  const target =
+    pickSourceRow || (onSourceRow && !returnedJob) ? "sourceRow" : "run";
+  const controls = controlMethods.flatMap(({ methodName, method }) =>
+    getJobControls({ method, target }).map((control) => ({
+      ...control,
+      methodName,
+      publishedMethod: method,
+    })),
+  );
+  const selected =
+    getJobControlForStatus(
+      controls,
+      linkedJob?.status ?? manual?.run?.status,
+    ) ?? controls[0];
+  const method = selected?.method ?? publishedMethod;
+  const operation = selected?.operation;
+  const functionOptions = getFunctionOptions(
+    selected?.publishedMethod ?? publishedMethod,
+  );
+  const otherMethod =
+    record &&
+    selected?.methodName &&
+    selected.methodName !== record.action.methodName;
+  const recordButton =
+    otherMethod ?
+      getFunctionActionValue(
+        selected.publishedMethod,
+        record.queryRow,
+        selected.methodName,
+      )
+    : record?.buttonStyle;
+  const buttonStyle = recordButton ?? functionOptions?.action.defaultValue;
+  const jobActionValue: JobActionValue =
+    onJobsTable ? {}
+    : record ?
       getJobActionValue(
         functionOptions?.action.job,
         record,
         operation,
-        record.buttonStyle.confirmationText,
+        recordButton?.confirmationText,
       )
-    : getJobRunActionValue(functionOptions?.action.job, manual?.run);
-  const buttonStyle =
-    record?.buttonStyle ?? functionOptions?.action.defaultValue;
+    : getJobRunActionValue(functionOptions?.action.job, manual?.run, operation);
   const actionButtonText = jobActionValue.text ?? buttonStyle?.text ?? "Run";
-  /* The job ID action locks the link so a replaced run cannot receive this click. */
-  const getExecutionMethod = (
-    control: ClientServerFunction,
-    methodName = returnedJob?.rowControlName,
-  ) => {
-    if (!returnedJob?.rowControlName) {
-      return control;
-    }
-    const operation = getSingleJobOperation(control.jobControl);
-    const action =
-      methodName &&
-      operation &&
-      methods[getJobTableActionName({ methodName, operation })];
-    if (!action) {
-      throw new Error("Job control is unavailable");
-    }
-    return action;
-  };
-  const fixedArgs =
-    manual ? manual.getFixedArgs(method)
-    : !record ? {}
+  const fixedArgs = {
+    ...(manual ? { jobId: manual.jobId }
     : returnedJob ? { jobId: returnedJob.jobId }
-    : getActionFunctionArgs(method, record.argName, record.row, record.table);
+    : record ? getRowActionArgs(record)
+    : {}),
+    /* A status change can switch a form with pending edits to cancel. */
+    ...(binding && !selected?.hasParams && { params: undefined }),
+  };
   const {
     args,
     setArgs,
@@ -141,24 +159,20 @@ export const ActionPopup = ({
     setResult,
     run,
   } = useFunctionExecution(
-    getExecutionMethod(method),
+    method,
     fixedArgs,
-    manual?.onExecuted ?? returnedJob?.onExecuted,
+    onJobsTable ? onClose : (manual?.onExecuted ?? returnedJob?.onExecuted),
   );
   const completed =
-    execution.status === "success" && !method.jobControl ?
+    execution.status === "success" && (!binding || pickSourceRow) ?
       execution
     : undefined;
   const { markdownContent, job, outputError } = getFunctionOutput(
-    functionOptions?.output,
+    pickSourceRow ? "jobId" : functionOptions?.output,
     completed,
     tables,
   );
-  const {
-    control,
-    error: controlError,
-    rowControlName,
-  } = useReturnedJobControl(job);
+  const { control, error: controlError } = useReturnedJobControl(job);
   if (job && control) {
     return (
       <ActionPopup
@@ -168,7 +182,6 @@ export const ActionPopup = ({
         anchorXY={anchorXY}
         returnedJob={{
           jobId: job.jobId,
-          rowControlName,
           result: completed?.result,
           onExecuted: setResult,
         }}
@@ -181,28 +194,23 @@ export const ActionPopup = ({
   const hideForm =
     showMarkdownResult || (functionOptions?.opensJob && !!outputError);
   const runDisabledInfo =
-    disabledInfo ||
+    (!otherMethod && disabledInfo) ||
     buttonStyle?.disabledInfo ||
     manual?.disabledInfo ||
     (manual && jobActionValue.disabledInfo);
-  const showActionButton = !hideForm && !jobActionValue.disabledInfo;
-  const { row = {}, queryRow = {}, table } = record ?? {};
-  const jobId =
-    method.jobControl?.triggerRowArgName ?
-      (row[method.jobControl.rowJobIdColumn] as string | null)
-    : (job?.jobId ?? manual?.jobId);
+  const showActionButton =
+    !hideForm &&
+    !jobActionValue.disabledInfo &&
+    !(otherMethod && buttonStyle?.disabledInfo);
+  const showInputs = binding ? showActionButton : !hideForm;
+  const { row = {}, table } = record ?? {};
+  const jobIdColumn =
+    onJobsTable ? jobsTableIdColumn : binding?.sourceRow?.jobIdColumn;
+  const jobIdValue: unknown =
+    record && jobIdColumn ? row[jobIdColumn] : (job?.jobId ?? manual?.jobId);
+  const jobId = typeof jobIdValue === "string" ? jobIdValue : undefined;
   const description = details ?? method.description;
   const tableInfo = tables.find(({ name }) => name === table?.name);
-  const jobActions =
-    method.jobControl && table ?
-      getJobActionFunctions(
-        methods,
-        table,
-        method.jobControl,
-        queryRow[ROW_ACTIONS_COLUMN],
-      )
-    : [];
-
   const popupTitle = title ?? functionOptions?.title ?? actionButtonText;
   const actionButton = showActionButton && (
     <Btn
@@ -233,7 +241,7 @@ export const ActionPopup = ({
       {!hideForm && description && (
         <MarkdownWithPlugins content={description} />
       )}
-      {!hideForm && !!editableArgNames.length && (
+      {showInputs && !!editableArgNames.length && (
         <fieldset
           className="b-unset m-0 p-0 min-w-0"
           disabled={isRunning}
@@ -286,46 +294,6 @@ export const ActionPopup = ({
   const jobsTableName = method.jobControl?.jobsTableName ?? job?.tableName;
   if (jobsTableName) {
     const bounds = anchorEl?.getBoundingClientRect();
-    const secondaryControls = jobActions.map(
-      ({ methodName, method: controlMethod }) => {
-        const controlOperation = getSingleJobOperation(
-          controlMethod.jobControl,
-        );
-        const sameMethod = methods[methodName] === publishedMethod;
-        if (!record || (sameMethod && controlOperation === operation)) {
-          return null;
-        }
-        const values =
-          sameMethod ?
-            record.buttonStyle
-          : getFunctionActionValue(controlMethod, queryRow, methodName);
-        const control = getJobActionValue(
-          getFunctionOptions(controlMethod)?.action.job,
-          record,
-          controlOperation,
-          values.confirmationText,
-        );
-        if (control.disabledInfo || values.disabledInfo) {
-          return null;
-        }
-        return (
-          <Btn
-            key={`${methodName}-${controlOperation}`}
-            {...getControlStyle(controlOperation, values, control)}
-            loading={control.isLoading}
-            onClickPromise={async () => {
-              const result = await getExecutionMethod(
-                controlMethod,
-                methodName,
-              ).run(fixedArgs);
-              returnedJob?.onExecuted(result);
-            }}
-          >
-            {control.text ?? values.text ?? methodName}
-          </Btn>
-        );
-      },
-    );
     return (
       <JobActionDetails
         key={jobId}
@@ -340,15 +308,16 @@ export const ActionPopup = ({
         icon={buttonStyle?.icon}
         onClose={onClose}
         tableName={jobsTableName}
-        jobId={typeof jobId === "string" ? jobId : undefined}
+        jobId={jobId}
         workflowKey={functionOptions?.workflowKey}
         emptyMessage={
+          outputError ??
           manual?.emptyMessage ??
           (description ? undefined : "Job has not started")
         }
         selectRun={manual?.selectRun}
-        controls={!job && [...secondaryControls, actionButton]}
-        renderFallback={job || returnedJob ? renderResult : undefined}
+        controls={!job && actionButton}
+        renderFallback={renderResult}
       >
         {job ?
           <ErrorComponent error={controlError} findMsg />

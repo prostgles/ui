@@ -13,6 +13,7 @@ import {
 export * from "../../../server/src/testing/ui/utils";
 import { Locator, type Page as PG, expect } from "@playwright/test";
 import * as path from "path";
+import type { GeneratedFunctionSchema } from "../../../common/DBGeneratedSchema";
 import { Command, getCommandElemSelector, getDataKey } from "./Testing";
 import { goTo } from "./goTo";
 import { IS_GITHUB_WORKER, TEST_DB_NAME, USERS } from "./constants";
@@ -423,22 +424,26 @@ export const setTableRule = async (
   await page.waitForTimeout(500);
 };
 
-export const runDbsMethod = async (
+export const runDbsMethod = async <Name extends keyof GeneratedFunctionSchema>(
   page: PageWIds,
-  methodName: string,
-  args?: any,
-) => {
+  methodName: Name,
+  ...[args]: Parameters<GeneratedFunctionSchema[Name]>
+): Promise<Awaited<ReturnType<GeneratedFunctionSchema[Name]>>> => {
   /** Wait for dbsMethod to become available */
   await page.waitForFunction(() => {
     return (window as any).dbsMethods !== undefined;
   });
 
   const result = await page.evaluate(
-    async ([methodName, args]) => {
+    async ({ methodName, args }) => {
       const dbsMethods = (window as any).dbsMethods;
-      if (!dbsMethods) throw "dbsMethods is missing";
+      if (!dbsMethods) {
+        throw "dbsMethods is missing";
+      }
       const method = dbsMethods[methodName];
-      if (!method) throw `Method ${methodName} is missing in dbsMethods`;
+      if (!method) {
+        throw `Method ${methodName} is missing in dbsMethods`;
+      }
       const [data, err] = await method(args)
         .then((data: any) => [data, undefined])
         .catch((err: any) => {
@@ -447,7 +452,7 @@ export const runDbsMethod = async (
         });
       return [data, err];
     },
-    [methodName, args],
+    { methodName, args },
   );
   const [data, err] = result as any;
   if (err) {

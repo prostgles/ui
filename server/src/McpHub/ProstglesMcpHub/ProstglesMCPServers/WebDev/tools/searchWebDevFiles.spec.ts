@@ -1,9 +1,43 @@
 import { strict } from "assert";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { test } from "node:test";
 import { join } from "path";
 import { searchWebDevFiles } from "./searchWebDevFiles";
 const entryDir = process.cwd();
 const web_app_directory = join(entryDir, "../");
+
+void test("searchWebDevFiles: ignore symlinks and traversal patterns while returning local matches", async (context) => {
+  const root = await mkdtemp(join(tmpdir(), "prostgles-webdev-"));
+  context.after(() => rm(root, { recursive: true, force: true }));
+
+  const appDir = join(root, "app");
+  const currentApp = join(appDir, "web_apps", "conn1");
+  const currentClient = join(currentApp, "client");
+  const otherClient = join(appDir, "web_apps", "conn2", "client");
+  await mkdir(currentClient, { recursive: true });
+  await mkdir(otherClient, { recursive: true });
+  await writeFile(join(currentClient, "main.ts"), "local");
+  await writeFile(join(otherClient, "other.ts"), "other app");
+  await symlink(join(otherClient, "other.ts"), join(currentClient, "link.js"));
+  await writeFile(join(appDir, ".env"), "parent");
+
+  const search = async (extensions: string[]) => {
+    const { result } = await searchWebDevFiles({
+      web_app_directory: currentApp,
+      folder: "client",
+      extensions,
+      limit: 1,
+    });
+    return result;
+  };
+
+  strict.deepEqual(await search(["../../../../../**/*"]), []);
+  strict.deepEqual(await search(["js"]), []);
+  strict.deepEqual(await search(["js", "ts", "../../../../../.env"]), [
+    { filePath: "main.ts", matchedContent: "local" },
+  ]);
+});
 
 void test("searchWebDevFiles: basic search", async () => {
   const { result } = await searchWebDevFiles({

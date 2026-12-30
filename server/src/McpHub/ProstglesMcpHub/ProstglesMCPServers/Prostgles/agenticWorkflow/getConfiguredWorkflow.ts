@@ -110,9 +110,11 @@ export const writeWorkflowTypes = async (
   configPath: string,
 ) => {
   if (!Object.keys(workflows).length) return;
-  const files = await getAgenticWorkflowFiles(dbs, "runtime", connectionId, {
-    type: "full",
-    ddlStatements: undefined,
+  const files = await getAgenticWorkflowFiles({
+    dbs,
+    userId: undefined,
+    connection_id: connectionId,
+    tableSchemaOpts: { type: "full", ddlStatements: undefined },
   });
   const definition = getWorkflowDeclaration(files[WORKFLOW_SDK_FILE_NAME]);
   const directory = path.join(configPath, generatedFolderName);

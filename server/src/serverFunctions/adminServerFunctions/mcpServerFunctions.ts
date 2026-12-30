@@ -20,20 +20,20 @@ import { defineFunctionGroupFunctions } from "../defineFunctionGroup";
 export const mcpServerFunctions = defineFunctionGroupFunctions({
   installMCPServer: defineFunction({
     unrestrictedDbAccess: true,
-    input: { name: "string" },
+    inputSchema: { name: "string" },
     run: async ({ name }, { dbo: dbs }) => {
       return installMCPServer(dbs, name);
     },
   }),
   getMCPServersStatus: defineFunction({
     unrestrictedDbAccess: true,
-    input: { serverName: "string" },
+    inputSchema: { serverName: "string" },
     run: ({ serverName }, { dbo: dbs }) => getMCPServersStatus(dbs, serverName),
   }),
 
   authenticateMcpServer: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       serverName: "string",
       origin: "string",
       config: { type: mcpServerConfigJsonbSchema.oneOfType[0] },
@@ -44,7 +44,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
   }),
   getMcpOAuthMetadata: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       serverName: "string",
     },
     run: async ({ serverName }, { dbo: dbs }) => {
@@ -67,7 +67,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
   }),
   reRunMCPServerTool: defineFunction({
     unrestrictedDbAccess: true,
-    input: {
+    inputSchema: {
       chatId: "integer",
       serverName: "string",
       toolName: "string",
@@ -197,7 +197,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
   }),
   reloadMcpServerTools: defineFunction({
     unrestrictedDbAccess: true,
-    input: { serverName: "string" },
+    inputSchema: { serverName: "string" },
     run: async ({ serverName }, { dbo: dbs }) =>
       reloadMcpServerTools(dbs, serverName),
   }),
@@ -205,7 +205,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
     run: () => getMcpHostInfo(),
   }),
   getDocumentText: defineFunction({
-    input: {
+    inputSchema: {
       files: {
         arrayOf: {
           type: "FileLike",
@@ -235,7 +235,9 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   transcribeAudio: defineFunction({
-    input: { audio: { type: "FileLike", mimeTypes: { "audio/webm": 1 } } },
+    inputSchema: {
+      audio: { type: "FileLike", mimeTypes: { "audio/webm": 1 } },
+    },
     run: async ({ audio }) => {
       const speechToTextService =
         getServiceManager().getService("speechToText");
@@ -258,7 +260,7 @@ export const mcpServerFunctions = defineFunctionGroupFunctions({
     },
   }),
   getRunTypescriptInNodejsFiles: defineFunction({
-    input: {
+    inputSchema: {
       entrypointTs: "string",
       packageDependencies: { record: { values: "string" } },
     },
