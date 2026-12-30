@@ -144,7 +144,6 @@ export const getFunctionActionValue = (
   method: ClientServerFunction | undefined,
   row: AnyObject,
   key: string,
-  overrides: ActionButtonState = {},
 ): ActionButtonState & { confirmationText: string | undefined } => {
   const state = row[getFunctionActionValueKey(key)] as string | undefined;
   const condition =
@@ -157,7 +156,6 @@ export const getFunctionActionValue = (
       { disabledInfo: undefined, isLoading: undefined }
     : {}),
     ...condition,
-    ...overrides,
     confirmationText: condition?.text || undefined,
   };
 };

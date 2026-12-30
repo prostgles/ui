@@ -77,6 +77,21 @@ const startTargetAction = {
   defaultValue: { text: "Start target" },
   job: { runningText: "Processing target" },
 } satisfies FunctionOptions["action"];
+const cardTargetTitle = "Card target";
+const rerunTargetDisplay = {
+  title: "Rerun target",
+  action: {
+    mustConfirm: true,
+    conditions: [
+      {
+        filter: {
+          $and: [{ fieldName: "title", type: "=", value: cardTargetTitle }],
+        },
+        value: { text: "Process again" },
+      },
+    ],
+  },
+} satisfies FunctionOptions;
 const workspaceName = "Linked columns";
 const jobReader = "job_reader";
 const config = {
@@ -618,7 +633,7 @@ test.beforeAll(async () => {
         description: ${JSON.stringify(targetJobDescription)},
         operation,
         display: operation === "startOrRetry" ? { action: ${JSON.stringify(startTargetAction)} }
-          : operation === "rerun" ? { title: "Rerun target" } : { action: { mustConfirm: true } },
+          : operation === "rerun" ? ${JSON.stringify(rerunTargetDisplay)} : { action: { mustConfirm: true } },
       });
     }
   `,
@@ -754,15 +769,15 @@ test("related row actions share target job progress, filters and permissions in 
   const { project } = await deployment.syncSchema();
   const original = await state.db.windows!.findOne(usersWindowFilter);
   assert.ok(original);
-  const [shared, restricted, memberTarget] =
-    await project.db.job_targets!.insertMany!(
-      [
-        { title: "Shared target" },
-        { title: "Restricted", should_fail: true, blocked: false },
-        { title: "Member target", blocked: false },
-      ],
-      { returning: { id: 1 } },
-    );
+  const [shared, restricted, memberTarget] = await project.db.job_targets!
+    .insertMany!(
+    [
+      { title: "Shared target" },
+      { title: "Restricted", should_fail: true, blocked: false },
+      { title: "Member target", blocked: false },
+    ],
+    { returning: { id: 1 } },
+  );
   assert.ok(shared && restricted && memberTarget);
   const sources = project.db.job_sources!;
   const startTarget = { name: "Start target", exact: true };
@@ -7313,8 +7328,8 @@ test("jobs batch mapped target references and open the linked record from the li
     const picker = page.getByTestId("ActionFormat.function");
     await picker.click();
     const choices = picker.getByTestId("SearchList.List");
-    await expect(choices).toContainText("startTargetJob (jobId)");
-    await choices.getByText("rerunTargetJob (jobId)", { exact: true }).click();
+    await expect(choices).toContainText("rerunTargetJob (jobId)");
+    await choices.getByText("startTargetJob (jobId)", { exact: true }).click();
     const mustConfirm = page.getByLabel("Require confirmation", {
       exact: true,
     });
@@ -7364,7 +7379,7 @@ test("job cards control manual runs and only the current run of each target row"
   const original = await state.db.windows!.findOne(usersWindowFilter);
   assert.ok(original);
   const { id } = await project.db.job_targets!.insert!(
-    { title: "Card target", blocked: true },
+    { title: cardTargetTitle, blocked: true },
     { returning: { id: 1 } },
   );
   try {
@@ -7407,7 +7422,7 @@ test("job cards control manual runs and only the current run of each target row"
     await page.context().addCookies(deployment.storageStateAs("admin").cookies);
     await page.goto(deployment.dashboardUrl);
     const cards = page.getByTestId("CardView.row");
-    const targets = cards.filter({ hasText: "Card target" });
+    const targets = cards.filter({ hasText: cardTargetTitle });
     const targetActions = targets.locator(".CardActions").getByRole("button");
     await expect(targetActions).toHaveText(["Cancel"]);
     await expect(
@@ -7438,10 +7453,12 @@ test("job cards control manual runs and only the current run of each target row"
     await project.db.job_targets!.update!({ id }, { blocked: false });
     await targetActions.click();
     await expect(targets).toHaveCount(2);
-    await expect(targetActions).toHaveText(["Rerun"]);
+    await expect(targetActions).toHaveText(["Process again"]);
     await targetActions.click();
+    await expect(confirmation).toContainText("Process again (Rerun target)?");
+    await page.getByTestId("Btn.ClickConfirmation.Confirm").click();
     await expect(targets).toHaveCount(3);
-    await expect(targetActions).toHaveText(["Rerun"]);
+    await expect(targetActions).toHaveText(["Process again"]);
   } finally {
     await page.goto("about:blank");
     await state.db.windows!.update(
@@ -10510,7 +10527,9 @@ test("CLI action columns validate bindings and conditions before publishing", as
         };`,
     );
     await expect(sync()).rejects.toMatchObject({
-      error: expect.stringMatching(/columns.rerun.*runImmediately.*mustConfirm/),
+      error: expect.stringMatching(
+        /columns.rerun.*runImmediately.*mustConfirm/,
+      ),
     });
     for (const { params, message } of invalidActions) {
       writeFileSync(

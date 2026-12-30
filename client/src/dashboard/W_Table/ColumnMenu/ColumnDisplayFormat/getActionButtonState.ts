@@ -72,7 +72,8 @@ export const getActionButtonState = ({
   if (
     !onJobsTable &&
     job &&
-    getPreferredJobMethodName(methods, job, allowedActions) !== params.methodName
+    getPreferredJobMethodName(methods, job, allowedActions) !==
+      params.methodName
   ) {
     return;
   }
@@ -86,19 +87,27 @@ export const getActionButtonState = ({
   }
   const stateValue = queryRow[getActionValueKey(stateKey)] as
     string | undefined;
+  const functionAction = getFunctionActionValue(
+    publishedMethod,
+    queryRow,
+    stateKey,
+  );
   const executionValues = {
     text: action?.lookup.showInRowCard?.actionLabel,
     color: action?.lookup.showInRowCard?.actionColor,
-    ...getFunctionActionValue(publishedMethod, queryRow, stateKey, {
-      ...(operation && {
-        text: getJobControlLabel(operation, functionOptions?.action.job),
-      }),
-      ...(operation === "cancel" && { color: "danger", variant: "faded" }),
-      ...params.defaultValue,
-      ...(stateValue ? { disabledInfo: undefined, isLoading: undefined } : {}),
-      ...(stateValue ? (JSON.parse(stateValue) as ActionButtonState) : {}),
+    ...functionAction,
+    ...(operation && {
+      text: getJobControlLabel(
+        operation,
+        functionOptions?.action.job,
+        functionAction.confirmationText,
+      ),
     }),
-  };
+    ...(operation === "cancel" && { color: "danger", variant: "faded" }),
+    ...params.defaultValue,
+    ...(stateValue ? { disabledInfo: undefined, isLoading: undefined } : {}),
+    ...(stateValue ? (JSON.parse(stateValue) as ActionButtonState) : {}),
+  } satisfies ActionButtonState;
   if (operation === "startOrRetry") {
     executionValues.color ??= "warn";
   }
