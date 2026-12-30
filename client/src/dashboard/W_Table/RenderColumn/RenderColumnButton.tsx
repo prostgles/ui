@@ -1,4 +1,4 @@
-import Btn, { type BtnProps } from "@components/Btn";
+import type { BtnProps } from "@components/Btn";
 import type { DetailedFilterBase } from "@common/filterUtils";
 import React from "react";
 import { _PG_numbers, includes } from "prostgles-types";
@@ -99,17 +99,13 @@ export const RenderColumnButton = ({
       ftable={targetTable}
       getActions={undefined}
       {...relatedRecords}
-      renderButton={({ onClick }) => (
-        <Btn
-          {...buttonProps}
-          size="small"
-          title={`View related ${targetTable.label}`}
-          data-command="LinkedColumn.OpenRecords"
-          onClick={onClick}
-        >
-          {children}
-        </Btn>
-      )}
+      buttonProps={{
+        ...buttonProps,
+        size: "small",
+        title: `View related ${targetTable.label}`,
+        "data-command": "LinkedColumn.OpenRecords",
+        children,
+      }}
     />
   );
 };

@@ -3,7 +3,7 @@ import type {
   GroupedDetailedFilter,
 } from "@common/filterUtils";
 import { isJoinedFilter } from "@common/filterUtils";
-import Btn from "@components/Btn";
+import Btn, { type BtnProps } from "@components/Btn";
 import { InfoRow } from "@components/InfoRow";
 import Popup from "@components/Popup/Popup";
 import { mdiSearchWeb } from "@mdi/js";
@@ -18,9 +18,6 @@ import {
 } from "../../SmartCardList/SmartCardList";
 import { useSmartCardListPopup } from "../../SmartCardList/useSmartCardListPopup";
 import { useJoinedSectionFieldConfigs } from "../JoinedRecords/useJoinedSectionFieldConfigs";
-import { usePromise } from "prostgles-client";
-import Loading from "@components/Loader/Loading";
-import { getTableCardFieldConfigs } from "./getTableCardFieldConfigs";
 
 export type ViewMoreSmartCardListProps = Pick<
   SmartCardListProps,
@@ -34,9 +31,10 @@ export type ViewMoreSmartCardListProps = Pick<
     | undefined;
   rootTableName?: string;
   popupTitle?: string;
-  renderButton?: (props: {
-    onClick: React.MouseEventHandler<HTMLButtonElement>;
-  }) => React.ReactNode;
+  buttonProps?: Omit<
+    BtnProps,
+    "loading" | "onClick" | "onClickMessage" | "onClickPromise"
+  >;
 };
 export const ViewMoreSmartCardList = ({
   prgl,
@@ -47,85 +45,78 @@ export const ViewMoreSmartCardList = ({
   getActions,
   rootTableName,
   popupTitle,
-  renderButton,
+  buttonProps = {
+    iconPath: mdiSearchWeb,
+    title: "View more",
+    "data-command": "ViewMoreSmartCardList",
+  },
 }: ViewMoreSmartCardListProps) => {
   const project = usePrgl();
   const { db, sql, tables, methods } = prgl ?? project;
-  const [anchorEl, setAnchorEl] = useState<HTMLElement>();
+  const [showList, setShowList] = useState(false);
   const { popupProps, listProps } = useSmartCardListPopup(ftable, popupTitle);
   const minimisedSearchFilter = useMemo(
     () => searchFilter?.map(minimiseFilter),
     [searchFilter],
   );
-  const cardFieldConfigs = usePromise(async () => {
-    if (!anchorEl || !ftable.card) return;
-    return getTableCardFieldConfigs({ table: ftable, tables, db, methods });
-  }, [anchorEl, ftable, tables, db, methods]);
-
   const fieldConfigs = useJoinedSectionFieldConfigs({
     sectionTable: ftable,
     tables,
     tableName: rootTableName,
   });
+  const onClose = () => setShowList(false);
+  const renderButton = (loading: boolean) => (
+    <Btn
+      {...buttonProps}
+      loading={loading}
+      onClick={(event) => {
+        event.stopPropagation();
+        setShowList(true);
+      }}
+    />
+  );
+
+  if (!showList) {
+    return renderButton(false);
+  }
 
   return (
-    <>
-      {renderButton?.({
-        onClick: (event) => {
-          event.stopPropagation();
-          setAnchorEl(event.currentTarget);
-        },
-      }) ?? (
-        <Btn
-          iconPath={mdiSearchWeb}
-          title="View more"
-          data-command="ViewMoreSmartCardList"
-          onClick={(event) => {
-            event.stopPropagation();
-            setAnchorEl(event.currentTarget);
-          }}
-        />
+    <SmartCardList
+      {...listProps}
+      db={db}
+      className="f-1"
+      sql={sql}
+      methods={methods}
+      tables={tables}
+      tableName={ftable.name}
+      excludeNulls={true}
+      filter={filter}
+      realtime={realtime}
+      searchFilter={minimisedSearchFilter}
+      getActions={getActions && ((row) => getActions(row, onClose))}
+      fieldConfigs={ftable.card ? undefined : fieldConfigs}
+      noDataComponent={
+        <InfoRow className=" " color="info" variant="filled">
+          No records
+        </InfoRow>
+      }
+      renderContainer={(content) => (
+        <>
+          {renderButton(!content)}
+          {content && (
+            <Popup
+              {...popupProps}
+              onClose={onClose}
+              positioning="center"
+              showFullscreenToggle={{}}
+              clickCatchStyle={{ opacity: 0.2 }}
+            >
+              {content}
+            </Popup>
+          )}
+        </>
       )}
-      {anchorEl && (
-        <Popup
-          {...popupProps}
-          onClose={() => setAnchorEl(undefined)}
-          anchorEl={anchorEl}
-          onClickClose={false}
-          positioning="center"
-          showFullscreenToggle={{}}
-          clickCatchStyle={{ opacity: 0.2 }}
-        >
-          {ftable.card && !cardFieldConfigs ?
-            <Loading />
-          : <SmartCardList
-              {...listProps}
-              db={db}
-              className="f-1"
-              sql={sql}
-              methods={methods}
-              tables={tables}
-              tableName={ftable.name}
-              excludeNulls={true}
-              filter={filter}
-              realtime={realtime}
-              searchFilter={minimisedSearchFilter}
-              getActions={
-                getActions ?
-                  (row) => getActions(row, () => setAnchorEl(undefined))
-                : undefined
-              }
-              fieldConfigs={cardFieldConfigs ?? fieldConfigs}
-              noDataComponent={
-                <InfoRow className=" " color="info" variant="filled">
-                  No records
-                </InfoRow>
-              }
-            />
-          }
-        </Popup>
-      )}
-    </>
+    />
   );
 };
 

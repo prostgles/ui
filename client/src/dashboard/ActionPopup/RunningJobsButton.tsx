@@ -1,5 +1,4 @@
 import { DEFAULT_JOB_ICON, jobTargetColumns } from "@common/managedTableSchema";
-import Btn from "@components/Btn";
 import ErrorComponent from "@components/ErrorComponent";
 import { SvgIcon } from "@components/SvgIcon";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
@@ -61,21 +60,17 @@ export const RunningJobsButton = ({ tableName }: { tableName: string }) => {
       searchFilter={undefined}
       getActions={undefined}
       popupTitle={title}
-      renderButton={({ onClick }) => (
-        <Btn
-          title={title}
-          aria-label={title}
-          variant="icon"
-          color="action"
-          size="small"
-          iconNode={
-            <SvgIcon icon={jobsTable.icon ?? DEFAULT_JOB_ICON} size="button" />
-          }
-          onClick={onClick}
-        >
-          {group.count}
-        </Btn>
-      )}
+      buttonProps={{
+        title,
+        "aria-label": title,
+        variant: "icon",
+        color: "action",
+        size: "small",
+        iconNode: (
+          <SvgIcon icon={jobsTable.icon ?? DEFAULT_JOB_ICON} size="button" />
+        ),
+        children: group.count,
+      }}
     />
   );
 };

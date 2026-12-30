@@ -86,6 +86,10 @@ export type SmartCardListProps<T extends AnyObject = AnyObject> = Pick<
 
   tables: DBSchemaTableWJoins[];
   popupFixedStyle?: React.CSSProperties;
+  /** Receives undefined until the first page or an error is ready. */
+  renderContainer?: (
+    content: React.ReactElement | undefined,
+  ) => React.ReactNode;
   noDataComponent?: React.ReactNode;
   /** Hide the list when empty, keeping active filters available to clear. */
   noDataComponentMode?: "hide-all";
@@ -140,11 +144,14 @@ export const SmartCardList = <T extends AnyObject>(
     hideColumns,
     card,
     cardMode = "summary",
+    renderContainer = renderInline,
   } = props;
   const table = tables.find((table) => table.name === tableName);
   const useTableCard = !fieldConfigs && !!table && !!(card ?? table.card);
   const tableFieldConfigs = usePromise(async () => {
-    if (!useTableCard) return;
+    if (!useTableCard) {
+      return;
+    }
     return getTableCardFieldConfigs({
       table,
       tables,
@@ -153,10 +160,19 @@ export const SmartCardList = <T extends AnyObject>(
       cardMode,
       hideColumns,
       card,
-    });
+    }).catch((error: unknown) => ({ error }));
   }, [useTableCard, table, tables, db, methods, cardMode, hideColumns, card]);
 
-  if (useTableCard && !tableFieldConfigs) return <Loading />;
+  if (useTableCard) {
+    if (!tableFieldConfigs) {
+      return renderContainer(undefined);
+    }
+    if ("error" in tableFieldConfigs) {
+      return renderContainer(
+        <ErrorComponent error={tableFieldConfigs.error} />,
+      );
+    }
+  }
 
   return (
     <SmartCardListContent
@@ -192,13 +208,13 @@ const SmartCardListContent = <T extends AnyObject>(
     getActions,
     limit = 25,
     fixedControls,
+    renderContainer = renderInline,
     scrollToRow,
     sql,
     "data-command": dataCommand = "SmartCardList",
   } = props;
 
   const paginationState = usePagination(limit);
-  const isInsidePopup = useIsInsidePopup();
 
   const state = useSmartCardListState({
     ...props,
@@ -238,20 +254,20 @@ const SmartCardListContent = <T extends AnyObject>(
     revealedRowRef.current = scrollToRow;
   }, [scrollToRow, items, paginationState.offset, keyCols]);
 
-  if (error) return <ErrorComponent error={error} />;
+  if (error) {
+    return renderContainer(<ErrorComponent error={error} />);
+  }
 
-  if (!columns || !items) return <Loading />;
-
-  if (!loaded) {
-    return null;
+  if (!columns || !items || !loaded) {
+    return renderContainer(undefined);
   }
 
   const hideEmptyList = noDataComponentMode === "hide-all" && !items.length;
   if (hideEmptyList && !tableControls?.localFilter?.length) {
-    return noDataComponent;
+    return renderContainer(<>{noDataComponent}</>);
   }
 
-  return (
+  return renderContainer(
     <ScrollFade
       className={classOverride(
         `SmartCardList ${fixedControls ? "o-hidden" : "o-auto"} flex-col relative max-w-full`,
@@ -278,7 +294,7 @@ const SmartCardListContent = <T extends AnyObject>(
         />
       )}
       <SmartCardListRows
-        outlined={!isInsidePopup && cardMode === "summary" && !!items.length}
+        outlineWhenInline={cardMode === "summary" && !!items.length}
         flipMove={enableListAnimations}
         scrollable={fixedControls}
       >
@@ -395,21 +411,25 @@ const SmartCardListContent = <T extends AnyObject>(
         className={fixedControls ? "f-0 flex-row-wrap" : undefined}
       />
       {footer}
-    </ScrollFade>
+    </ScrollFade>,
   );
 };
+
+const renderInline = (content: React.ReactElement | undefined) =>
+  content ?? <Loading />;
 
 const SmartCardListRows = ({
   children,
   flipMove,
-  outlined,
+  outlineWhenInline,
   scrollable,
 }: {
   children: React.ReactNode;
   flipMove: boolean;
-  outlined: boolean;
+  outlineWhenInline: boolean;
   scrollable?: boolean;
 }) => {
+  const outlined = !useIsInsidePopup() && outlineWhenInline;
   const className = "flex-col relative";
   const rowClassName =
     outlined ? `${className} f-0 b b-color rounded o-hidden` : className;

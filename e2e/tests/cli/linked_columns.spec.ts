@@ -8286,6 +8286,10 @@ test("job action buttons retain their names across states and keep controls in t
 }) => {
   let pauseUpdates = false;
   const pendingUpdates: (() => void)[] = [];
+  const resumeUpdates = () => {
+    pauseUpdates = false;
+    pendingUpdates.splice(0).forEach((forward) => forward());
+  };
   const jobJoinCounts: number[] = [];
   await page.routeWebSocket("**", (socket) => {
     const server = socket.connectToServer();
@@ -8589,11 +8593,18 @@ test("job action buttons retain their names across states and keep controls in t
     await runButton("Start");
     await expect.poll(async () => (await linkedJob())?.status).toBe("running");
     await expect(runningJobs).toHaveText("1");
+    /* Only the trigger is busy while the first page is pending. */
+    pauseUpdates = true;
     await runningJobs.click();
+    await expect(runningJobs).toHaveAttribute("aria-busy", "true");
+    await expect(runningJobs).toBeDisabled();
+    await expect(page.getByTestId("Popup.content")).toHaveCount(0);
+    resumeUpdates();
     const runningJobCards = page
       .getByTestId("SmartCardList")
       .locator(".SmartCard");
     await expect(runningJobCards).toHaveCount(1);
+    await expect(runningJobs).toBeEnabled();
     await expect(runningJobCards).toContainText("Process target");
     await expect(runningJobCards).toContainText("Working on target");
     await expect(
@@ -8792,8 +8803,7 @@ test("job action buttons retain their names across states and keep controls in t
     await expect
       .poll(async () => (await linkedJob())!.status)
       .toBe("succeeded");
-    pauseUpdates = false;
-    pendingUpdates.splice(0).forEach((forward) => forward());
+    resumeUpdates();
     await expectStartButtons("Start target");
     await expect(jobStatus).toHaveAccessibleName("succeeded");
     await expect(secondaryControls).toHaveText(["Rerun"]);

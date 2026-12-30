@@ -1,4 +1,3 @@
-import Btn from "@components/Btn";
 import React from "react";
 import { usePrgl } from "src/pages/ProjectConnection/PrglContextProvider";
 import type { DBSchemaTableWithRenderInfo } from "../../../Dashboard/getTables";
@@ -132,16 +131,12 @@ export const NestedColumnRenderRecords = ({
             rootTableName={rootTableName}
             searchFilter={linkedRecordsFilter.searchFilter}
             popupTitle={popupTitle}
-            renderButton={({ onClick }) => (
-              <Btn
-                variant="text"
-                size="small"
-                onClick={onClick}
-                data-command="LinkedColumn.ViewAll"
-              >
-                View all
-              </Btn>
-            )}
+            buttonProps={{
+              variant: "text",
+              size: "small",
+              "data-command": "LinkedColumn.ViewAll",
+              children: "View all",
+            }}
           />
         )}
     </div>
