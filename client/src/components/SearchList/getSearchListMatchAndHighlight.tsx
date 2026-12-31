@@ -33,7 +33,7 @@ export const getSearchListMatchAndHighlight = (args: {
 
     const rootStyle = { whiteSpace: "normal", ...style, ...r.style };
     let rank = 0,
-      label = text || "";
+      label = text;
     const noTermLabel =
       isSublabel ? label.split("\n").slice(0, 3).join("\n") : label;
     let node = (

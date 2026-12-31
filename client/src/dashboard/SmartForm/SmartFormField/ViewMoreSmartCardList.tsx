@@ -68,7 +68,7 @@ export const ViewMoreSmartCardList = ({
   const renderButton = (loading: boolean) => (
     <Btn
       {...buttonProps}
-      loading={loading}
+      loading={loading && "skeleton"}
       onClick={(event) => {
         event.stopPropagation();
         setShowList(true);

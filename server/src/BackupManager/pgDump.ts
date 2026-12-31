@@ -122,7 +122,7 @@ export const pgDump = async (
         dbSizeInBytes: await backupManagerInstance.getDBSizeInBytes(conId),
         initiator,
         connection_id: con.id,
-        credential_id: credId ?? null,
+        credential_id: credId,
         destination: credId ? "Cloud" : "Local",
         dump_command:
           envToStr(ENV_VARS) +
@@ -141,7 +141,7 @@ export const pgDump = async (
       { select: { created: "$datetime_" as "$datetime" } },
     );
     if (!bkpForId) throw "Internal error";
-    backup_id = `${(con.db_name || "").replace(/[\W]+/g, "_")}__${bkpForId.created}_pg_dump${dumpAll ? "all" : ""}_${backup.id}.${content_type === "text/sql" ? "sql" : "dump"}`;
+    backup_id = `${con.db_name.replace(/[\W]+/g, "_")}__${bkpForId.created}_pg_dump${dumpAll ? "all" : ""}_${backup.id}.${content_type === "text/sql" ? "sql" : "dump"}`;
     await backupManagerInstance.dbs.backups.update(
       { id: backup.id },
       { id: backup_id },

@@ -70,7 +70,7 @@ export const getChartCols = (
     cols.toSorted((b, a) => {
       /** Sort primary keys down */
       return (
-        Number(b.is_pkey || false) - Number(a.is_pkey || false) ||
+        Number(b.is_pkey) - Number(a.is_pkey) ||
         (b.references?.length ?? 0) - (a.references?.length ?? 0)
       );
     });

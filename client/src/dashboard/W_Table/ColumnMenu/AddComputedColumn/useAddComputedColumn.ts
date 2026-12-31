@@ -33,9 +33,7 @@ export const useAddComputedColumnState = ({
     const config = existingColumn.computedConfig;
     return {
       args: config.args,
-      funcDef:
-        FUNCTION_DEFINITIONS.find((f) => f.key === config.funcDef.key) ||
-        undefined,
+      funcDef: FUNCTION_DEFINITIONS.find((f) => f.key === config.funcDef.key),
       column: table.columns.find((c) => c.name === config.column),
       aggregateOptions: config.aggregateOptions,
     };

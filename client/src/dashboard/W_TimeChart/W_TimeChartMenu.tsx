@@ -43,7 +43,7 @@ export const ProstglesTimeChartMenu = ({ w, autoBinSize }: P) => {
       <FormField
         type="text"
         label={"Name"}
-        value={w.name || ""}
+        value={w.name}
         onChange={(newTitle) => {
           w.$update({ name: newTitle });
         }}

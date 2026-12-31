@@ -89,7 +89,7 @@ export const useNewRowDataHandler = (args: Args) => {
         console.log(error);
         newError =
           error.detail ||
-          `Table ${error.table} has rows that reference this record (foreign_key_violation)\n\n${error.message || ""}`;
+          `Table ${error.table} has rows that reference this record (foreign_key_violation)\n\n${error.message}`;
       } else if (Object.keys(error).length && error.constraint) {
         let cols: string[] = [];
         if (error.columns) {

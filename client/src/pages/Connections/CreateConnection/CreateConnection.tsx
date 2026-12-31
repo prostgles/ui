@@ -142,7 +142,7 @@ export const CreateConnection = (props: CreateConnectionProps) => {
                   t.ConnectionServer["Some data is missing"]
                 : duplicateConnectionName ?
                   t.ConnectionServer["Must fix connection name error"]
-                : (newUsernameError ?? newUserPasswordError ?? undefined),
+                : (newUsernameError ?? newUserPasswordError),
               onClickMessage: async (e, setMsg) => {
                 setMsg({ loading: 1, delay: 0 });
                 try {

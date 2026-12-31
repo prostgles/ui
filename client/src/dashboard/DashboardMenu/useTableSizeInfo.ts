@@ -50,14 +50,13 @@ export const useTableSizeInfo = (
           : tableEndInfo === "size" ? "Table size"
           : "Row count";
         const endText =
-          tableEndInfo === "none" ? "" : (
-            (tableEndInfo === "size" ?
-              sizeNum === 0 ?
-                "0 Bytes"
-              : bytesToSize(sizeNum, 0)
-            : +count > 0 ? kFormatter(+count)
-            : "") || ""
-          );
+          tableEndInfo === "none" ? ""
+          : tableEndInfo === "size" ?
+            sizeNum === 0 ?
+              "0 Bytes"
+            : bytesToSize(sizeNum, 0)
+          : +count > 0 ? kFormatter(+count)
+          : "";
 
         return {
           ...t,

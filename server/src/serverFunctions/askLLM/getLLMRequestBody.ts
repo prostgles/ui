@@ -309,7 +309,7 @@ export const getLLMRequestBody = ({
             if (toolUseContent.length) {
               return {
                 role: "assistant",
-                content: textContent.map((t) => t.text).join("\n") || "",
+                content: textContent.map((t) => t.text).join("\n"),
                 tool_calls: toolUseContent.map((tc) => ({
                   id: tc.id,
                   type: "function",

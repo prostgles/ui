@@ -70,12 +70,12 @@ export const ConditionalCellIconStyleControls = ({
             <div className="flex-row gap-0 ai-center">
               <SmartSearch
                 className=" "
-                key={value.toString()}
+                key={value}
                 db={db}
                 tableName={tableName}
                 variant="search-no-shadow"
                 tables={tables}
-                defaultValue={(value || "").toString()}
+                defaultValue={value}
                 column={column.name}
                 onPressEnter={(term) => {
                   updateCondStyle({ [term]: iconName });

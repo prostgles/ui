@@ -87,15 +87,6 @@ export const SUGGESTION_TYPE_DOCS: Record<
     "An event trigger is a function invoked automatically whenever the designated event occurs and the WHEN condition associated with the trigger, if any, is satisfied, the trigger function will be executed",
 };
 
-export const DB_OBJ_LABELS: Record<keyof typeof SUGGESTION_TYPES, string> =
-  SUGGESTION_TYPES.reduce(
-    (a, v) => ({
-      ...a,
-      [v]: v === "mview" ? "materialized view" : v,
-    }),
-    {} as Record<keyof typeof SUGGESTION_TYPES, string>,
-  );
-
 type CodeBlockSignature = {
   numberOfLineBreaks: number;
   numberOfSemicolons: number;

@@ -62,7 +62,7 @@ export const useSearchAllListProps = ({
               : type === "function" ? "Function"
               : "ChatQuestion"),
           },
-          onPress: (e, term) => {
+          onPress: () => {
             onClose();
             onOpenDBObject(suggestion);
           },
@@ -72,7 +72,7 @@ export const useSearchAllListProps = ({
         (typesToSearch.includes("queries") ? (queries ?? []) : []).map((q) => ({
           key: q.id,
           label: q.name,
-          subLabel: q.sql || "", // sliceText(q.sql || "", 200) ,
+          subLabel: q.sql,
           iconLeft: {
             type: "SvgIcon",
             pathName: "ScriptTextPlay",
@@ -96,7 +96,7 @@ export const useSearchAllListProps = ({
 
               extra = { options: { ...q.options, cursorPosition } };
             }
-            q.$update({ closed: false, ...extra }, { deepMerge: true });
+            void q.$update({ closed: false, ...extra }, { deepMerge: true });
           },
         })),
       )
@@ -117,7 +117,7 @@ export const useSearchAllListProps = ({
               type: "SvgIcon",
               pathName: "Function",
             },
-            onPress: (e, term) => {
+            onPress: () => {
               onClose();
               onOpenDBObject(undefined, methodKey);
             },

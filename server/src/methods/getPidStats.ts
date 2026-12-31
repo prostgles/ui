@@ -39,15 +39,7 @@ const parsePidStats = (
     return undefined;
   }
 
-  const result = {
-    pid: +pid,
-    cpu: +cpu,
-    mem: +mem,
-    mhz: procInfo.mhz || "",
-    cmd,
-  };
-
-  return result;
+  return { pid, cpu, mem, mhz: procInfo.mhz, cmd };
 };
 
 const ioStatMethods = {

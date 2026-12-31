@@ -224,12 +224,7 @@ export const wrapAllSVGText = (svg: SVGElement) => {
       const textHeight = text.getAttribute(TEXT_HEIGHT_ATTR);
       if (!text.textContent || !textWidth || !textHeight) return;
 
-      wrapTextIfOverflowing(
-        text,
-        +textWidth,
-        +textHeight,
-        text.textContent || "",
-      );
+      wrapTextIfOverflowing(text, +textWidth, +textHeight, text.textContent);
     });
   svg
     .querySelectorAll<SVGTextElement>(`text[${TEXT_WIDTH_ATTR}]`)

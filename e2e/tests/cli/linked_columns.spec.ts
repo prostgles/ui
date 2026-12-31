@@ -8595,9 +8595,12 @@ test("job action buttons retain their names across states and keep controls in t
     await expect(runningJobs).toHaveText("1");
     /* Only the trigger is busy while the first page is pending. */
     pauseUpdates = true;
+    const runningJobsBounds = await runningJobs.boundingBox();
     await runningJobs.click();
     await expect(runningJobs).toHaveAttribute("aria-busy", "true");
     await expect(runningJobs).toBeDisabled();
+    await expect(runningJobs).toContainClass("skeleton");
+    expect(await runningJobs.boundingBox()).toEqual(runningJobsBounds);
     await expect(page.getByTestId("Popup.content")).toHaveCount(0);
     resumeUpdates();
     const runningJobCards = page
@@ -8605,6 +8608,7 @@ test("job action buttons retain their names across states and keep controls in t
       .locator(".SmartCard");
     await expect(runningJobCards).toHaveCount(1);
     await expect(runningJobs).toBeEnabled();
+    await expect(runningJobs).not.toContainClass("skeleton");
     await expect(runningJobCards).toContainText("Process target");
     await expect(runningJobCards).toContainText("Working on target");
     await expect(

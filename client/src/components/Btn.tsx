@@ -48,7 +48,7 @@ type BtnCustomProps = (
    * no-fade - will not fade out the button when disabled/loading
    */
   disabledVariant?: "no-fade";
-  loading?: boolean | "allow-clicking";
+  loading?: boolean | "allow-clicking" | "skeleton";
   fadeIn?: boolean;
   _ref?: React.RefObject<HTMLButtonElement>;
 
@@ -295,12 +295,14 @@ class Button<HREF extends string | void = void> extends RTComp<
       : this.props.color) ?? "default";
     const loading =
       clickMessage?.type === "loading" ? true : (this.props.loading ?? false);
+    const showSkeleton = loading === "skeleton";
+    const showSpinner = loading && !showSkeleton;
     const children =
       clickMessage?.msg || (titleAsLabel ? title : this.props.children);
 
     if (clickMessage?.replace) return clickMessage.msg;
 
-    const showDisabledStyle = disabledInfo || loading === true;
+    const showDisabledStyle = disabledInfo || loading === true || showSkeleton;
     const isDisabled = showDisabledStyle || isPromisePending;
     let _className = "";
     const { size: sizeFromProps = "small" } = this.props;
@@ -319,7 +321,7 @@ class Button<HREF extends string | void = void> extends RTComp<
     const isInline = variant === "inline";
     if (isInline) {
       extraStyle.padding = 2;
-    } else if (children && !hasIcon && !loading) {
+    } else if (children && !hasIcon && !showSpinner) {
       if (variant === "outline") {
         if (!hasBgClassname)
           _className =
@@ -362,6 +364,7 @@ class Button<HREF extends string | void = void> extends RTComp<
     }
 
     _className +=
+      (showSkeleton ? " skeleton " : "") +
       (fadeIn ? " fade-in " : "") +
       (iconPath && !children ? "  " : "rounded") + // round
       (showDisabledStyle ?
@@ -384,7 +387,7 @@ class Button<HREF extends string | void = void> extends RTComp<
     }[size];
     const childrenContent =
       children === undefined || children === null || children === "" ? null
-      : loading ?
+      : showSpinner ?
         <div
           className="min-w-0 ws-nowrap text-ellipsis f-1 o-hidden flex-row"
           style={{ opacity: 0.5 }}
@@ -397,7 +400,7 @@ class Button<HREF extends string | void = void> extends RTComp<
       <>
         {iconPosition === "right" && childrenContent}
 
-        {!hasIcon || loading ? null : (
+        {!hasIcon || showSpinner ? null : (
           (iconNode ?? (
             <Icon
               path={
@@ -417,7 +420,7 @@ class Button<HREF extends string | void = void> extends RTComp<
           ))
         )}
 
-        {loading && (
+        {showSpinner && (
           <Loading
             style={{ margin: `${loadingMargin}px` }}
             sizePx={loadingSize}

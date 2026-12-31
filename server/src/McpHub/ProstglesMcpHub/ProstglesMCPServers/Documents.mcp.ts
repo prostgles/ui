@@ -51,13 +51,12 @@ const handler = {
             json_content,
             md_content,
           } = result.document;
-          return String(
+          return (
             text_content ||
-              md_content ||
-              html_content ||
-              doctags_content ||
-              JSON.stringify(json_content) ||
-              "",
+            md_content ||
+            html_content ||
+            doctags_content ||
+            (json_content === undefined ? "" : JSON.stringify(json_content))
           );
         },
       },

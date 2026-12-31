@@ -214,7 +214,7 @@ const getRespectedSortText = (
       const idxOfStartingLetters = startingLetters.indexOf(currTextLC);
       if (idxOfStartingLetters > -1) {
         filterText =
-          startingLetters.slice(idxOfStartingLetters) + " " + (itemText || "");
+          startingLetters.slice(idxOfStartingLetters) + " " + itemText;
       }
     }
     return {

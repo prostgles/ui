@@ -224,7 +224,7 @@ const getFetchedModel = (
       cachedInput: Number(input_cache_read || "0") * 1e6,
       cachedOutput: Number(input_cache_write || "0") * 1e6,
     },
-    architecture: openRouterModel.architecture ?? null,
+    architecture: openRouterModel.architecture,
     supported_parameters: openRouterModel.supported_parameters,
     context_length: openRouterModel.context_length,
     max_completion_tokens: maxCompletionTokens ?? 0,

@@ -85,7 +85,7 @@ export const Connection = (props: ConnectionProps) => {
             <FlexRowWrap className="gap-1">
               <div
                 className="text-ellipsis font-20 text-0"
-                title={(isAdmin ? connection.db_name : connection.name) || ""}
+                title={isAdmin ? connection.db_name : connection.name}
               >
                 {isAdmin ? connection.name : connection.name || connection.id}
               </div>

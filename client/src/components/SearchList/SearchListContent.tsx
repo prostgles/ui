@@ -282,7 +282,7 @@ export const SearchListContent = <M extends boolean = false>(
             inputWrapperRef={inputWrapperRef}
             onClickWrapper={(e) => {
               if (!listNode && searchEmpty) {
-                onSetTerm(searchTerm || "", e);
+                onSetTerm(searchTerm, e);
               }
             }}
             wrapperStyle={wrapperStyleFinal}

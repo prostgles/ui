@@ -50,8 +50,7 @@ export const useChatOnPaste = ({
               {
                 typescriptreact: "tsx",
               } as const
-            )[languageRaw] ??
-            (languageRaw || "");
+            )[languageRaw] ?? languageRaw;
 
           const codeSnippetText =
             text.trim().startsWith("```") ?

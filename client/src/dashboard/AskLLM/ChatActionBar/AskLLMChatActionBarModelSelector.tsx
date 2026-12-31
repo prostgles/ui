@@ -121,7 +121,7 @@ export const AskLLMChatActionBarModelSelector = (
           <FormField
             label={"Max tokens"}
             type="integer"
-            value={extra_body?.max_tokens ?? undefined}
+            value={extra_body?.max_tokens}
             onChange={async (newValue) => {
               await updateExtraBody({
                 max_tokens: newValue,
@@ -131,7 +131,7 @@ export const AskLLMChatActionBarModelSelector = (
           <FormField
             label={"Temperature"}
             type="integer"
-            value={activeChat.extra_body?.temperature ?? undefined}
+            value={activeChat.extra_body?.temperature}
             onChange={async (newValue) => {
               await updateExtraBody({
                 temperature: newValue,
