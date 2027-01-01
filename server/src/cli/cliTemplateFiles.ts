@@ -929,12 +929,14 @@ const getCliAgentsFile = () => `
   - Alert queries run with each recipient's current \`accessControl\` table, column, and row permissions. Admin recipients retain their normal admin access. Configure authorization through \`accessControl\`; alerts have no separate \`permissionScope\` option. Add ordinary query conditions when a reminder needs a narrower set of records than the recipient can access.
   - Use \`query\` and \`template\` for saved, UI-editable alerts. A query sends only when it returns rows. \`query.filter\` and optional \`query.having\` use the UI's grouped detailed-filter format: \`{ $and: [...] }\` or \`{ $or: [...] }\`, with conditions such as \`{ fieldName: "status", type: "=", value: "pending" }\`. These compile to normal Prostgles filters, including joined and function filters. Raw \`$filter\` expressions belong in normal database calls; use the detailed-filter representation below in a saved alert.
   - Relative dates use the existing \`$age\` or \`$ageNow\` filters, evaluated by PostgreSQL on every execution. \`$age\` measures from the start of the database's current day; \`$ageNow\` measures from the current timestamp. Future dates have negative ages. Alert-specific \`$ref\`, \`$date\`, and \`$if\` bindings are not supported.
-  - \`schedule.timezone\` controls when the alert runs; it does not change the database session timezone used by date filters. \`localDate\` is a \`YYYY-MM-DD\` string in the schedule's timezone, available to message templates and callbacks. It does not bind query values.
+  - For deadline reminders, use \`query.reminder: { dateColumn: "due_date", daysBefore: [14, 7, 1, 0], includeOverdue: false }\` with a daily schedule. The column must be a PostgreSQL date. Each run matches only the listed calendar offsets and applies the usual query filter. Zero means the due date. Set \`includeOverdue: true\` to also match past deadlines on every run. Null dates never match.
+  - \`schedule.timezone\` controls the schedule and the calendar day for reminders. It does not change the database session timezone used by age filters. Templates and callbacks receive \`localDate\` as a \`YYYY-MM-DD\` string for the scheduled occurrence, or today when previewing.
 
   This saved query selects tasks overdue by at least seven days, using the standard age filter controls:
 
   \`\`\`ts
   import type { AlertQueryDefinition } from "@prostgles/app";
+  import type { DBGeneratedSchema } from "../${generatedFolderName}/${cliFileNames.dbGeneratedSchema.slice(0, -3)}";
 
   const overdueQuery = {
     table: "tasks",
@@ -952,7 +954,7 @@ const getCliAgentsFile = () => `
       }],
     },
     select: ["id", "title", "due_date"],
-  } satisfies AlertQueryDefinition["query"];
+  } satisfies AlertQueryDefinition<DBGeneratedSchema>["query"];
   \`\`\`
 
   - For tasks due within the next seven days, combine two age conditions: \`>= "-7 days"\` and \`<= "0 days"\`. Both boundaries are inclusive.

@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MAX_ALERT_RECORDS } from "@common/alertRecords";
 import type { SchemaConfig } from "@prostgles/app";
+import pgPromise from "../../../server/node_modules/pg-promise";
 import { createTestDeployment } from "../../../server/dist/server/src/testing";
 import { startMockSMTPServer } from "../mockSMTPServer";
 import { expect, test } from "../utils/fixtures";
@@ -181,10 +182,16 @@ module.exports.alerts = {
 };
 `,
   );
+  const pgp = pgPromise();
+  let projectDb!: ReturnType<typeof pgp>;
   const deployment = await createTestDeployment({
     configId: "alerts-config-e2e",
     configPath,
     logPath: test.info().outputPath("alerts-server.log"),
+    seed: ({ projectDatabase }) => {
+      const { host, port, user, password, database } = projectDatabase;
+      projectDb = pgp({ host, port, user, password, database });
+    },
     users: [
       { key: "admin", type: "admin" },
       { key: "alice", type: "default" },
@@ -434,19 +441,38 @@ module.exports.alerts = {
         user_filter: rule.user_filter,
       });
     });
-    /* A rule corrupted through SQL must not stop healthy rules from scheduling. */
+    /* Disabled alerts do not create recurring scheduler jobs. */
+    const scheduleJob = { job_name: "__prostgles_alertSchedule" };
+    expect(await dbo.background_jobs!.count!(scheduleJob)).toBe(0);
+    /* A broken rule fires every second alongside a healthy rule. */
     const invalidAlert = await dbo.reminders!.insert!(
-      { ...rule, name: "Invalid recipients", config_key: "invalid-recipients" },
+      {
+        ...rule,
+        name: "Invalid recipients",
+        config_key: "invalid-recipients",
+      },
       { returning: "*" },
     );
     await admin.sql!(
       "UPDATE reminders SET enabled = true, user_filter = $2 WHERE id = $1",
       [invalidAlert.id, { id: "invalid-uuid" }],
     );
-    await dbo.reminders!.update!({ id: alert.id }, { enabled: true });
-    await expect
-      .poll(() => dbo.reminders_deliveries!.count!({ alert_id: alert.id }))
-      .toBeGreaterThan(0);
+    await test.step("An edit lock on one rule leaves other schedules running", async () => {
+      await projectDb.tx(async (tx) => {
+        await tx.one("SELECT id FROM reminders WHERE id = $1 FOR UPDATE", [
+          invalidAlert.id,
+        ]);
+        await dbo.reminders!.update!({ id: alert.id }, { enabled: true });
+        await expect
+          .poll(() =>
+            dbo.reminders_deliveries!.count!({
+              alert_id: alert.id,
+              user_id: alice.auth.user!.id,
+            }),
+          )
+          .toBeGreaterThan(1);
+      });
+    });
     const firstDelivery = await dbo.reminders_deliveries!.findOne!(
       { alert_id: alert.id },
       { orderBy: { occurrence: 1 } },
@@ -474,13 +500,16 @@ module.exports.alerts = {
       )
       .toBe(1);
     await expect
-      .poll(() =>
-        dbo.background_jobs!.findOne!(
-          { job_name: "__prostgles_alertSchedule", status: "failed" },
-          { orderBy: { created_at: -1 } },
-        ),
+      .poll(
+        () =>
+          dbo.background_jobs!.findOne!(
+            { ...scheduleJob, status: "failed" },
+            { orderBy: { created_at: -1 } },
+          ),
+        { timeout: 15_000 },
       )
       .toMatchObject({
+        attempts: 1,
         error: {
           message: "Failed to schedule one or more alerts",
           cause: expect.arrayContaining([
@@ -491,8 +520,11 @@ module.exports.alerts = {
     expect(
       await dbo.reminders_deliveries!.count!({ alert_id: invalidAlert.id }),
     ).toBe(0);
-    await dbo.reminders!.delete!({ id: invalidAlert.id });
     await dbo.reminders!.update!({ id: alert.id }, { enabled: false });
+    const minuteRule = await projectDb.one<{ revision: number }>(
+      "UPDATE reminders SET schedule = $2 WHERE id = $1 RETURNING revision",
+      [invalidAlert.id, { cron: "* * * * *", timezone: "UTC" }],
+    );
     const deliveries = await dbo.reminders_deliveries!.find!(deliveryFilter);
     expect(
       await dbo.sent!.find!(
@@ -661,6 +693,16 @@ module.exports.alerts = {
         { timeout: 20_000 },
       )
       .toBeGreaterThan(0);
+    /* Second-level ticks and a reload share one job per matching minute. */
+    const minutes = await reconnected.sql!(
+      `SELECT left(params->>'scheduledAt', 16) FROM background_jobs
+       WHERE job_name = $1 AND params->'revisions' @> $2::jsonb`,
+      [scheduleJob.job_name, { [invalidAlert.id]: minuteRule.revision }],
+      { returnType: "values" },
+    );
+    expect(minutes.length).toBeGreaterThan(0);
+    expect(new Set(minutes).size).toBe(minutes.length);
+    await reconnected.db.reminders!.delete!({ id: invalidAlert.id });
     expect(
       await reconnected.db.reminders_deliveries!.count!({
         alert_id: configuredAlert!.id,
@@ -715,6 +757,7 @@ module.exports.alerts = {
     });
     expect(reconnected.db.reminders_deliveries!.insert).toBeUndefined();
   } finally {
+    pgp.end();
     await deployment.dispose();
   }
 });

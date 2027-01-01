@@ -1,5 +1,9 @@
 import { alertScheduleSchema } from "@common/managedTableSchema";
-import type { DBHandlerServer, TableConfig } from "prostgles-server";
+import type {
+  DBHandlerServer,
+  DBHandlerServerInternal,
+  TableConfig,
+} from "prostgles-server";
 import type { DBTableHandlersFromSchema } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
 import type { TableInsertRowFromTableConfig } from "prostgles-server/dist/TableConfig/TableRowFromColumnDefinitions";
 import { asName, pickKeys } from "prostgles-types";
@@ -151,7 +155,7 @@ export type AlertSchema = {
 
 /* Map configurable SQL names to handlers typed from the managed table definitions. */
 export const getAlertDb = (
-  dbo: DBTableHandlersFromSchema,
+  dbo: DBTableHandlersFromSchema | DBHandlerServerInternal,
   options: Pick<AlertsOptions, "tableName">,
 ) => {
   const names = getAlertTableNames(options);

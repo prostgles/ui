@@ -46,7 +46,7 @@ export type AlertRule<S = void> = {
   userFilter: FullFilter<{ id: string; username: string; type: string }, void>;
   channels: string[];
 } & (
-  | AlertQueryDefinition
+  | AlertQueryDefinition<S>
   | {
       prepare: (context: AlertContext<S>) => Promise<AlertMessage | null>;
       deduplicate?: never;

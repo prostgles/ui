@@ -1,17 +1,20 @@
-import type { GetClientDBHandlers } from "prostgles-server";
+import type { DBHandlerServer, GetClientDBHandlers } from "prostgles-server";
 import type { AlertsOptions } from "./AlertTypes";
 import type { AlertSchema } from "./getAlertTables";
 import { prepareQueryAlert } from "./prepareQueryAlert";
 
 export const prepareAlert = async ({
+  dbo,
   options,
   alert,
   recipientId,
   getClientDBHandlers,
   includeRecords,
+  occurrence = new Date(),
   signal,
   filterRows,
 }: {
+  dbo: DBHandlerServer;
   options: AlertsOptions;
   alert: Pick<
     Required<AlertSchema["alerts"]["columns"]>,
@@ -20,6 +23,7 @@ export const prepareAlert = async ({
   recipientId: string;
   getClientDBHandlers: GetClientDBHandlers;
   includeRecords?: boolean;
+  occurrence?: Date;
   signal: AbortSignal;
   filterRows: Parameters<typeof prepareQueryAlert>[2];
 }) => {
@@ -34,7 +38,7 @@ export const prepareAlert = async ({
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(occurrence);
   const date = Object.fromEntries(
     parts.map(({ type, value }) => [type, value]),
   );
@@ -53,7 +57,15 @@ export const prepareAlert = async ({
           ({ name }) => name === definition.query.table,
         )
       : undefined;
-    return prepareQueryAlert(definition, context, filterRows, recordTable);
+    /* A recipient may filter by a deadline that is absent from their selectable columns. */
+    const reminderColumns =
+      definition.query.reminder ?
+        await dbo[definition.query.table]?.getColumns?.()
+      : undefined;
+    return prepareQueryAlert(definition, context, filterRows, {
+      recordTable,
+      reminderColumns,
+    });
   }
   const configuredAlert =
     alert.config_key ? options.rules?.[alert.config_key] : undefined;

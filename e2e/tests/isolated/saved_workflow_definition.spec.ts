@@ -527,17 +527,20 @@ void defineAgenticWorkflow(
         ],
       );
     };
-    const reloadActivity = async () => {
-      await page.reload();
-      await openDefinition();
-      await workflowView
-        .getByRole("button", { name: "Activity", exact: true })
-        .click();
-    };
+    const detailsTab = workflowView.getByRole("button", {
+      name: "Details",
+      exact: true,
+    });
     const activityRows = workflowView.getByTestId(
       "AgenticWorkflow.openToolCall",
     );
     const activityIcon = activityRows.locator("svg path").first();
+    const openActivity = async () => {
+      await workflowView
+        .getByRole("button", { name: "Activity", exact: true })
+        .click();
+      await expect(activityRows).toBeVisible();
+    };
     const openActivityToolCall = async (
       tableName: string,
       expectedCount: number | undefined,
@@ -572,9 +575,10 @@ void defineAgenticWorkflow(
       await expect(cardList.locator("#orderbycomp")).toHaveCount(0);
       return tablePopup;
     };
-    /* Only opening the call should fetch its full input and output. */
-    await reloadActivity();
-    await expect(activityRows).toBeVisible();
+    /* Reconnect with the WebSocket listener attached to check for premature downloads. */
+    await page.reload();
+    await openDefinition();
+    await openActivity();
     expect(receivedLargeToolOutput).toBe(false);
     expect(receivedLargeToolInput).toBe(false);
 
@@ -1145,11 +1149,13 @@ void defineAgenticWorkflow(
     );
     await updateActivity({}, { content: [] });
     for (const toolIcon of [null, ""]) {
+      /* Activity fetches MCP icons on mount. Reopen just the tab to refresh them. */
+      await detailsTab.click();
       await sql!(
         "UPDATE mcp_server_tools SET icon = $1 WHERE server_name = 'db' AND name = 'insert'",
         [toolIcon],
       );
-      await reloadActivity();
+      await openActivity();
       await expect(activityIcon).toHaveAttribute("d", configuredTableIconPath!);
     }
     await sql!(
@@ -1261,10 +1267,7 @@ void defineAgenticWorkflow(
     );
     await page.reload();
     await openDefinition();
-    await page
-      .getByTestId("AgenticWorkflow")
-      .getByRole("button", { name: "Details", exact: true })
-      .click();
+    await detailsTab.click();
     const workflowInputs = page.getByTestId("UserInput");
     const sourceInput = workflowInputs.getByRole("textbox", {
       name: "Source",

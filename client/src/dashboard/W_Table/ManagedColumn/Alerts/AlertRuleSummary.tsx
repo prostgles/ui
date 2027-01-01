@@ -10,7 +10,11 @@ import { getKeys, isObject } from "prostgles-types";
 import React from "react";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { FullFilterValuesContext } from "../../../SmartFilter/MinimisedFilter";
-import { AlertFieldSummary, getAlertQuerySummary } from "./AlertFieldSummary";
+import {
+  AlertFieldSummary,
+  getAlertQuerySummary,
+  getReminderSummary,
+} from "./AlertFieldSummary";
 
 export const AlertRuleSummary = ({
   row,
@@ -26,12 +30,18 @@ export const AlertRuleSummary = ({
   const table = tables.find(({ name }) => name === query.table);
   const fields = getSelectedFields(query.select, table);
   const conditions = getAlertQuerySummary(query);
+  const reminder = getReminderSummary(query.reminder, table);
   return (
     <FlexRow className="gap-p25 min-w-0 ai-start" style={{ maxWidth: "32rem" }}>
       <SvgIcon icon={table?.icon || "Table"} size="button" className="mt-p25" />
       <span className="ws-wrap" style={{ overflowWrap: "anywhere" }}>
         <span className="font-medium">{table?.label || query.table}</span>
         <span className="text-1"> · {fields}</span>
+        {reminder && (
+          <span className="text-1 font-14" style={{ display: "block" }}>
+            {reminder}
+          </span>
+        )}
       </span>
       {conditions.text ?
         <PopupMenu
@@ -61,7 +71,10 @@ export const AlertRuleSummary = ({
             {table?.columns.length ? conditions.content : conditions.text}
           </FullFilterValuesContext.Provider>
         </PopupMenu>
-      : <span className="text-1 font-14 ws-nowrap">· All records</span>}
+      : !reminder && (
+          <span className="text-1 font-14 ws-nowrap">· All records</span>
+        )
+      }
     </FlexRow>
   );
 };

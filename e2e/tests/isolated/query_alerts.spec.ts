@@ -64,7 +64,11 @@ test("Saved query alerts are editable, scoped and support custom callbacks", asy
           },
         },
         projects: {
-          columns: { id: "integer PRIMARY KEY", archived: "boolean NOT NULL" },
+          columns: {
+            id: "integer PRIMARY KEY",
+            archived: "boolean NOT NULL",
+            due_date: "date",
+          },
         },
         project_members: {
           columns: {
@@ -102,7 +106,10 @@ test("Saved query alerts are editable, scoped and support custom callbacks", asy
           dbPermissions: {
             type: "Custom",
             customTables: [
-              { tableName: "projects", select: true },
+              {
+                tableName: "projects",
+                select: { fields: ["id", "archived"], filterFields: "*" },
+              },
               { tableName: "project_members", select: true },
               {
                 tableName: "records",
@@ -392,6 +399,53 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       await expect(stateInput).toHaveValue("pending");
       await expect(queryConditions).toContainText("pending");
       await page.getByTestId("RenderFilter.done").click();
+      /* Only date columns can supply a deadline. Save edited offsets as integers. */
+      const dateSelect = definitionField.locator(
+        '[data-label="Reminder date"] .FormField_Select',
+      );
+      await expect(dateSelect).toHaveText("No reminder");
+      await dateSelect.click();
+      const dateOptions = page.getByTestId("SearchList.List").filter({
+        has: page.getByRole("option", { name: "No reminder" }),
+      });
+      await expect(dateOptions.getByRole("option")).toHaveText([
+        "No reminder",
+        "Deadline",
+      ]);
+      await dateOptions.getByRole("option", { name: "Deadline" }).click();
+      const daysField = definitionField.locator('[data-label="Days before"]');
+      const offsets = daysField.locator("input");
+      const firstOffset = offsets.first();
+      await expect(firstOffset).toHaveValue("14");
+      /* Pasting a JSON array must not turn null or false into a due-day reminder. */
+      const deleteButtons = await daysField.locator(".Chip_DeleteBtn").all();
+      for (const button of deleteButtons.reverse()) {
+        await button.click();
+      }
+      const pasteDays = (text: string) =>
+        firstOffset.evaluate((input, text) => {
+          const clipboardData = new DataTransfer();
+          clipboardData.setData("text/plain", text);
+          input.dispatchEvent(
+            new ClipboardEvent("paste", { clipboardData, bubbles: true }),
+          );
+        }, text);
+      await pasteDays("[null, 7]");
+      await expect(daysField).toContainText("Paste only numbers");
+      await expect(offsets).toHaveCount(1);
+      await pasteDays("[14, 7, 1, 0]");
+      await expect(firstOffset).toHaveValue("14");
+      await expect(daysField.getByTestId("ErrorComponent")).toHaveCount(0);
+      await firstOffset.click();
+      await firstOffset.selectText();
+      await firstOffset.press("Backspace");
+      await expect(firstOffset).toHaveValue("");
+      await expect(offsets.nth(1)).toHaveValue("7");
+      await firstOffset.pressSequentially("10");
+      await expect(firstOffset).toHaveValue("10");
+      await definitionField
+        .getByText("Include overdue", { exact: true })
+        .click();
       await definitionField
         .getByRole("textbox", { name: "Message title", exact: true })
         .fill(editedDefinition.template.title);
@@ -525,7 +579,17 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
         .toBe("Planning deadline reminder");
       await expect(page.getByTestId("SmartForm")).not.toBeVisible();
       expect((await db.alerts!.findOne!({ id: draft.id }))!.definition).toEqual(
-        editedDefinition,
+        {
+          ...editedDefinition,
+          query: {
+            ...editedDefinition.query,
+            reminder: {
+              dateColumn: "due_date",
+              daysBefore: [10, 7, 1, 0],
+              includeOverdue: true,
+            } satisfies AlertQueryDefinition["query"]["reminder"],
+          },
+        },
       );
       expect((await db.alerts!.findOne!({ id: draft.id }))!.schedule).toEqual({
         cron: "0 9 * * *",
@@ -592,6 +656,9 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
       const tableRow = ruleField.locator(".FlexRow");
       await expect(tableRow).toContainText(
         "Planning records · Title, Deadline",
+      );
+      await expect(tableRow).toContainText(
+        "Deadline · 10d before, 7d before, 1d before, on the day, when overdue",
       );
       await expect(tableRow.locator("svg:not(button svg)")).toBeVisible();
       await expect(tableRow).toHaveCSS("flex-wrap", "nowrap");
@@ -728,6 +795,107 @@ module.exports.alerts.channels.secondary = module.exports.alerts.channels.test;
         await db.alerts!.update!({ id: alert.id }, { enabled: false });
       }
     };
+
+    await test.step("Reminders use local calendar days and optionally include overdue records", async () => {
+      const reminder = {
+        dateColumn: "due_date",
+        daysBefore: [7, 0],
+        includeOverdue: false,
+      };
+      const milestones = {
+        ...rule,
+        query: {
+          ...rule.query,
+          reminder,
+          /* Formatting the selected date must not change the calendar comparison. */
+          select: {
+            title: 1,
+            due_date: { $to_char: ["due_date", "DD/MM/YYYY"] },
+          },
+          filter: { $and: [{ fieldName: "state", type: "=", value: "open" }] },
+        },
+      } satisfies AlertQueryDefinition;
+      for (const change of [
+        { dateColumn: "title" },
+        { daysBefore: [] },
+        { daysBefore: [-1] },
+        { daysBefore: [1, 1] },
+        { daysBefore: [3_000_000] },
+      ]) {
+        await expect(
+          db.alerts!.update!(
+            { id: draft.id },
+            {
+              definition: {
+                ...milestones,
+                query: {
+                  ...milestones.query,
+                  reminder: { ...reminder, ...change },
+                },
+              },
+            },
+          ),
+        ).rejects.toBeTruthy();
+      }
+      await admin.sql!(
+        `INSERT INTO records (owner, title, project_id, due_date, state)
+         SELECT $1, concat('Offset ', days), 1, (now() AT TIME ZONE $2)::date + days, 'open'
+         FROM unnest(ARRAY[-1, 0, 6, 7, NULL]) AS days`,
+        [aliceId, timezone],
+      );
+      const { messages } = await deliver(
+        milestones,
+        [aliceId, outsiderId],
+        "Milestones",
+      );
+      expect(messages).toHaveLength(1);
+      expect(messages[0]?.title).toBe("Evidence due: 2");
+      expect(messages[0]?.body).toContain("Offset 0");
+      expect(messages[0]?.body).toContain("Offset 7");
+      const withOverdue = await deliver(
+        {
+          ...milestones,
+          query: {
+            ...milestones.query,
+            reminder: { ...reminder, includeOverdue: true },
+          },
+        },
+        [aliceId],
+        "Milestones and overdue",
+      );
+      expect(withOverdue.messages[0]?.title).toBe("Evidence due: 3");
+      expect(withOverdue.messages[0]?.body).toContain("Offset -1");
+      await db.records!.delete!({ state: "open" });
+    });
+
+    await test.step("Recipients can filter by a deadline without selecting it", async () => {
+      await admin.sql!(
+        "UPDATE projects SET due_date = (now() AT TIME ZONE $1)::date WHERE id = 1",
+        [timezone],
+      );
+      const { messages } = await deliver(
+        {
+          query: {
+            table: "projects",
+            reminder: {
+              dateColumn: "due_date",
+              daysBefore: [0],
+              includeOverdue: false,
+            },
+            filter: { $and: [] },
+            select: ["id"],
+          },
+          template: {
+            title: "Due today",
+            body: "Project {{rows.0.id}}",
+            data: {},
+          },
+        } satisfies AlertQueryDefinition,
+        [aliceId],
+        "Project deadlines",
+      );
+      expect(messages[0]?.body).toBe("Project 1");
+    });
 
     await test.step("Respect recipient permissions and filter relative dates with normal age filters", async () => {
       const { deliveries, messages } = await deliver(

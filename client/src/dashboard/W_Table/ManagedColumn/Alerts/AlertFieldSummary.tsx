@@ -9,6 +9,7 @@ import { FlexCol } from "@components/Flex";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { isObject } from "prostgles-types";
 import React from "react";
+import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { RenderFilter, type RenderFilterProps } from "../../../RenderFilter";
 import { RenderValue } from "../../../SmartForm/SmartFormField/RenderValue";
 import { getAlertScheduleSummary } from "./alertSchedule";
@@ -33,7 +34,7 @@ export const AlertFieldSummary = ({
   value,
   maxLength,
 }: AlertFieldSummaryProps) => {
-  const { dbs, dbsTables } = usePrgl();
+  const { dbs, dbsTables, tables } = usePrgl();
   let summary: AlertFieldSummaryProps["value"] = value;
   let filterSummary: React.ReactNode;
   if (field === "definition") {
@@ -42,11 +43,18 @@ export const AlertFieldSummary = ({
     } else if (isObject(value)) {
       const query = isObject(value.query) ? value.query : undefined;
       const title = isObject(value.template) ? value.template.title : undefined;
-      summary = [query?.table, title]
+      const reminder = getReminderSummary(
+        query?.reminder,
+        tables.find(({ name }) => name === query?.table),
+      );
+      summary = [query?.table, title, reminder]
         .filter((part) => typeof part === "string" && part)
         .join(" · ");
       if (typeof query?.table === "string") {
-        filterSummary = getAlertQuerySummary(query).content;
+        const conditions = getAlertQuerySummary(query);
+        if (conditions.text || !reminder) {
+          filterSummary = conditions.content;
+        }
       }
     }
   } else if (field === "schedule" && isObject(value)) {
@@ -76,6 +84,24 @@ export const AlertFieldSummary = ({
         {filterSummary}
       </FlexCol>
     : summaryNode;
+};
+
+export const getReminderSummary = (
+  reminder: AlertQueryDefinition["query"]["reminder"],
+  table: DBSchemaTableWJoins | undefined,
+) => {
+  if (!reminder) {
+    return;
+  }
+  const { dateColumn, daysBefore, includeOverdue } = reminder;
+  const label = table?.columns.find(({ name }) => name === dateColumn)?.label;
+  const timings = daysBefore.map((days) =>
+    days ? `${days}d before` : "on the day",
+  );
+  if (includeOverdue) {
+    timings.push("when overdue");
+  }
+  return `${label || dateColumn} · ${timings.join(", ")}`;
 };
 
 export const getAlertQuerySummary = (query: AlertQueryDefinition["query"]) => {

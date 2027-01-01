@@ -67,6 +67,7 @@ export const getAlertFunctions = (
             );
             if (!recipient) throw new Error("Alert recipient is not active");
             const message = await prepareAlert({
+              dbo,
               options,
               alert,
               recipientId: recipient.id,
@@ -124,6 +125,7 @@ export const getAlertFunctions = (
             );
             if (!recipient) throw new Error("Alert recipient is not active");
             const message = await prepareAlert({
+              dbo,
               options,
               alert,
               recipientId: recipient.id,

@@ -79,10 +79,12 @@ export const runAlertDelivery = async (
   const channel = options.channels[delivery.channel];
   if (!channel) throw new Error("Alert channel is no longer configured");
   const message = await prepareAlert({
+    dbo,
     options,
     alert: { ...alert, definition },
     getClientDBHandlers,
     recipientId: delivery.user_id,
+    occurrence: new Date(delivery.occurrence),
     includeRecords: channel.includeRecords,
     signal,
     filterRows: (rows) =>

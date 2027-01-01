@@ -7,6 +7,7 @@ import { isObject } from "prostgles-types";
 import React from "react";
 import type { DBSchemaTableWJoins } from "../../../Dashboard/dashboardUtils";
 import { AlertFilterEditor } from "./AlertFilterEditor";
+import { AlertReminderEditor } from "./AlertReminderEditor";
 
 export const AlertDefinitionEditor = ({
   value,
@@ -48,7 +49,7 @@ export const AlertDefinitionEditor = ({
             key: table.name,
             label: table.label || table.name,
           }))}
-        onChange={(table) => setQuery({ table })}
+        onChange={(table: string) => setQuery({ table, reminder: undefined })}
       />
       <FormField
         label="Selected columns"
@@ -80,8 +81,13 @@ export const AlertDefinitionEditor = ({
         label="Query conditions"
         filter={query.filter}
         tableName={query.table}
-        emptyLabel="All records"
+        emptyLabel={query.reminder ? "No other conditions" : "All records"}
         onChange={(filter) => setQuery({ filter })}
+      />
+      <AlertReminderEditor
+        table={table}
+        reminder={query.reminder}
+        onChange={(reminder) => setQuery({ reminder })}
       />
       <FormField
         label="Message title"

@@ -278,18 +278,21 @@ const mergeTableOnMounts = (
     try {
       customCleanup = await customOnMount(params);
     } catch (error) {
-      managedCleanup?.onUnmount();
+      await Promise.resolve(managedCleanup?.onUnmount());
       throw error;
     }
-    if (!managedCleanup && !customCleanup) return;
-    return {
-      onUnmount: () => {
+    if (!managedCleanup || !customCleanup) {
+      return customCleanup || managedCleanup;
+    }
+    const mergedCleanup = {
+      onUnmount: async () => {
         try {
-          customCleanup?.onUnmount();
+          await Promise.resolve(customCleanup.onUnmount());
         } finally {
-          managedCleanup?.onUnmount();
+          await Promise.resolve(managedCleanup.onUnmount());
         }
       },
     };
+    return mergedCleanup;
   };
 };

@@ -1,5 +1,9 @@
 import type { PluginDefinition } from "@src/Plugins/Plugins";
-import { type GetClientDBHandlers, type JobsOptions } from "prostgles-server";
+import type {
+  GetClientDBHandlers,
+  JobDefinition,
+  JobsOptions,
+} from "prostgles-server";
 import { createJobDefiner } from "@src/cli/overrides/createJobDefiner";
 import { parseCronSchedule } from "prostgles-server/dist/Jobs/cronSchedule";
 import { connectionManager, type DBS } from "..";
@@ -7,6 +11,12 @@ import type { ProstglesContext } from "../schemaConfig";
 import type { AlertsOptions } from "./AlertTypes";
 import type { EmailOutboxOptions } from "../Emails/EmailOutboxTypes";
 import { enqueueAlerts } from "./enqueueAlerts";
+import {
+  alertScheduleJobName,
+  alertScheduleParams,
+  alertScheduleWindow,
+  startAlertScheduler,
+} from "./startAlertScheduler";
 import {
   alertChannelsJoinName,
   getAlertTableNames,
@@ -59,14 +69,20 @@ export const getAlertsPlugin = (
       .getActiveConnection(connectionId)
       .prgl.getClientDBHandlers(request, scope);
   const defineJob = createJobDefiner<void, ProstglesContext>();
+  const retry = {
+    maxAttempts: 3,
+    backoff: "exponential",
+    delayMs: 1000,
+  } satisfies JobDefinition["retry"];
   const jobDefinitions = {
-    __prostgles_alertSchedule: defineJob({
+    [alertScheduleJobName]: defineJob({
       display: { title: "Schedule alerts", icon: "CalendarClock" },
-      type: "schedule",
-      cron: "* * * * * *",
-      retention: { succeeded: { maxCount: 1 }, failed: "7d" },
-      onConflict: "skip",
-      run: ({ dbo }) => enqueueAlerts(dbo, options, dbs, hasLocalUsersTable),
+      type: "manual",
+      params: alertScheduleParams,
+      retry,
+      retention: { succeeded: alertScheduleWindow, failed: "7d" },
+      run: ({ dbo, params }) =>
+        enqueueAlerts(dbo, options, dbs, hasLocalUsersTable, params),
     }),
     __prostgles_alertDelivery: defineJob({
       display: { title: "Deliver alert", icon: "BellOutline" },
@@ -74,7 +90,7 @@ export const getAlertsPlugin = (
       table: names.deliveries,
       on: { insert: true },
       jobIdColumn: "job_id",
-      retry: { maxAttempts: 3, backoff: "exponential", delayMs: 1000 },
+      retry,
       concurrency: 4,
       run: ({ dbo, row, signal, run }) =>
         runAlertDelivery(
@@ -96,6 +112,14 @@ export const getAlertsPlugin = (
     ...getAlertFunctions(options, dbs, hasLocalUsersTable, getClientDBHandlers),
     tableOptions: getAlertTableOptions(names),
     tableConfig: {
+      [jobsTableName]: {
+        indexes: {
+          [`${jobsTableName}_alert_ticks`]: {
+            columns: "created_at",
+            where: `job_name = '${alertScheduleJobName}'`,
+          },
+        },
+      },
       [names.channels]: {
         getJoins: () => [
           {
@@ -116,7 +140,18 @@ export const getAlertsPlugin = (
         },
         publishRestrictions: { insert: false, update: false, delete: false },
       },
-      [names.alerts]: tables.alerts,
+      [names.alerts]: {
+        ...tables.alerts,
+        onMount: async (params) => {
+          await tables.alerts.onMount(params);
+          return startAlertScheduler({
+            dbo: params.dbo,
+            options,
+            connectionId,
+            jobsTableName,
+          });
+        },
+      },
       [names.deliveries]: {
         ...tables.deliveries,
         publishRestrictions: { insert: false, update: false, delete: false },
@@ -127,7 +162,7 @@ export const getAlertsPlugin = (
         beforeEach: [
           {
             commands: { insert: 1, update: 1 },
-            validate: async ({ data }) => {
+            validate: async ({ data, dbx }) => {
               if (data.user_filter) {
                 await dbs.users.find(data.user_filter, {
                   select: ["id"],
@@ -145,9 +180,8 @@ export const getAlertsPlugin = (
               }
               if (data.definition) {
                 validateAlertQuery(
-                  data.definition as NonNullable<
-                    AlertSchema["alerts"]["columns"]["definition"]
-                  >,
+                  data.definition,
+                  (table) => dbx[table]?.columns,
                 );
               }
               if (data.schedule)
