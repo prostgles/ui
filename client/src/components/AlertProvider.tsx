@@ -47,7 +47,6 @@ export const AlertProvider = ({ children }: { children: React.ReactNode }) => {
       {alertProps && (
         <Popup
           data-command="Alert"
-          clickCatchStyle={{ opacity: 1 }}
           autoFocusFirst={{ selector: "button" }}
           footerButtons={[
             {

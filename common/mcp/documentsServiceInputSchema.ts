@@ -48,8 +48,7 @@ export const documentsServiceInputSchema = {
     },
 
     page_range: {
-      /**TODO: add tuple type to JSONB schema */
-      type: "integer[]",
+      tuple: ["integer", "integer"],
       optional: true,
       description:
         "Only convert a range of pages. The page number starts at 1. For example, [1, 3] will convert only the first and third pages of the document.",
@@ -126,5 +125,7 @@ export const documentsServiceInputSchema = {
   },
 } as const;
 
-export const { to_formats, ...documentsServiceInputSchemaMcpOptions } =
+const { to_formats, ...documentsServiceInputSchemaMcpOptions } =
   documentsServiceInputSchema.type;
+
+export { to_formats, documentsServiceInputSchemaMcpOptions };

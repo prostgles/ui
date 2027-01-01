@@ -53,7 +53,7 @@ export const Sessions = ({ displayType, className = "" }: SessionsProps) => {
 
   const listProps = useMemo(
     () => ({
-      title: tokenMode ? undefined : ({ count }) => `${sessionLabel} ${count}`,
+      title: tokenMode ? undefined : sessionLabel,
       filter: getActiveTokensFilter(displayType, user?.id),
       style: {
         maxHeight: "40vh",
@@ -90,6 +90,7 @@ export const Sessions = ({ displayType, className = "" }: SessionsProps) => {
             return (
               <PopupMenu
                 title={t.Sessions["User agent"]}
+                clickCatchStyle={{ opacity: 0 }}
                 button={
                   <FlexRow className="gap-0 pointer">
                     <Btn
@@ -140,7 +141,7 @@ export const Sessions = ({ displayType, className = "" }: SessionsProps) => {
           name: "last_usedd",
           select: { $ageNow: ["last_used", null, "second"] },
           label: t.Sessions["Last used"],
-          render: (value) => <StyledInterval value={value} />,
+          render: (value) => <StyledInterval value={value} showAgo />,
         },
         { name: "ip_address", hide: displayType === "api_token" },
         {

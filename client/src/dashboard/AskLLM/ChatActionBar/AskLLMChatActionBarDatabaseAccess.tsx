@@ -95,7 +95,6 @@ export const AskLLMChatActionBarDatabaseAccess = (
       contentClassName="p-1 gap-2 max-w-800"
       positioning="center"
       title="Database access"
-      clickCatchStyle={{ opacity: 1 }}
       button={
         <Btn
           {...ChatActionBarBtnStyleProps}
@@ -206,12 +205,7 @@ export const AskLLMChatActionBarDatabaseAccess = (
               tables={tables}
               schema={{
                 title: "Tables",
-                type: "Lookup[]",
-                lookup: {
-                  isArray: true,
-                  type: "schema",
-                  object: "table",
-                },
+                type: "TableLookup[]",
               }}
               value={schemaPermission.tables}
               onChange={(newTables: string[]) => {

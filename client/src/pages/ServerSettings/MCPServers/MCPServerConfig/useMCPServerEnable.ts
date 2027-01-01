@@ -1,12 +1,10 @@
-import { isDefined } from "@common/filterUtils";
+import { getDefaultMcpConfig } from "@common/mcp/web.mcp.schema";
 import type { DBSSchema } from "@common/publishUtils";
-import { getEntries } from "@common/utils";
 import { useCallback } from "react";
 import type { Prgl } from "../../../../App";
 import type { DBS } from "../../../../dashboard/Dashboard/DBS";
 import type { MCPChatAllowedTools } from "../useMCPChatAllowedTools";
-import { useMCPServerConfig } from "./MCPServerConfig";
-import { getDefaultMcpConfig } from "@common/mcp/web.mcp.schema";
+import { useMCPServerConfig } from "./MCPServerConfigProvider";
 
 export type MCPServerChatContext = {
   chatId: number;
@@ -27,7 +25,7 @@ export const useMCPServerEnable = ({
   };
   chatContext: undefined | MCPServerChatContext;
 } & Pick<Prgl, "dbs">) => {
-  const { enabled, config_schema, mcp_server_configs } = mcp_server;
+  const { enabled, config_schema, command, mcp_server_configs } = mcp_server;
   const { setServerToConfigure } = useMCPServerConfig();
 
   const lastConfigId = mcp_server_configs.at(-1)?.id;
@@ -42,7 +40,8 @@ export const useMCPServerEnable = ({
 
     const mustProvideConfig =
       newEnabled &&
-      config_schema &&
+      (Object.keys(config_schema ?? {}).length ||
+        command === "streamable-http") &&
       lastConfigId === undefined &&
       !defaultConfig;
     if (mustProvideConfig) {
@@ -83,6 +82,7 @@ export const useMCPServerEnable = ({
   }, [
     enabled,
     config_schema,
+    command,
     lastConfigId,
     setServerToConfigure,
     mcp_server.name,
@@ -93,15 +93,15 @@ export const useMCPServerEnable = ({
   ]);
 
   const onToggleTools = useCallback(
-    async (toolIds: number[], action: "approve" | "remove") => {
+    async (toolNames: string[], action: "approve" | "remove") => {
       if (!chatId) throw new Error("Chat ID is required to toggle tools");
       let wasEnabled = enabled;
       if (action === "approve" && !enabled) {
         wasEnabled = Boolean(await onToggle());
       }
       if (action === "approve" && wasEnabled) {
-        const data = toolIds.map((tool_id) => ({
-          tool_id,
+        const data = toolNames.map((tool_name) => ({
+          tool_name,
           chat_id: chatId,
           server_name: mcp_server.name,
           server_config_id: allowedForChatConfigId || lastConfigId,
@@ -109,7 +109,8 @@ export const useMCPServerEnable = ({
         await dbs.llm_chats_allowed_mcp_tools.insertMany(data);
       } else {
         await dbs.llm_chats_allowed_mcp_tools.delete({
-          tool_id: { $in: toolIds },
+          server_name: mcp_server.name,
+          tool_name: { $in: toolNames },
           chat_id: chatId,
         });
       }

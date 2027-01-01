@@ -19,9 +19,11 @@ export const JSONBSchemaAllowedOptionsMatch = (
 export const JSONBSchemaAllowedOptions = ({
   value,
   schema,
+  tables,
   onChange,
   showErrors,
   noLabels,
+  labelStyle,
 }: P) => {
   const o = getFullOptions(schema);
   if (!o) {
@@ -34,11 +36,14 @@ export const JSONBSchemaAllowedOptions = ({
   }
 
   const error =
-    showErrors && !isCompleteJSONB(value, schema) ? "Required" : undefined;
+    showErrors && !isCompleteJSONB(value, schema, tables) ?
+      "Required"
+    : undefined;
 
   return (
     <FormField
       name={schema.title}
+      labelStyle={labelStyle}
       label={
         noLabels ? undefined : (
           { children: schema.title, info: schema.description }

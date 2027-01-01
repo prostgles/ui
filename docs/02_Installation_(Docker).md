@@ -22,7 +22,7 @@ Once running, Prostgles UI will be available at [localhost:3004](http://localhos
 ### Initial Setup & Authentication
 
 When first launching Prostgles UI, an admin user will be created automatically:
-- If `PRGL_USERNAME` and `PRGL_PASSWORD` environment variables are provided, an admin user is created with these credentials. 
+- If `PRGL_USERNAME` and `PRGL_PASSWORD` environment variables are provided, an admin user is created with these credentials.
 - Otherwise, a passwordless admin user is created. 
 It gets assigned to the first client that accesses the app. 
 Subsequent clients accessing the app will be rejected with an appropriate error message detailing that the passwordless admin user has already been assigned.

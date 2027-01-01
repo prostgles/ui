@@ -37,7 +37,10 @@ export const ChatSendControls = ({
         if (autoSend) {
           await onSend([{ type: "text", text: audioOrTranscript }], files);
         } else {
-          setCurrentMessage(audioOrTranscript);
+          const currentMessage = textAreaRef.current?.value ?? "";
+          setCurrentMessage(
+            (currentMessage ? `${currentMessage}. ` : "") + audioOrTranscript,
+          );
         }
         return;
       } else {
@@ -56,13 +59,13 @@ export const ChatSendControls = ({
         }
       }
     },
-    [files, onAddFiles, onSend, setCurrentMessage],
+    [files, onAddFiles, onSend, setCurrentMessage, textAreaRef],
   );
   const { onErrorAlert } = useOnErrorAlert();
   const fileRef = React.useRef<HTMLInputElement>(null);
   return (
     <div
-      className={`ChatSendControls ${window.isMobile ? "flex-col" : "flex-row"} as-end ai-center jc-center gap-p5`}
+      className={`ChatSendControls ${window.isLowWidthScreen ? "flex-col" : "flex-row"} as-end ai-center jc-center gap-p5`}
     >
       <FlexRow className="gap-0 ai-end">
         <>

@@ -374,6 +374,7 @@
     "Pin/Unpin": "固定/取消固定"
   },
   "W_QuickMenu": {
+    "Running jobs": "正在运行的作业",
     "Show/Hide filtering": "显示/隐藏过滤",
     "Restore minimised charts": "恢复最小化的图表",
     "Cross filter tables": "交叉过滤表格",

@@ -1,7 +1,6 @@
 import type { DBS } from "@src/index";
 import { getTemplatedWebAppConnection } from "./getTemplatedWebAppConnection";
 import { getValidatedWebAppPath } from "./getValidatedWebAppPath";
-import { readFile } from "fs/promises";
 
 export const readWebAppFiles = async (
   {
@@ -24,7 +23,7 @@ export const readWebAppFiles = async (
   );
   const result: { filePath: string; content: string }[] = [];
   for (const relativePath of filePaths) {
-    const { filePath } = getValidatedWebAppPath({
+    const { filePath, read } = getValidatedWebAppPath({
       web_app_directory,
       relativePath,
     });
@@ -32,7 +31,7 @@ export const readWebAppFiles = async (
       throw `Reading files from node_modules is not allowed: ${relativePath}`;
     }
     try {
-      const content = await readFile(filePath, "utf-8");
+      const content = await read();
       result.push({ filePath: relativePath, content });
     } catch (e) {
       result.push({

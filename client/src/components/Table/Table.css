@@ -47,6 +47,7 @@
 
 .table-component .table-column-label {
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
   text-overflow: ellipsis;
   min-height: 0;

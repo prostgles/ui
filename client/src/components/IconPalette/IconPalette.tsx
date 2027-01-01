@@ -103,7 +103,6 @@ export const IconPalette = ({
           rootStyle={{
             flex: 1,
           }}
-          clickCatchStyle={{ opacity: 1 }}
           rootChildClassname="f-1"
           contentClassName="p-0"
           positioning="center"

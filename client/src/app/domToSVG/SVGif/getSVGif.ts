@@ -62,7 +62,8 @@ export const getSVGif = (
     isDarkTheme: scenes.some((s) => s.svgFileName.includes(".dark")),
   });
 
-  compressSVGif(svg, parsedScenes);
+  const defs = compressSVGif(svg, parsedScenes, appendStyle);
+  addBackdropBlurs(svg, defs, appendStyle);
 
   svg
     .querySelectorAll("[data-selector]")
@@ -79,6 +80,51 @@ export const getSVGif = (
   const xmlSerializer = new XMLSerializer();
   const svgString = xmlSerializer.serializeToString(svg);
   return svgString;
+};
+
+/* WebKit ignores CSS blur on groups in embedded SVGs. Share native filters across scenes. */
+const addBackdropBlurs = (
+  svg: SVGSVGElement,
+  defs: SVGDefsElement,
+  appendStyle: (style: string) => void,
+) => {
+  const getBlurFilter = (radius: number) => {
+    const id = `backdrop-blur-${radius}`;
+    if (!defs.querySelector(`[id="${id}"]`)) {
+      const filter = document.createElementNS(SVG_NAMESPACE, "filter");
+      filter.id = id;
+      filter.setAttribute("color-interpolation-filters", "sRGB");
+      const blur = document.createElementNS(SVG_NAMESPACE, "feGaussianBlur");
+      blur.setAttribute("stdDeviation", String(radius));
+      filter.appendChild(blur);
+      defs.appendChild(filter);
+    }
+    return `url(#${id})`;
+  };
+
+  const radii = new Set<number>();
+  svg.querySelectorAll("g").forEach((group) => {
+    const radius = Number(/^blur\(([\d.]+)px\)$/.exec(group.style.filter)?.[1]);
+    if (!radius) {
+      return;
+    }
+    radii.add(radius);
+    group.style.removeProperty("filter");
+    group.setAttribute("filter", getBlurFilter(radius));
+  });
+
+  /* Chromium can drop subpixel blurs. Keep at least one pixel at a 320px embed width. */
+  const { width } = svg.viewBox.baseVal;
+  const narrowRadius = width / 320;
+  radii.forEach((radius) => {
+    if (radius < narrowRadius) {
+      appendStyle(`
+        @media (width < ${width / radius}px) {
+          [filter="${getBlurFilter(radius)}"] { filter: ${getBlurFilter(narrowRadius)}; }
+        }
+      `);
+    }
+  });
 };
 
 export const getAnimationProperty = (

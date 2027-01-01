@@ -46,6 +46,9 @@ jobs:
         include: # Define the specific combinations you need
           - image_name: ui
             dockerfile: Dockerfile
+          - image_name: ui-broker
+            dockerfile: Dockerfile
+            target: ui-broker
           - image_name: ui-db
             dockerfile: DB.Dockerfile
           # Add more entries here if you have more images to build
@@ -72,6 +75,7 @@ jobs:
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          target: ${{ matrix.target }}
           platforms: linux/amd64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
@@ -88,7 +92,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-node@v3
         with:
-          node-version: 20
+          node-version: 22
       - name: Build Linux
         run: |
           sudo apt-get install rpm -y && \
@@ -114,7 +118,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-node@v3
         with:
-          node-version: 20
+          node-version: 22
       - name: Build Windows
         shell: cmd
         run: |
@@ -139,7 +143,7 @@ jobs:
       - uses: actions/checkout@v3
       - uses: actions/setup-node@v3
         with:
-          node-version: 18
+          node-version: 22
       - name: Build MacOS
         run: |
           cd electron 

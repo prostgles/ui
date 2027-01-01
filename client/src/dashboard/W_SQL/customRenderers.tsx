@@ -1,6 +1,6 @@
 import React from "react";
 import type { AnyObject } from "prostgles-types";
-import { getKeys, isEmpty } from "prostgles-types";
+import { isEmpty } from "prostgles-types";
 import type { DivProps } from "@components/Flex";
 
 const SHORT_NAMES = [
@@ -56,13 +56,22 @@ export const getPGIntervalAsText = (
   return intervalText;
 };
 
+export const INTERVAL_UNIT_LIMITS = {
+  backups: 1,
+  pg_stat: 1,
+  full: Infinity,
+  short: 2,
+};
+
 type StyledIntervalProps = {
   value: PG_Interval;
-  mode?: "backups" | "pg_stat" | "full" | "short";
+  mode?: keyof typeof INTERVAL_UNIT_LIMITS;
+  showAgo: boolean;
 } & Pick<DivProps, "style" | "className">;
 export const StyledInterval = ({
   value: v,
   mode = "backups",
+  showAgo,
   ...divProps
 }: StyledIntervalProps) => {
   const colorParts = {
@@ -72,12 +81,15 @@ export const StyledInterval = ({
     gray: "-gray-500",
   };
 
-  const textParts = getIntervalAsText(v);
-  const shortTextParts =
-    mode === "full" ? textParts.slice(0)
-    : mode === "short" ? textParts.slice(0, 2)
-    : textParts.slice(0, 1);
-  const shortText = shortTextParts.join(" ");
+  const isFuture = Object.values(v).some((value) => value < 0);
+  const textParts = getIntervalAsText(
+    showAgo ?
+      Object.fromEntries(
+        Object.entries(v).map(([key, value]) => [key, Math.abs(value)]),
+      )
+    : v,
+  );
+  const shortText = textParts.slice(0, INTERVAL_UNIT_LIMITS[mode]).join(" ");
 
   const color =
     mode === "full" || mode === "short" ? colorParts.gray
@@ -95,32 +107,20 @@ export const StyledInterval = ({
   return (
     <span
       style={divProps.style}
-      title={JSON.stringify(v).slice(1, -1)}
+      title={JSON.stringify(v, null, 2)}
       className={`${divProps.className ?? ""} text${color}`}
     >
-      {shortText || "0s"}
-      {mode === "backups" ? " ago" : ""}
+      {showAgo && isFuture && "in "}
+      {shortText}
+      {showAgo && !isFuture && " ago"}
     </span>
   );
 };
 
 export const getIntervalAsText = (value: PG_Interval | null) => {
-  const v = value ?? {};
-  const res = [
-    ...(isEmpty(v) ? [""] : []),
-    ...("years" in v && v.years ? [`${v.years}y`] : []),
-    ...("months" in v && v.months ? [`${v.months}mo`] : []),
-    ...("weeks" in v && v.weeks ? [`${v.weeks}w`] : []),
-    ...("days" in v && v.days ? [`${v.days}d`] : []),
-    ...("hours" in v && v.hours ? [`${v.hours}h`] : []),
-    ...("minutes" in v && v.minutes ? [`${v.minutes}min`] : []),
-    ...("seconds" in v && v.seconds ? [`${v.seconds}s`] : []),
-    ...("milliseconds" in v && v.milliseconds ? [`${v.milliseconds}ms`] : []),
-  ];
-
-  if (!res.length) {
-    return getKeys(v).map((k) => `${v[k]} ${k}`);
-  }
-
-  return res;
+  const parts = SHORT_NAMES.flatMap(([unit, shortName]) => {
+    const amount = value?.[unit];
+    return amount ? [`${amount}${shortName}`] : [];
+  });
+  return parts.length ? parts : ["0 seconds"];
 };

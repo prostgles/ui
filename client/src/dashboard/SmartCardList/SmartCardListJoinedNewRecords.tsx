@@ -11,7 +11,6 @@ import type { SmartFormProps } from "../SmartForm/SmartForm";
 import {
   getKeyForRowData,
   useGetRowKeyCols,
-  useSmartCardListStyle,
   type SmartCardListProps,
 } from "./SmartCardList";
 
@@ -33,7 +32,7 @@ export const SmartCardListJoinedNewRecords = (props: P) => {
     methods,
     tables,
     className = "",
-    style = {},
+    style,
     excludeNulls,
     onSuccess,
     onChange,
@@ -43,7 +42,6 @@ export const SmartCardListJoinedNewRecords = (props: P) => {
     noDataComponentMode,
     sql,
   } = props;
-  const smartCardListStyle = useSmartCardListStyle(style);
 
   const { keyCols } = useGetRowKeyCols(table.columns, data[0] ?? {});
 
@@ -56,16 +54,18 @@ export const SmartCardListJoinedNewRecords = (props: P) => {
   return (
     <FlexCol
       className={classOverride(
-        "SmartCardList o-auto gap-p5 relative ",
+        "SmartCardList o-auto gap-0 relative",
         className,
       )}
       data-command="SmartCardList"
-      style={smartCardListStyle}
+      style={style}
     >
       {data.map((defaultData, index) => {
         return (
           <div key={getKeyForRowData(defaultData, keyCols)}>
             <SmartCard
+              flat
+              showViewEditBtn={false}
               db={db}
               sql={sql}
               methods={methods}

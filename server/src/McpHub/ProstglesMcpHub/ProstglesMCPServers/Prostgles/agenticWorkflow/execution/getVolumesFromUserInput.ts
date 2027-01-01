@@ -1,3 +1,5 @@
+import { envNames } from "@common/envNames";
+import { workflowInputsDisabled } from "@common/mcp/userInputSchema";
 import { getObjectEntries, isDefined } from "prostgles-types";
 import type { UserInputItem } from "../runtimeSdk/defineAgenticWorkflow";
 import path from "path";
@@ -8,7 +10,9 @@ import { extname } from "node:path";
 export const getVolumesFromUserInput = async ({
   userInput,
   userInputValues,
+  isElectron,
 }: {
+  isElectron: boolean;
   userInput: Record<string, UserInputItem> | undefined;
   userInputValues: Record<string, any> | undefined;
 }) => {
@@ -31,7 +35,22 @@ export const getVolumesFromUserInput = async ({
     }
 
     // 2) resolve + existence check
+    const root = process.env[envNames.workflowInputRoot];
+    if (!isElectron && !root) throw new Error(workflowInputsDisabled);
     const real = await realpath(inputValue);
+    if (!isElectron && root) {
+      const relative = path.relative(await realpath(root), real);
+      if (
+        !path.isAbsolute(root) ||
+        relative === ".." ||
+        relative.startsWith(".." + path.sep) ||
+        path.isAbsolute(relative)
+      ) {
+        throw new Error(
+          `Workflow input must be inside ${envNames.workflowInputRoot}`,
+        );
+      }
+    }
     const st = await stat(real);
     if (type === "dir" && !st.isDirectory()) {
       throw new Error(`Input "${inputKey}" must point to a directory`);
@@ -57,7 +76,7 @@ export const getVolumesFromUserInput = async ({
     const containerPath = `/inputs/${slug}_${hash}`;
 
     return {
-      host: inputValue,
+      host: real,
       container: containerPath,
       readOnly: accessMode === "read",
     };
@@ -68,37 +87,17 @@ export const getVolumesFromUserInput = async ({
   };
   const items = await Promise.all(
     getObjectEntries(userInput).map(async ([inputKey, inputDef]) => {
+      if (!("accessMode" in inputDef)) return;
       const pathType =
         inputDef.type === "folder-path" || inputDef.type === "folder-paths" ?
           "dir"
         : inputDef.type === "file-path" || inputDef.type === "file-paths" ?
           "file"
-        : (
-          inputDef.type === "file-or-folder-path" ||
-          inputDef.type === "file-or-folder-paths"
-        ) ?
-          "all"
-        : undefined;
-      if (!pathType) {
-        return;
-      }
-      const { accessMode } = inputDef as Extract<
-        UserInputItem,
-        {
-          type:
-            | "folder-path"
-            | "file-path"
-            | "file-or-folder-path"
-            | "folder-paths"
-            | "file-paths"
-            | "file-or-folder-paths";
-        }
-      >;
+        : "all";
+      const { accessMode } = inputDef;
 
       const inputValue = userInputValues[inputKey] as
-        | string
-        | string[]
-        | undefined;
+        string | string[] | undefined;
       if (
         !inputValue ||
         (Array.isArray(inputValue) && inputValue.length === 0)

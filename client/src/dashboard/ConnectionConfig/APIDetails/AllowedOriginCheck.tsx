@@ -31,7 +31,6 @@ export const AllowedOriginCheck = ({
           {t.APIDetailsWs["Allowed origin not set"]}
         </Btn>
       }
-      clickCatchStyle={{ opacity: 1 }}
       contentStyle={{ maxWidth: "500px" }}
       footerButtons={(pClose) => [
         { label: t.common.Close, onClick: pClose },

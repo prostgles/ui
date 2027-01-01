@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from "react";
-import QRCode from "qrcode";
 import PopupMenu from "./PopupMenu";
 
 type QRCodeImageProps = {
@@ -12,21 +11,28 @@ export const QRCodeImage = ({ size, url, variant }: QRCodeImageProps) => {
   const canvasNode = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = canvasNode.current;
-    if (!canvas) return;
-
-    if (url) {
-      const sizeOpts =
-        Number.isFinite(size) ?
-          { width: size }
-        : ({
-            width: Math.min(canvas.offsetWidth, canvas.offsetHeight),
-          } as const);
-      QRCode.toCanvas(canvas, url, sizeOpts);
-    } else {
-      const context = canvas.getContext("2d");
-      context?.clearRect(0, 0, canvas.width, canvas.height);
+    if (!canvas || !url) {
+      return;
     }
-  }, [size, url, canvasNode]);
+    let cancelled = false;
+    void import("qrcode")
+      .then(({ default: QRCode }) => {
+        if (cancelled) {
+          return;
+        }
+        const width =
+          Number.isFinite(size) ? size : (
+            Math.min(canvas.offsetWidth, canvas.offsetHeight)
+          );
+        return QRCode.toCanvas(canvas, url, { width });
+      })
+      .catch((error: unknown) =>
+        console.error("Could not render QR code", error),
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [size, url]);
 
   if (!url) return null;
 

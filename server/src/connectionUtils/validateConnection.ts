@@ -1,4 +1,4 @@
-import { ConnectionString } from "connection-string";
+import { ConnectionString, HostType } from "connection-string";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { DBSConnectionInfo } from "../electronConfig";
 export type Connections = Required<DBGeneratedSchema["connections"]["columns"]>;
@@ -83,13 +83,11 @@ export const validateConnection = <C extends ConnectionInfo>(
       ...getDefaults(rawConnection),
       ...rawConnection,
     };
-    const cs = new ConnectionString(null, { protocol: "postgres" });
-    cs.hosts = [
-      {
-        name: db_host,
-        port: db_port,
-      },
-    ];
+    const cs = new ConnectionString(null, {
+      protocol: "postgres",
+      /* Encode the host as supplied. Parsing it as host:port truncates bare IPv6 addresses. */
+      hosts: [{ name: db_host, port: db_port, type: HostType.domain }],
+    });
     cs.password = db_pass ?? undefined;
     cs.user = db_user;
     cs.path = [db_name];

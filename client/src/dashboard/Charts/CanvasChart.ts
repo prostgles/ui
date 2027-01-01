@@ -1,4 +1,4 @@
-import { asRGB } from "src/utils/colorUtils";
+import { asRGB } from "@common/ColumnConfig/colorUtils";
 import type { Coords, Point } from "../Charts";
 import type { PanListeners } from "../setPan";
 import { setPan } from "../setPan";
@@ -67,13 +67,15 @@ export type MultiLine<T = any> = ShapeBase<T> &
 
 export type LinkCardinality = "one-to-one" | "one-to-many";
 
+type LinkOffsets = { source: number; target: number };
+
 export type LinkLine<T = any> = ShapeBase<T> &
   StrokeProps & {
     type: "linkline";
     sourceId: string | number;
     targetId: string | number;
-    sourceYOffset: number;
-    targetYOffset: number;
+    yOffsets: LinkOffsets[];
+    junction: LinkOffsets | undefined;
     cardinality: LinkCardinality;
     variant?: "smooth";
   };
@@ -93,11 +95,7 @@ export type Polygon<T = any> = ShapeBase<T> &
   };
 
 export type Shape<T = any> =
-  | Rectangle<T>
-  | Circle<T>
-  | ChartedText<T>
-  | MultiLine<T>
-  | Polygon<T>;
+  Rectangle<T> | Circle<T> | ChartedText<T> | MultiLine<T> | Polygon<T>;
 
 export type TextMeasurement = {
   width: number;

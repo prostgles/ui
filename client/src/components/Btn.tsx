@@ -4,7 +4,6 @@ import React, { useMemo } from "react";
 import { NavLink } from "react-router";
 import RTComp from "../dashboard/RTComp";
 import type { TestSelectors } from "../Testing";
-import { tout } from "../utils/utils";
 import "./Btn.css";
 import { parsedError } from "./ErrorComponent";
 import { classOverride } from "./Flex";
@@ -44,17 +43,26 @@ type BtnCustomProps = (
   /**
    * If provided then the button is disabled and will display a tooltip with this message
    */
-  disabledInfo?: string;
+  disabledInfo?: string | false;
   /**
    * no-fade - will not fade out the button when disabled/loading
    */
   disabledVariant?: "no-fade";
-  loading?: boolean;
+  loading?: boolean | "allow-clicking" | "skeleton";
   fadeIn?: boolean;
   _ref?: React.RefObject<HTMLButtonElement>;
 
   size?: "large" | "default" | "small" | "micro" | "nano";
-  variant?: "outline" | "filled" | "faded" | "icon" | "text" | "default";
+  variant?:
+    | "outline"
+    | "select"
+    | "filled"
+    | "faded"
+    | "icon"
+    | "inline"
+    | "text"
+    | "default"
+    | "card";
   color?:
     | "danger"
     | "warn"
@@ -103,14 +111,14 @@ type BtnCustomProps = (
   );
 type KeysOfUnion<T> = T extends T ? keyof T : never;
 
-type OmmitedKeys =
+type ExcludedButtonProps =
   | KeysOfUnion<BtnCustomProps>
   | "children"
   | "ref"
   | "onClick"
   | "style"
   | "title";
-const CUSTOM_ATTRS: OmmitedKeys[] = [
+const CUSTOM_ATTRS: ExcludedButtonProps[] = [
   "iconPath",
   "children",
   "disabledInfo",
@@ -156,6 +164,7 @@ export type BtnProps<HREF extends string | void = void> = TestSelectors &
 
 type BtnState = {
   show: boolean;
+  isPromisePending: boolean;
   clickMessage?: {
     type: "err" | "ok" | "loading";
     msg: React.ReactNode;
@@ -170,6 +179,7 @@ class Button<HREF extends string | void = void> extends RTComp<
 > {
   state: BtnState = {
     show: true,
+    isPromisePending: false,
   };
 
   timeOut?: NodeJS.Timeout;
@@ -231,17 +241,12 @@ class Button<HREF extends string | void = void> extends RTComp<
   setPromise = async (
     promise: ReturnType<Required<BtnProps>["onClickPromise"]>,
   ) => {
-    this.clickMessage({ loading: 1, delay: 0 });
+    this.setState({ isPromisePending: true });
     const minDuration = 500;
-    const startTime = Date.now();
+    this.clickMessage({ loading: 1, delay: minDuration });
     try {
-      const res = await promise;
-      const endTime = Date.now();
-      const duration = endTime - startTime;
+      await promise;
       if (!this.mounted) return;
-      if (duration < minDuration) {
-        await tout(Math.max(0, minDuration - duration));
-      }
       this.clickMessage({ loading: 0 });
     } catch (err) {
       if (this.props.onClickPromiseMode === "noTickIcon") {
@@ -254,6 +259,8 @@ class Button<HREF extends string | void = void> extends RTComp<
             this.props.onClickPromiseMessage
           : undefined) ?? err,
       });
+    } finally {
+      this.setState({ isPromisePending: false });
     }
   };
 
@@ -268,7 +275,7 @@ class Button<HREF extends string | void = void> extends RTComp<
       disabledVariant,
       title,
       fadeIn,
-      variant = "default",
+      variant = iconPath && !this.props.children ? "icon" : "default",
       iconProps,
       iconNode,
       iconClassname = "",
@@ -278,7 +285,8 @@ class Button<HREF extends string | void = void> extends RTComp<
       onClickPromiseMode,
       ...otherProps
     } = this.props;
-    const { clickMessage, showClickConfirmation } = this.state;
+    const { clickMessage, showClickConfirmation, isPromisePending } =
+      this.state;
     let extraStyle: React.CSSProperties = {};
 
     const color =
@@ -287,12 +295,15 @@ class Button<HREF extends string | void = void> extends RTComp<
       : this.props.color) ?? "default";
     const loading =
       clickMessage?.type === "loading" ? true : (this.props.loading ?? false);
+    const showSkeleton = loading === "skeleton";
+    const showSpinner = loading && !showSkeleton;
     const children =
       clickMessage?.msg || (titleAsLabel ? title : this.props.children);
 
     if (clickMessage?.replace) return clickMessage.msg;
 
-    const isDisabled = disabledInfo || loading;
+    const showDisabledStyle = disabledInfo || loading === true || showSkeleton;
+    const isDisabled = showDisabledStyle || isPromisePending;
     let _className = "";
     const { size: sizeFromProps = "small" } = this.props;
     const size =
@@ -301,12 +312,16 @@ class Button<HREF extends string | void = void> extends RTComp<
       : sizeFromProps;
 
     const hasBgClassname = (className + "").includes("bg-");
+    const hasIcon = iconPath || iconProps || iconNode;
     _className =
       " f-0 flex-row gap-p5 ai-center  " +
       ("href" in this.props ? " button-css " : "  ") +
       (variant === "outline" ? " b " : "");
 
-    if (children && !iconNode && !iconPath && !loading) {
+    const isInline = variant === "inline";
+    if (isInline) {
+      extraStyle.padding = 2;
+    } else if (children && !hasIcon && !showSpinner) {
       if (variant === "outline") {
         if (!hasBgClassname)
           _className =
@@ -331,7 +346,7 @@ class Button<HREF extends string | void = void> extends RTComp<
         extraStyle.padding = "12px";
       }
 
-      if (variant === "text") {
+      if (variant === "text" && style.padding === undefined) {
         extraStyle.paddingLeft = 0;
       }
     } else {
@@ -349,9 +364,12 @@ class Button<HREF extends string | void = void> extends RTComp<
     }
 
     _className +=
+      (showSkeleton ? " skeleton " : "") +
       (fadeIn ? " fade-in " : "") +
       (iconPath && !children ? "  " : "rounded") + // round
-      (isDisabled ? ` disabled ${disabledVariant ? "no-fade" : ""} ` : " ");
+      (showDisabledStyle ?
+        ` disabled ${disabledVariant ? "no-fade" : ""} `
+      : " ");
 
     const loadingSize = {
       large: 22,
@@ -369,7 +387,7 @@ class Button<HREF extends string | void = void> extends RTComp<
     }[size];
     const childrenContent =
       children === undefined || children === null || children === "" ? null
-      : loading ?
+      : showSpinner ?
         <div
           className="min-w-0 ws-nowrap text-ellipsis f-1 o-hidden flex-row"
           style={{ opacity: 0.5 }}
@@ -382,7 +400,7 @@ class Button<HREF extends string | void = void> extends RTComp<
       <>
         {iconPosition === "right" && childrenContent}
 
-        {!(iconPath || iconProps?.path || iconNode) || loading ? null : (
+        {!hasIcon || showSpinner ? null : (
           (iconNode ?? (
             <Icon
               path={
@@ -402,7 +420,7 @@ class Button<HREF extends string | void = void> extends RTComp<
           ))
         )}
 
-        {loading && (
+        {showSpinner && (
           <Loading
             style={{ margin: `${loadingMargin}px` }}
             sizePx={loadingSize}
@@ -444,18 +462,10 @@ class Button<HREF extends string | void = void> extends RTComp<
       };
     }
 
-    if (size === "small") {
-      extraStyle.minHeight = "32px";
-      extraStyle.minWidth = "32px";
+    if (size === "small" && !isInline) {
+      extraStyle.minHeight = "var(--small-control-size)";
+      extraStyle.minWidth = "var(--small-control-size)";
     }
-
-    const FontSizeMap: Record<Required<BtnCustomProps>["size"], string> = {
-      large: "16px",
-      default: "16px",
-      small: "14px",
-      micro: "12px",
-      nano: "10px",
-    };
 
     const finalProps: PropsOf<HTMLAnchorElement> | PropsOf<HTMLButtonElement> =
       {
@@ -467,12 +477,14 @@ class Button<HREF extends string | void = void> extends RTComp<
             : () => alert(disabledInfo)
           : onClick,
         title: disabledInfo || title,
+        "aria-disabled": isDisabled ? true : undefined,
+        "aria-busy": loading ? true : undefined,
         style: {
           ...extraStyle,
-          display: "flex",
-          lineHeight: "1em",
+          display: isInline ? "inline-flex" : "flex",
+          lineHeight: isInline ? 1.3 : "1em",
           width: "fit-content",
-          fontSize: FontSizeMap[size],
+          fontSize: getButtonFontSize(size),
           ...style,
         },
         onMouseDown: (e) => e.preventDefault(),
@@ -540,7 +552,6 @@ class Button<HREF extends string | void = void> extends RTComp<
             data-command="Btn.ClickConfirmation"
             onClickClose={false}
             onClose={() => this.setState({ showClickConfirmation: false })}
-            clickCatchStyle={{ opacity: 1 }}
             footerButtons={[
               {
                 label: "Cancel",
@@ -582,7 +593,6 @@ const Btn = <HREF extends string | void = void>(allProps: BtnProps<HREF>) => {
       },
     };
   }, [onClickPromise, onErrorAlert, props]);
-
   return (
     <Button
       {...(propsWithOnAlert as BtnProps<string>)}
@@ -596,3 +606,15 @@ const Btn = <HREF extends string | void = void>(allProps: BtnProps<HREF>) => {
 };
 
 export default Btn;
+
+export const getButtonFontSize = (size: BtnCustomProps["size"] = "small") => {
+  const buttonSize =
+    size === "default" && window.isLowWidthScreen ? "small" : size;
+  return {
+    large: "16px",
+    default: "16px",
+    small: "14px",
+    micro: "12px",
+    nano: "10px",
+  }[buttonSize];
+};

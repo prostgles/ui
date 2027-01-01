@@ -1,3 +1,5 @@
+import { envNames } from "@common/envNames";
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import { DOCKER_USER_AGENT } from "@common/OAuthUtils";
 import { upsertSession } from "@src/authConfig/upsertSession";
 import type { DBS } from "@src/index";
@@ -10,24 +12,30 @@ import {
 import { getOrCreateDockerMCPServerProxy } from "./dockerMCPServerProxy/dockerMCPServerProxy";
 import type { ProcessLog } from "./executeDockerCommand";
 
-export const DOCKER_MCP_ENDPOINT_ENV_VAR = "DOCKER_MCP_ENDPOINT";
 export const runContainerWithProxyAccess = async (
   dbs: DBS,
   {
     user_id,
     requestHandlers,
     mcpToolsScope,
+    jobRunId,
   }: {
     user_id: string;
-  } & Pick<ContainerProxyContext, "requestHandlers" | "mcpToolsScope">,
+  } & Pick<
+    ContainerProxyContext,
+    "requestHandlers" | "mcpToolsScope" | "jobRunId"
+  >,
   args: Parameters<typeof createContainer>[1],
   onLogs?: (logs: ProcessLog[]) => void,
 ) => {
-  const proxy = await getOrCreateDockerMCPServerProxy();
   const user = await dbs.users.findOne({ id: user_id });
   if (!user) {
     throw new Error(`User with id ${user_id} not found`);
   }
+  if (args.networkMode === "host" && user.type !== USER_TYPES.ADMIN) {
+    throw new Error("Only admins can use host network mode");
+  }
+  const proxy = await getOrCreateDockerMCPServerProxy();
   const database_config = await dbs.database_configs.findOne({
     $existsJoined: { connections: { is_state_db: true } },
   });
@@ -66,6 +74,7 @@ export const runContainerWithProxyAccess = async (
         secret,
         user,
         timestamp: new Date(),
+        jobRunId,
       },
       (containerName) => {
         const argsWithEnv: typeof args = {
@@ -73,7 +82,7 @@ export const runContainerWithProxyAccess = async (
           environment: {
             ...npmVars,
             ...args.environment,
-            [DOCKER_MCP_ENDPOINT_ENV_VAR]:
+            [envNames.workflow.mcpEndpoint]:
               proxy.getBaseUrl(args.networkMode ?? "bridge") +
               "/mcp-proxy/" +
               secret,

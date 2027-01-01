@@ -1,12 +1,18 @@
+import { callBroker } from "../../DockerBroker/client";
+import { getDockerRuntime } from "../../dockerRuntime";
 import type { PROSTGLES_MCP_SERVERS_AND_TOOLS } from "@common/prostglesMcp";
 import type { JSONBTypeIfDefined } from "@src/McpHub/ProstglesMcpHub/ProstglesMCPServerTypes";
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
-import { dirname, join } from "path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "path";
 import type { CreateContainerParams } from "../ProstglesMcpHub/ProstglesMCPServers/Prostgles/schemas/getContainerToolSchemas";
 import { createBridgeInternalDockerNetwork } from "./createBridgeInternalDockerNetwork";
 import { executeDockerCommand, type ProcessLog } from "./executeDockerCommand";
-import { getDockerRunArgs, type LocalDockerParams } from "./getDockerRunArgs";
+import {
+  brokerSandboxLabel,
+  getDockerRunArgs,
+  type LocalDockerParams,
+} from "./getDockerRunArgs";
 
 type CreateContainerResult = JSONBTypeIfDefined<
   (typeof PROSTGLES_MCP_SERVERS_AND_TOOLS)["prostgles-ui"]["run_code_in_sandbox"]["outputSchema"]
@@ -24,28 +30,68 @@ export const createContainer = async (
   params: CreateContainerParamsWithBuildOptions,
   onLogs?: (logs: ProcessLog[]) => void,
 ): Promise<CreateContainerResult> => {
-  let localDir = "";
+  const { brokerSocket, cgroupParent, build, run } = getDockerRuntime();
+  if (brokerSocket) {
+    const { files, environment, networkMode, timeout, cpus, memory, volumes } =
+      params;
+    try {
+      return await callBroker(
+        "sandbox",
+        { files, environment, networkMode, timeout, cpus, memory, volumes },
+        params.signal,
+        onLogs,
+      );
+    } catch (error) {
+      if (!params.signal?.aborted) throw error;
+      return {
+        name,
+        state: "aborted",
+        command: "sandbox",
+        exitCode: -1,
+        buildDuration: -1,
+        runDuration: -1,
+        log: [],
+      };
+    }
+  }
+  const { files, signal } = params;
+  const dockerFileName = "Dockerfile";
+  const dockerFile = files[dockerFileName];
+  if (!dockerFile) {
+    throw new Error("Dockerfile is required in the files");
+  }
+  const normalizedDockerfile = dockerFile.trimStart().toUpperCase();
+  /*
+   * A BuildKit syntax directive can select a frontend that ignores --cgroup-parent,
+   * letting RUN steps bypass the shared memory limit. Requiring an instruction
+   * first rules out such directives. ARG can precede FROM to set the base image.
+   */
+  if (cgroupParent && !/^(FROM|ARG)[ \t]/.test(normalizedDockerfile)) {
+    throw new Error(
+      "Sandbox Dockerfiles with a cgroup must start with FROM or ARG. Remove leading comments and directives.",
+    );
+  }
+  if (normalizedDockerfile.includes("EXPOSE")) {
+    throw new Error("Dockerfile should not contain EXPOSE instruction");
+  }
+
+  const localDir = mkdtempSync(join(tmpdir(), "prostgles-build-"));
   try {
-    const { files, signal } = params;
-    localDir = join(tmpdir(), name);
-
-    mkdirSync(localDir, { recursive: true });
-    const dockerFileName = "Dockerfile";
-    const dockerFile = files[dockerFileName];
-    if (!dockerFile) {
-      throw new Error("Dockerfile is required in the files");
-    }
-    if (dockerFile.toLowerCase().includes("expose")) {
-      throw new Error("Dockerfile should not contain EXPOSE instruction");
-    }
-
-    for (const [name, content] of Object.entries(files)) {
-      const tempFile = join(localDir, name);
-      const dir = dirname(tempFile);
-      if (!existsSync(dir)) {
-        mkdirSync(dir, { recursive: true });
+    for (const [fileName, content] of Object.entries(files)) {
+      const tempFile = resolve(localDir, fileName);
+      const relativePath = relative(localDir, tempFile);
+      if (
+        !relativePath ||
+        (relativePath === dockerFileName && fileName !== dockerFileName) ||
+        isAbsolute(fileName) ||
+        isAbsolute(relativePath) ||
+        relativePath === ".." ||
+        relativePath.startsWith(".." + sep)
+      ) {
+        throw new Error("Sandbox files must be inside the build directory");
       }
-      writeFileSync(tempFile, content);
+      mkdirSync(dirname(tempFile), { recursive: true });
+      writeFileSync(tempFile, content, { flag: "wx" });
     }
 
     if (
@@ -56,7 +102,8 @@ export const createContainer = async (
     }
 
     const buildArgs = [
-      "build",
+      ...build,
+      ...(brokerSandboxLabel ? ["--pull", "--label", brokerSandboxLabel] : []),
       "-t",
       name,
       "-f",
@@ -77,7 +124,7 @@ export const createContainer = async (
     if (buildResult.exitCode !== 0) {
       return {
         name,
-        state: "build-error",
+        state: signal?.aborted ? "aborted" : "build-error",
         command: ["docker", ...buildArgs].join(" "),
         log: buildResult.log,
         buildDuration,
@@ -85,18 +132,17 @@ export const createContainer = async (
         exitCode: buildResult.exitCode,
       };
     }
-    const { runArgs, config } = getDockerRunArgs({
+    const { runArgs: containerArgs } = getDockerRunArgs({
       ...params,
       name,
     });
 
+    const runArgs = [...run, ...containerArgs];
     const runStartTime = Date.now();
     const runResult = await executeDockerCommand(
       runArgs,
       {
-        timeout: 30_000,
-        ...config,
-        ...params,
+        timeout: params.timeout ?? 30_000,
         signal,
       },
       onLogs,
@@ -111,15 +157,13 @@ export const createContainer = async (
     return {
       command: ["docker", ...runArgs].join(" "),
       state: runResult.state === "close" ? "finished" : runResult.state,
-      name: config.name,
+      name,
       log: runResult.log,
       exitCode: runResult.exitCode,
       runDuration: Date.now() - runStartTime,
-      buildDuration: Date.now() - startTime,
+      buildDuration,
     };
   } finally {
-    if (localDir) {
-      rmSync(localDir, { recursive: true });
-    }
+    rmSync(localDir, { recursive: true, force: true });
   }
 };

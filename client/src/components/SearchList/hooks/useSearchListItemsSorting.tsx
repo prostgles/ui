@@ -66,12 +66,9 @@ export const useSearchListItemsSorting = (
 
   const getFullItem = useCallback(
     (searchListItem: SearchListItem): ParsedListItem => {
+      const { ranking } = searchListItem;
       const match = getSearchListMatchAndHighlight({
         matchCase,
-        ranking:
-          typeof searchListItem.ranking === "function" ?
-            searchListItem.ranking(searchTerm)
-          : searchListItem.ranking,
         term: searchTerm,
         style: searchListItem.styles?.label,
         subLabelStyle: {
@@ -94,6 +91,10 @@ export const useSearchListItemsSorting = (
       return {
         ...searchListItem,
         ...match,
+        rank:
+          typeof ranking === "function" ? ranking(searchTerm)
+          : match.rank === Infinity ? Infinity
+          : (ranking ?? match.rank),
       };
     },
     [matchCase, searchTerm, styles],

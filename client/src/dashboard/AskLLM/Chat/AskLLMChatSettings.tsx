@@ -65,7 +65,6 @@ export const AskLLMChatSettings = (props: LLMChatOptionsProps) => {
           onClose={() => setAnchorEl(undefined)}
           anchorEl={chatRootDiv}
           positioning="right-panel"
-          clickCatchStyle={{ opacity: 1 }}
           title={t.AskLLMChatHeader["Chat settings"]}
           content={
             <FlexCol className="f-1 min-s-0">

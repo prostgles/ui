@@ -1,3 +1,4 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import React from "react";
 
 import { Select } from "@components/Select/Select";
@@ -33,7 +34,6 @@ export const ChatSpeechSetup = ({
       positioning="above-center"
       contentClassName="p-1 gap-1"
       anchorEl={anchorEl}
-      clickCatchStyle={{ opacity: 1 }}
     >
       <Select
         label={"Speech mode"}
@@ -43,13 +43,13 @@ export const ChatSpeechSetup = ({
         variant="button-group-vertical"
       />
       {speechToTextMode === "stt-local" &&
-        user?.type !== "admin" &&
+        user?.type !== USER_TYPES.ADMIN &&
         mustEnableTranscriptionService && (
           <ErrorComponent
             error={"Transcription service must be enabled by an admin user."}
           />
         )}
-      {speechToTextMode === "stt-local" && user?.type === "admin" && (
+      {speechToTextMode === "stt-local" && user?.type === USER_TYPES.ADMIN && (
         <Services
           showSpecificService={{
             color: mustEnableTranscriptionService ? "red" : undefined,

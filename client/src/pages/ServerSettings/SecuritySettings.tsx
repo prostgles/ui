@@ -112,11 +112,13 @@ export const SecuritySettings = ({
           hint={t.ServerSettings["Enter a value to see the allowed IP ranges"]}
           error={ipRanges?.error}
           rightIcons={
-            <Btn
-              title={t.ServerSettings["Add your current IP"]}
-              iconPath={mdiLaptop}
-              onClick={() => setCIDR(myIP.ip + "/128")}
-            ></Btn>
+            myIP.ip && (
+              <Btn
+                title={t.ServerSettings["Add your current IP"]}
+                iconPath={mdiLaptop}
+                onClick={() => setCIDR(myIP.ip)}
+              />
+            )
           }
         />
         {/* {myIP && <InfoRow className="" color="info" variant="naked">

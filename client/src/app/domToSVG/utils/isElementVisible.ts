@@ -85,32 +85,34 @@ export const isInParentViewport = (
   bbox: DOMRect,
 ): boolean => {
   const parent = element.parentElement;
-  if (!parent) return true;
+  if (!parent) {
+    return true;
+  }
   const parentHidesOverflow =
     includes(["hidden", "scroll", "auto"], getComputedStyle(parent).overflow) &&
     !includes(["absolute", "fixed"], getComputedStyle(element).position);
-  if (!parentHidesOverflow) {
-    const isVisible = isInViewport(bbox, {
-      x: 0,
-      y: 0,
-      right: window.innerWidth || document.documentElement.clientWidth,
-      bottom: window.innerHeight || document.documentElement.clientHeight,
-    });
-    // if (!isVisible) {
-    //   return Array.from(element.children).some((child) =>
-    //     isInParentViewport(child, child.getBoundingClientRect()),
-    //   );
-    // }
-    return isVisible;
+  const viewport =
+    parentHidesOverflow ?
+      parent.getBoundingClientRect()
+    : {
+        x: 0,
+        y: 0,
+        right: window.innerWidth || document.documentElement.clientWidth,
+        bottom: window.innerHeight || document.documentElement.clientHeight,
+      };
+  if (isInViewport(bbox, viewport)) {
+    return true;
   }
-  const parentBbox = parent.getBoundingClientRect();
-  const isVisible = isInViewport(bbox, parentBbox);
-  if (!isVisible) {
-    return Array.from(element.children).some((child) =>
-      isInParentViewport(child, child.getBoundingClientRect()),
-    );
+  /* PDF highlights overflow a zero-height portal below the page canvas. */
+  if (
+    !parentHidesOverflow &&
+    (bbox.height || getComputedStyle(element).overflow !== "visible")
+  ) {
+    return false;
   }
-  return true;
+  return Array.from(element.children).some((child) =>
+    isInParentViewport(child, child.getBoundingClientRect()),
+  );
 };
 
 const checkIfObscured = (

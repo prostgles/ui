@@ -38,7 +38,6 @@ export const MCPServersInstall = ({
         <PopupMenu
           title="MCP Server installation logs"
           positioning="center"
-          clickCatchStyle={{ opacity: 1 }}
           button={
             <Btn
               color={installLogData.install_error ? "danger" : undefined}

@@ -20,7 +20,7 @@ export const WebMcpConfig = ({ value: rawValue, onChange }: P) => {
   const { data } = useJSONBParsedData(rawValue, webMcpConfigSchema.access);
 
   const {
-    mode = "allow",
+    mode = webMcpConfigSchema.access.defaultValue.mode,
     urls = [],
     blockInternalSubnets = true,
     internalSubnets = [],
@@ -52,12 +52,12 @@ export const WebMcpConfig = ({ value: rawValue, onChange }: P) => {
       {mode !== "unrestricted" && (
         <>
           {urls.length ?
-            <div className="ta-start">URL patterns to {mode}:</div>
+            <div className="ta-start">Destination patterns to {mode}</div>
           : <InfoRow color="info">
               {mode === "allow" ?
                 "No URL patterns means nothing is allowed"
-              : "No URL patterns means any URL is allowed" +
-                (blockInternalSubnets && internalSubnets.length ?
+              : "HTTP and HTTPS URLs are allowed" +
+                (blockInternalSubnets || internalSubnets.length ?
                   ", except for blocked subnets"
                 : "")
               }
@@ -69,7 +69,7 @@ export const WebMcpConfig = ({ value: rawValue, onChange }: P) => {
               <FormField
                 key={index}
                 type="text"
-                placeholder="E.g.: https://*.gstatic.com/ or example.com or *.example.com"
+                placeholder="example.com, https://*.example.com or example.com:8080"
                 value={urlPattern}
                 onChange={(newPattern) => {
                   onPartialUpdate({
@@ -112,10 +112,10 @@ export const WebMcpConfig = ({ value: rawValue, onChange }: P) => {
             color="action"
             iconPath={mdiPlus}
           >
-            Add URL pattern
+            Add destination pattern
           </Btn>
           <SwitchToggle
-            label="Block internal subnets"
+            label="Block internal subnets (built-in list)"
             variant="row"
             checked={blockInternalSubnets}
             onChange={(blockInternalSubnets) => {
@@ -124,37 +124,34 @@ export const WebMcpConfig = ({ value: rawValue, onChange }: P) => {
               });
             }}
           />
-          {blockInternalSubnets && (
-            <CodeEditor
-              contentTop={
-                <div className="p-p5 bg-color-1 ta-start">
-                  Internal subnets (CIDR notation)
-                </div>
-              }
-              className="o-hidden"
-              language={{
-                lang: "json",
-                jsonSchemas: [
-                  {
-                    id: "prgl.internalSubnets",
-                    schema: {
-                      type: "array",
-                      items: {
-                        type: "string",
-                      },
+          <CodeEditor
+            contentTop={
+              <div className="p-p5 bg-color-1 ta-start">
+                Additional blocked subnets (CIDR notation)
+              </div>
+            }
+            className="o-hidden"
+            language={{
+              lang: "json",
+              jsonSchemas: [
+                {
+                  id: "prgl.internalSubnets",
+                  schema: {
+                    type: "array",
+                    items: {
+                      type: "string",
                     },
                   },
-                ],
-              }}
-              value={JSON.stringify(internalSubnets, null, 2)}
-              onChange={(newBlockedSubnets) => {
-                onPartialUpdate({
-                  blockInternalSubnets: true,
-                  internalSubnets: JSON.parse(newBlockedSubnets) as string[],
-                });
-              }}
-            />
-          )}
+                },
+              ],
+            }}
+            value={JSON.stringify(internalSubnets, null, 2)}
+            onChange={(newBlockedSubnets) => {
+              onPartialUpdate({
+                internalSubnets: JSON.parse(newBlockedSubnets) as string[],
+              });
+            }}
+          />
         </>
       )}
     </FlexCol>

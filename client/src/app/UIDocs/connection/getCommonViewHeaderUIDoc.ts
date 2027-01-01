@@ -27,6 +27,15 @@ export const getCommonViewHeaderUIDoc = (
             "Quick actions for the view, providing easy access to charting and joins.",
           children: (
             [
+              viewType === "table" ?
+                {
+                  selectorCommand: "dashboard.window.rowInsert",
+                  type: "popup",
+                  title: "Insert row",
+                  description: "Opens the form to add a row to the table.",
+                  children: [],
+                }
+              : undefined,
               viewType === "sql" ? undefined : (
                 {
                   selectorCommand: "dashboard.window.toggleFilterBar",

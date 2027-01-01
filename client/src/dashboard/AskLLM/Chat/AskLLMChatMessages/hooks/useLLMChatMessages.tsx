@@ -80,14 +80,8 @@ export const useLLMChatMessages = (props: P) => {
 
   const messages = useMemo(() => {
     const lastMessage = llmMessages?.at(-1);
-    const disabled_message =
+    const tokenLimitMessage =
       (
-        activeChat?.disabled_until &&
-        new Date(activeChat.disabled_until) > new Date() &&
-        activeChat.disabled_message
-      ) ?
-        activeChat.disabled_message
-      : (
         // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
         lastMessage?.meta?.finish_reason === "length" ||
         // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
@@ -135,12 +129,12 @@ export const useLLMChatMessages = (props: P) => {
           };
         })
       )).concat(
-      disabled_message ?
+      tokenLimitMessage ?
         [
           {
             id: "disabled-last",
             incoming: true,
-            message: disabled_message,
+            message: tokenLimitMessage,
             sender_id: "ai",
           },
         ]

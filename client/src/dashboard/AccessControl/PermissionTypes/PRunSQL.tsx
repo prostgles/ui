@@ -3,17 +3,15 @@ import { LabeledRow } from "@components/LabeledRow";
 import { SwitchToggle } from "@components/SwitchToggle";
 import { usePromise } from "prostgles-client";
 import React from "react";
-import { areEqual } from "../../../utils/utils";
 import type { DBPermissionEditorProps } from "./PCustomTables";
 
 export const PRunSQL = ({
   dbPermissions,
   onChange,
-  dbsConnection,
-  prgl: { connection, sql },
+  prgl: { sql },
 }: DBPermissionEditorProps<"Run SQL">) => {
   const roleInfo = usePromise(async () => {
-    return (await sql!(
+    return (await sql?.(
       `
       SELECT r.rolname, r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, r.rolcanlogin, r.rolconnlimit, r.rolvaliduntil, r.rolreplication, r.rolbypassrls
       FROM pg_catalog.pg_roles r
@@ -35,36 +33,19 @@ export const PRunSQL = ({
     };
   });
 
-  const superAccessToSameServerAsDBS = areEqual(connection, dbsConnection, [
-    "db_host",
-    "db_port",
-  ]);
-
   return (
     <>
       <div className="PRunSQL my-1 ws-pre flex-col">
         <div className="flex-col gap-p5  my-2d">
-          {roleInfo?.rolsuper && superAccessToSameServerAsDBS ?
-            <InfoRow color="warning">
-              This rule will allow <strong>superuser</strong> access to state
-              database server{" "}
-              <strong>
-                {dbsConnection.db_host}:{dbsConnection.db_port}
-              </strong>
-              <br></br>
-              <br></br>
-              User may update their privilege to the same level of access as a
-              type <strong>"admin"</strong> user
-            </InfoRow>
-          : roleInfo?.rolsuper ?
-            <InfoRow color="warning">
-              Superuser access (Bypasses all permission checks, except the right
-              to log in. This is a dangerous privilege and should not be used
-              carelessly)
-            </InfoRow>
-          : <LabeledRow label="PG Role Attributes" className="ws-wrap">
+          <InfoRow color="warning">
+            {roleInfo?.rolsuper &&
+              "This connection grants PostgreSQL superuser privileges. "}
+            Run SQL requires a separate PostgreSQL cluster from the state
+            database.
+          </InfoRow>
+          {!roleInfo?.rolsuper && (
+            <LabeledRow label="PG Role Attributes" className="ws-wrap">
               {[
-                roleInfo?.rolsuper && "Superuser",
                 roleInfo?.rolcreatedb && "CreateDB",
                 roleInfo?.rolcreaterole && "CreateRole",
                 roleInfo?.rolinherit && "Inherit",
@@ -74,7 +55,7 @@ export const PRunSQL = ({
                   "Valid Until" + roleInfo.rolvaliduntil.toISOString(),
               ].filter((v) => v)}
             </LabeledRow>
-          }
+          )}
         </div>
       </div>
       <SwitchToggle

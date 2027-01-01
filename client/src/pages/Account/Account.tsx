@@ -1,8 +1,8 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import { FlexRow } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
 import Tabs from "@components/Tabs";
 import { mdiAccount, mdiApplicationBracesOutline, mdiSecurity } from "@mdi/js";
-import type { DBHandlerClient } from "prostgles-client";
 import { getKeys } from "prostgles-types";
 import React from "react";
 import { useSearchParams } from "react-router";
@@ -24,13 +24,8 @@ export const Account = () => {
     is_state_db: true,
   });
 
-  const notAllowedBanner = (
-    <InfoRow>
-      <h2>Not allowed</h2>
-      <p>You are not allowed to access</p>
-    </InfoRow>
-  );
-  if (!user || user.type === "public") {
+  const notAllowedBanner = <InfoRow>Not allowed to access this page.</InfoRow>;
+  if (!user || user.type === USER_TYPES.PUBLIC) {
     return notAllowedBanner;
   }
 
@@ -111,7 +106,7 @@ export const Account = () => {
   return (
     <div className="Account f-1 flex-col w-full o-auto ai-center ">
       <div
-        className="flex-col f-1 min-h-0 pt-1 w-full"
+        className="flex-col f-1 min-h-0 w-full"
         style={{ maxWidth: "800px" }}
       >
         <Tabs

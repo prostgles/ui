@@ -5,13 +5,12 @@ import { Select } from "@components/Select/Select";
 import { mdiPencil, mdiPlus } from "@mdi/js";
 import { scaleLinear } from "d3";
 import type { GeoJsonLayer } from "deck.gl";
-import type { Feature } from "geojson";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { Prgl } from "src/App";
 import { isDefined } from "../../utils/utils";
 import { SmartForm } from "../SmartForm/SmartForm";
 import type { LayerTable, W_MapProps } from "../W_Map/W_Map";
-import type { GeoJSONFeature, GeoJsonLayerProps } from "./DeckGLMap";
+import type { GeoJsonLayerProps } from "./DeckGLMap";
 import type { DeckGlLibs, DeckWrapped } from "./DeckGLWrapped";
 import type { AllDrawModes } from "./mapDrawUtils";
 import { DrawModes, geometryToGeoEWKT } from "./mapDrawUtils";
@@ -19,17 +18,9 @@ import { DrawModes, geometryToGeoEWKT } from "./mapDrawUtils";
 export type DeckGLFeatureEditorProps = {
   deckW: DeckWrapped;
   edit: Pick<W_MapProps, "layerQueries"> &
-    Pick<Prgl, "db" | "tables" | "methods" | "theme" | "sql"> & {
-      feature:
-        | undefined
-        | (Feature & {
-            properties: GeoJSONFeature["properties"] & {
-              geomColumn: string;
-              tableName: string;
-            };
-          });
-      onStartEdit: VoidFunction;
-      onInsertOrUpdate: VoidFunction;
+    Pick<Prgl, "db" | "tables" | "methods" | "sql"> & {
+      onEditSelected: VoidFunction | undefined;
+      onInsert: VoidFunction;
     };
   onRenderLayer: (layer: GeoJsonLayer | undefined) => void;
   deckGlLibs: DeckGlLibs;
@@ -50,30 +41,26 @@ export const DeckGLFeatureEditor = ({
   deckGlLibs,
   deckW,
 }: DeckGLFeatureEditorProps) => {
-  const { db, tables, feature, layerQueries, methods, onInsertOrUpdate, sql } =
+  const { db, tables, onEditSelected, layerQueries, methods, onInsert, sql } =
     edit;
 
   const [editMode, setEditMode] = useState<{
     modeKey: keyof AllDrawModes;
     geometry: DrawnShape | undefined;
-    initialGeometry: Feature["geometry"] | undefined;
-    tableName: string;
-    geomColumn: string;
-    $rowhash: string | undefined;
+    layer: LayerTable;
     finished?: boolean;
     error?: any;
   }>();
   const modeKey = editMode?.modeKey ?? "ViewMode";
-  const isUpdate = !!editMode?.$rowhash;
 
   const clearEditMode = useCallback(
     (dataWasEdited = false) => {
       setEditMode(undefined);
       if (dataWasEdited) {
-        onInsertOrUpdate();
+        onInsert();
       }
     },
-    [onInsertOrUpdate, setEditMode],
+    [onInsert, setEditMode],
   );
 
   const defaultData = useMemo(
@@ -81,7 +68,7 @@ export const DeckGLFeatureEditor = ({
       !editMode?.geometry ?
         undefined
       : {
-          [editMode.geomColumn]: geometryToGeoEWKT(editMode.geometry),
+          [editMode.layer.geomColumn]: geometryToGeoEWKT(editMode.geometry),
         },
     [editMode],
   );
@@ -97,15 +84,8 @@ export const DeckGLFeatureEditor = ({
       }
       if (insert && defaultData) {
         try {
-          if (isUpdate) {
-            await db[editMode.tableName]!.update!(
-              { $rowhash: editMode.$rowhash },
-              defaultData,
-            );
-          } else {
-            await db[editMode.tableName]!.insert!(defaultData);
-          }
-          onInsertOrUpdate();
+          await db[editMode.layer.tableName]!.insert!(defaultData);
+          onInsert();
           setEditMode(undefined);
         } catch (error) {
           setEditMode({ ...editMode, error, finished: true });
@@ -114,16 +94,7 @@ export const DeckGLFeatureEditor = ({
         setEditMode({ ...editMode, finished: true });
       }
     },
-    [
-      editMode,
-      defaultData,
-      isUpdate,
-      db,
-      onInsertOrUpdate,
-      deckGlLibs,
-      onRenderLayer,
-      deckW,
-    ],
+    [editMode, defaultData, db, onInsert, deckGlLibs, onRenderLayer, deckW],
   );
   const renderShapes = useCallback(
     (cursorCoords: [number, number] | undefined) => {
@@ -288,44 +259,21 @@ export const DeckGLFeatureEditor = ({
     renderShapes(undefined);
   }, [editMode?.geometry, renderShapes]);
 
-  const wasUpdated = useMemo(() => {
-    return (
-      (isUpdate &&
-        JSON.stringify(editMode.initialGeometry) !==
-          JSON.stringify(editMode.geometry)) ||
-      editMode?.geometry
-    );
-  }, [editMode?.geometry, editMode?.initialGeometry, isUpdate]);
-
-  const layerTables: LayerTable[] = (
-    layerQueries?.filter((l) => "tableName" in l) as LayerTable[]
-  )
-    .map((l) => ({ ...l, rootTable: l.path?.at(-1) ?? l.tableName }))
-    .filter((l) => db[l.tableName]?.update);
+  const insertLayers = (layerQueries ?? []).filter(
+    (layer): layer is LayerTable =>
+      layer.type === "table" && !!db[layer.tableName]?.insert,
+  );
 
   const closeEditMode = useCallback(() => {
     clearEditMode(true);
   }, [clearEditMode]);
-
-  const editModeFilter = useMemo(() => {
-    const filter =
-      editMode?.$rowhash ?
-        [{ fieldName: "$rowhash", value: editMode.$rowhash }]
-      : undefined;
-    return filter;
-  }, [editMode?.$rowhash]);
-
-  if (!layerTables.length) {
-    return null;
-  }
 
   if (editMode) {
     if (editMode.finished && editMode.geometry) {
       return (
         <SmartForm
           asPopup={true}
-          tableName={editMode.tableName}
-          rowFilter={editModeFilter}
+          tableName={editMode.layer.tableName}
           sql={sql}
           db={db}
           tables={tables}
@@ -382,55 +330,35 @@ export const DeckGLFeatureEditor = ({
             >
               Cancel
             </Btn>
-            {wasUpdated && (
-              <>
-                <Btn
-                  variant="filled"
-                  color="action"
-                  onClick={() => finishEditMode()}
-                >
-                  Done
-                </Btn>
-                <Btn
-                  variant="filled"
-                  color="action"
-                  onClick={() => finishEditMode(true)}
-                >
-                  Done and {isUpdate ? "update" : "insert"}
-                </Btn>
-                {layerTables.length > 1 && (
-                  <Select
-                    value={editMode.tableName}
-                    fullOptions={layerTables.map((l) => ({ key: l.tableName }))}
-                    onChange={(tableName) =>
-                      setEditMode({ ...editMode, tableName })
-                    }
-                    btnProps={{
-                      className: "shadow",
-                    }}
-                  />
-                )}
-              </>
-            )}
-            {isUpdate && (
-              <Btn
-                className="ml-auto"
-                variant="faded"
-                color="danger"
-                onClick={async () => {
-                  try {
-                    await db[editMode.tableName]?.delete!({
-                      $rowhash: editMode.$rowhash,
-                    });
-                    setEditMode(undefined);
-                    onInsertOrUpdate();
-                  } catch (error) {
-                    setEditMode({ ...editMode, error });
-                  }
+            <Btn
+              variant="filled"
+              color="action"
+              onClick={() => finishEditMode()}
+            >
+              Done
+            </Btn>
+            <Btn
+              variant="filled"
+              color="action"
+              onClick={() => finishEditMode(true)}
+            >
+              Done and insert
+            </Btn>
+            {insertLayers.length > 1 && (
+              <Select
+                value={editMode.layer._id}
+                fullOptions={insertLayers.map((layer) => ({
+                  key: layer._id,
+                  label: `${layer.tableName}.${layer.geomColumn}`,
+                }))}
+                onChange={(id) => {
+                  const layer = insertLayers.find((layer) => layer._id === id);
+                  if (layer) setEditMode({ ...editMode, layer });
                 }}
-              >
-                Delete
-              </Btn>
+                btnProps={{
+                  className: "shadow",
+                }}
+              />
             )}
           </div>
         }
@@ -439,8 +367,7 @@ export const DeckGLFeatureEditor = ({
     );
   }
 
-  const firstTable = layerTables[0];
-  if (edit.feature) {
+  if (onEditSelected) {
     return (
       <>
         <Btn
@@ -449,32 +376,7 @@ export const DeckGLFeatureEditor = ({
           variant="filled"
           size="small"
           title={"Edit selected feature"}
-          onClick={() => {
-            if (feature) {
-              const { geomColumn, tableName, $rowhash } = feature.properties;
-              const supportedGeometryTypes = [
-                "Point",
-                "LineString",
-                "Polygon",
-              ] satisfies DrawnShape["type"][];
-              if (
-                !supportedGeometryTypes.includes(feature.geometry.type as any)
-              ) {
-                alert(
-                  `Unsopperted geometry type: ${feature.geometry.type}. Supported geometries: ${supportedGeometryTypes}`,
-                );
-                return;
-              }
-              setEditMode({
-                tableName,
-                geomColumn,
-                geometry: feature.geometry as any,
-                modeKey: "ModifyMode",
-                $rowhash,
-                initialGeometry: feature.geometry,
-              });
-            }
-          }}
+          onClick={onEditSelected}
         >
           Edit feature
         </Btn>
@@ -482,7 +384,8 @@ export const DeckGLFeatureEditor = ({
     );
   }
 
-  if (firstTable) {
+  const [firstLayer] = insertLayers;
+  if (firstLayer) {
     return (
       <Select
         data-command="DeckGLFeatureEditor"
@@ -499,11 +402,8 @@ export const DeckGLFeatureEditor = ({
         value={modeKey}
         onChange={(modeKey) => {
           setEditMode({
-            $rowhash: undefined,
-            initialGeometry: undefined,
             error: undefined,
-            tableName: firstTable.tableName,
-            geomColumn: firstTable.geomColumn,
+            layer: firstLayer,
             modeKey,
             geometry: undefined,
           });
@@ -519,7 +419,7 @@ export const DeckGLFeatureEditor = ({
     );
   }
 
-  return <>Something went wrong</>;
+  return null;
 };
 
 type GetDrawnLayerArgs = {

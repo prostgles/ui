@@ -8,7 +8,7 @@ import type { AppContextProps, Prgl } from "../../App";
 import type { DBSSchema } from "@common/publishUtils";
 import type { SQLHandler } from "prostgles-client";
 import type { ClientFunctionHandler } from "prostgles-client/dist/getMethods";
-import { useParams, useSearchParams } from "react-router";
+import { useSearchParams } from "react-router";
 import type { DBSchemaTableWJoins } from "src/dashboard/Dashboard/dashboardUtils";
 import { ConnectionConfig } from "../../dashboard/ConnectionConfig/ConnectionConfig";
 import { PrglProvider } from "./PrglContextProvider";
@@ -18,7 +18,9 @@ import { useProjectDb } from "./useProjectDb";
 export type Connections = DBSSchema["connections"];
 export type ProjectProps = {
   prglState: AppContextProps;
-  showConnectionConfig?: boolean;
+  showConnectionConfig: boolean;
+  connection: Connections;
+  databaseId: number;
 };
 
 export type FullExtraProps = AppContextProps & {
@@ -32,12 +34,8 @@ export type FullExtraProps = AppContextProps & {
 export const ProjectConnection = (props: ProjectProps) => {
   const [sParams] = useSearchParams();
   const workspaceId = sParams.get("workspaceId") ?? undefined;
-  const params = useParams();
-  const { prglState, showConnectionConfig } = props;
-  const projectDb = useProjectDb({
-    prglState,
-    connId: params.connectionId,
-  });
+  const { prglState, showConnectionConfig, connection } = props;
+  const projectDb = useProjectDb(props);
 
   if (projectDb.state === "loading") {
     return (
@@ -62,9 +60,7 @@ export const ProjectConnection = (props: ProjectProps) => {
     ...projectDb,
   };
 
-  const connectionId = params.connectionId;
-  const { connection } = projectDb;
-  if (showConnectionConfig && connectionId) {
+  if (showConnectionConfig) {
     return (
       <PrglProvider prgl={prgl}>
         <ConnectionConfig connection={connection} />
@@ -86,7 +82,7 @@ export const ProjectConnection = (props: ProjectProps) => {
       >
         <PrglProvider prgl={prgl}>
           <Dashboard
-            key={workspaceId}
+            key={connection.id}
             workspaceId={workspaceId}
             onLoaded={() => {}}
           />

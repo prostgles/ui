@@ -7,15 +7,12 @@ import { CodeEditor } from "../CodeEditor/CodeEditor";
 export const RenderBackupLogs = ({
   logs,
   completed,
-  // type,
 }: {
   logs: string;
   completed: boolean;
-  // type: "restore" | "dump";
 }) => (
   <PopupMenu
     showFullscreenToggle={{}}
-    clickCatchStyle={{ opacity: 1 }}
     title="Logs"
     data-command="BackupLogs"
     button={
@@ -25,7 +22,7 @@ export const RenderBackupLogs = ({
           {completed ?
             "..."
           : sliceText(
-              (logs || "").split("\n").at(-1)!.slice(15).split(":")[1] ?? "",
+              logs.split("\n").at(-1)!.slice(15).split(":")[1] ?? "",
               40,
               "...",
             )

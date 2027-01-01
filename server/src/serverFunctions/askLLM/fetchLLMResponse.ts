@@ -7,14 +7,16 @@ import {
   type LLMParsedResponse,
 } from "./parseLLMResponseObject";
 import { readFetchStream } from "./readFetchStream";
+import { parseOpenAIResponse, type OpenAIResponse } from "./openAIResponses";
 export type LLMMessageWithRole = {
   role: "system" | "user" | "assistant" | "model";
   content: DBSSchema["llm_messages"]["message"];
+  openAIOutput?: OpenAIResponse["output"];
 };
 export type FetchLLMResponseArgs = {
   llm_chat: Pick<
     DBSSchema["llm_chats"],
-    "extra_body" | "extra_headers" | "options"
+    "extra_body" | "extra_headers" | "options" | "agent_info"
   >;
   llm_model: DBSSchema["llm_models"];
   llm_provider: DBSSchema["llm_providers"];
@@ -32,17 +34,9 @@ export const fetchLLMResponse = async (
   const model = llm_model.name;
   const provider = llm_provider.id;
   const { api_key } = llm_credential;
-  const { body, headers } = getLLMRequestBody(args);
-  const api_url = llm_provider.api_url
-    .replace("$KEY", api_key)
-    .replace("$MODEL", model);
-  if (api_url === "http://localhost:3004/mocked-llm") {
-    return {
-      content: [{ type: "text", text: "Mocked response" }],
-      cost: 0,
-      total_tokens: 0,
-    };
-  }
+  const { body, headers, apiUrl, usesOpenAIResponses } =
+    getLLMRequestBody(args);
+  const api_url = apiUrl.replace("$KEY", api_key).replace("$MODEL", model);
 
   const res = await fetch(api_url, {
     method: "POST",
@@ -79,13 +73,16 @@ export const fetchLLMResponse = async (
     );
   }
 
-  if ("error" in responseData) {
+  if (responseData.error != null) {
     throw new Error(
       `Error response from LLM: ${JSON.stringify(responseData)} statusText:${responseClone.statusText}`,
     );
   }
 
   try {
+    if (usesOpenAIResponses) {
+      return parseOpenAIResponse(responseData as OpenAIResponse, llm_model);
+    }
     return parseLLMResponseObject({
       provider,
       responseData,

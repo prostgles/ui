@@ -1,6 +1,21 @@
 import { DBSSchema } from "./publishUtils";
 
+export const DEFAULT_AGENT_TIMEOUT_MS = 120_000;
+
+export const llmModelKey = [
+  "name",
+  "provider_id",
+] satisfies (keyof DBSSchema["llm_models"])[];
+
 export type LLMMessage = DBSSchema["llm_messages"];
+
+export const getFinishedAgentMessage = ({
+  agent_info,
+  status,
+}: Pick<DBSSchema["llm_chats"], "agent_info" | "status">) =>
+  agent_info?.type === "agent" && status && status.state !== "loading" ?
+    "This agent has already stopped"
+  : undefined;
 
 export const getLLMMessageText = ({
   message,

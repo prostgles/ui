@@ -1,10 +1,20 @@
-import type { TableConfig } from "prostgles-server/dist/TableConfig/TableConfig";
-import type { JSONB } from "prostgles-types";
+import type { TableConfig } from "prostgles-server";
+import { getKeys, type JSONB } from "prostgles-types";
+import { documentsServiceInputSchemaMcpOptions } from "@common/mcp/documentsServiceInputSchema";
 import { DUMP_OPTIONS_SCHEMA } from "./tableConfigBackups";
 import { OAuthProviderOptions } from "@common/OAuthUtils";
+import { MANAGED_USER_TYPES } from "@common/authTypesAndConstants";
+import type { DBSSchema } from "@common/publishUtils";
 
 export const UNIQUE_DB_COLS = ["db_name", "db_host", "db_port"] as const;
 const UNIQUE_DB_FIELDLIST = UNIQUE_DB_COLS.join(", ");
+
+export const SHARED_LOGIN_DEFAULTS = {
+  auth_providers: null,
+  login_rate_limit: { maxAttemptsPerHour: 5, groupBy: "ip" },
+  login_rate_limit_enabled: true,
+} satisfies Partial<DBSSchema["database_configs"]>;
+export const SHARED_LOGIN_FIELDS = getKeys(SHARED_LOGIN_DEFAULTS);
 
 const commonAuthSchema = {
   enabled: { type: "boolean", optional: true },
@@ -14,7 +24,7 @@ const commonAuthSchema = {
 
 const EmailTemplateConfig = {
   title:
-    "Email template used for sending auth emails. Must contain placeholders for the url: ${url}",
+    "The email body must include {{url}}. Password verification also requires {{code}} in the body.",
   type: {
     from: "string",
     subject: "string",
@@ -33,7 +43,7 @@ export const FILE_TABLE_CONFIG_SCHEMA = {
       },
     ],
   },
-  referencedTables: { type: "any", optional: true },
+  referencedTables: { record: { values: "any" }, optional: true },
   delayedDelete: {
     optional: true,
     type: {
@@ -42,10 +52,23 @@ export const FILE_TABLE_CONFIG_SCHEMA = {
        */
       deleteAfterNDays: { type: "number" },
       /**
-       * How freuquently the files will be checked for deletion delay
+       * How frequently the files will be checked for deletion delay
        */
       checkIntervalHours: { type: "number", optional: true },
     },
+  },
+  annotationsTable: { type: "string", optional: true },
+  extractText: { type: "boolean", optional: true },
+  extractTextOptions: {
+    type: documentsServiceInputSchemaMcpOptions,
+    optional: true,
+  },
+  versioning: {
+    type: {
+      tableName: { type: "string", optional: true },
+      maxVersions: { type: "integer", optional: true },
+    },
+    optional: true,
   },
 } as const satisfies JSONB.ObjectType["type"];
 
@@ -129,7 +152,16 @@ const tableConfigSchema: JSONB.JSONBSchema = {
                           },
                           {
                             type: {
-                              enum: ["Lookup", "Lookup[]"],
+                              enum: [
+                                "RowLookup",
+                                "RowLookup[]",
+                                "ValueLookup",
+                                "ValueLookup[]",
+                                "TableLookup",
+                                "TableLookup[]",
+                                "ColumnLookup",
+                                "ColumnLookup[]",
+                              ],
                             },
                             optional: { type: "boolean", optional: true },
                             description: { type: "string", optional: true },
@@ -188,32 +220,6 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         sqlDefinition: "BOOLEAN",
         info: {
           hint: `If true then Table configurations will not be executed`,
-        },
-      },
-      table_schema_positions: {
-        nullable: true,
-        jsonbSchema: {
-          record: {
-            partial: true,
-            values: {
-              type: {
-                x: "number",
-                y: "number",
-              },
-            },
-          },
-        },
-      },
-      table_schema_transform: {
-        nullable: true,
-        jsonbSchemaType: {
-          translate: {
-            type: {
-              x: "number",
-              y: "number",
-            },
-          },
-          scale: "number",
         },
       },
       file_table_config: {
@@ -489,17 +495,14 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         },
       },
       login_rate_limit_enabled: {
-        sqlDefinition: `BOOLEAN NOT NULL DEFAULT TRUE`,
+        sqlDefinition: `BOOLEAN NOT NULL DEFAULT ${SHARED_LOGIN_DEFAULTS.login_rate_limit_enabled}`,
         info: {
           hint: "If enabled then each client defined by <groupBy> that fails <maxAttemptsPerHour> in an hour will not be able to login for the rest of the hour",
         },
         label: "Enable failed login rate limit",
       },
       login_rate_limit: {
-        defaultValue: {
-          maxAttemptsPerHour: 5,
-          groupBy: "ip",
-        },
+        defaultValue: SHARED_LOGIN_DEFAULTS.login_rate_limit,
         jsonbSchemaType: {
           maxAttemptsPerHour: {
             type: "integer",
@@ -534,7 +537,11 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         info: {
           hint: "User type assigned to new users. Defaults to 'default'",
         },
-        sqlDefinition: `TEXT REFERENCES user_types`,
+        sqlDefinition: `TEXT REFERENCES user_types CHECK (auth_created_user_type NOT IN (${MANAGED_USER_TYPES.filter(
+          (type) => type !== "default",
+        )
+          .map((type) => `'${type}'`)
+          .join(", ")}))`,
       },
       auth_providers: {
         info: {
@@ -543,12 +550,19 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         nullable: true,
         jsonbSchemaType: {
           website_url: { type: "string", title: "Website URL" },
+          signupMode: { enum: ["public", "invitationOnly"] },
           email: {
             optional: true,
             oneOfType: [
               {
-                signupType: { enum: ["withMagicLink"] },
+                emailLoginType: { enum: ["withMagicLink"] },
                 enabled: { type: "boolean", optional: true },
+                allowInvites: {
+                  type: "boolean",
+                  optional: true,
+                  description:
+                    "Allow creating and resending invitations. Defaults to false.",
+                },
                 smtp: SMTPConfig,
                 emailTemplate: EmailTemplateConfig,
                 emailConfirmationEnabled: {
@@ -558,8 +572,14 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
                 },
               },
               {
-                signupType: { enum: ["withPassword"] },
+                emailLoginType: { enum: ["withPassword"] },
                 enabled: { type: "boolean", optional: true },
+                allowInvites: {
+                  type: "boolean",
+                  optional: true,
+                  description:
+                    "Allow creating and resending invitations. Defaults to false.",
+                },
                 minPasswordLength: {
                   optional: true,
                   type: "integer",
@@ -672,6 +692,58 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         sqlDefinition: `BOOLEAN NOT NULL DEFAULT FALSE`,
         info: {
           hint: "If true then all environment variables will be passed to the server side function nodejs. Use at your own risk",
+        },
+      },
+
+      config_sync: {
+        nullable: true,
+        jsonbSchemaType: {
+          configPath: "string",
+          type: { enum: ["sample-schema", "cli"] },
+          managedLoginFields: {
+            type: "string[]",
+            allowedValues: SHARED_LOGIN_FIELDS,
+            optional: true,
+          },
+          toggleableProperties: {
+            record: {
+              partial: true,
+              keysEnum: ["tableConfig", "functions", "onMount"],
+              values: { enum: [1] },
+            },
+          },
+          lastSynced: "Date",
+        },
+      },
+    },
+  },
+  schema_diagrams: {
+    columns: {
+      database_id: `INTEGER PRIMARY KEY REFERENCES database_configs(id) ON DELETE CASCADE`,
+      positions: {
+        nullable: true,
+        jsonbSchema: {
+          record: {
+            partial: true,
+            values: {
+              type: {
+                x: "number",
+                y: "number",
+              },
+            },
+          },
+        },
+      },
+      transform: {
+        nullable: true,
+        jsonbSchemaType: {
+          translate: {
+            type: {
+              x: "number",
+              y: "number",
+            },
+          },
+          scale: "number",
         },
       },
     },

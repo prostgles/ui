@@ -34,7 +34,8 @@ type SpeechRecorderCallbacks = {
 };
 
 const MIME_TYPE =
-  MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ?
+  typeof MediaRecorder === "undefined" ? ""
+  : MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ?
     "audio/webm;codecs=opus"
   : MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm"
   : "audio/mp4";
@@ -73,6 +74,9 @@ export class SpeechRecorder {
     this.reset();
 
     try {
+      if (typeof MediaRecorder === "undefined") {
+        throw new Error("Audio recording is not supported by this browser");
+      }
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: {
           echoCancellation: true,

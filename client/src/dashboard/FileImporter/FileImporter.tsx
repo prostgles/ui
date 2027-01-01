@@ -350,7 +350,6 @@ export class FileImporter extends RTComp<FileImporterProps, FileImporterState> {
           : `Import ${selectedFile.file.name}`
         }
         onClose={this.cancel}
-        clickCatchStyle={{ opacity: 1 }}
         positioning="center"
         contentClassName="p-1"
         footer={

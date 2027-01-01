@@ -1,10 +1,14 @@
+import { getFinishedAgentMessage } from "@common/llmUtils";
 import type { DBSSchema } from "@common/publishUtils";
 import type { DBS } from "@src/index";
 import type { AuthClientRequest } from "prostgles-server";
-import { runApprovedTools } from "../askLLM/runApprovedTools/runApprovedTools";
+import {
+  getAgentErrorMessage,
+  setAgentFailureIfRunning,
+} from "../askLLM/agentFailure";
+import { getChatAborter } from "../askLLM/askLLM";
 import { getLLMToolsAllowedInThisChat } from "../askLLM/getLLMToolsAllowedInThisChat";
-import { filterArr } from "@common/llmUtils";
-import { getChatAborter, type AskLLMArgs } from "../askLLM/askLLM";
+import { runApprovedTools } from "../askLLM/runApprovedTools/runApprovedTools";
 
 export const approveToolUse = async (
   {
@@ -20,14 +24,10 @@ export const approveToolUse = async (
     user,
     dbo: dbs,
     clientReq,
-    accessRules,
-    allowedLLMCreds,
   }: {
-    user: DBSSchema["users"];
+    user: Pick<DBSSchema["users"], "id" | "type">;
     dbo: DBS;
     clientReq: AuthClientRequest;
-    accessRules: AskLLMArgs["accessRules"];
-    allowedLLMCreds: AskLLMArgs["allowedLLMCreds"];
   },
 ) => {
   const toolUseRequest = await dbs.mcp_tool_approval_requests.findOne({
@@ -42,10 +42,11 @@ export const approveToolUse = async (
     user_id: user.id,
   });
   if (!chat) throw "Chat not found";
-  const connectionId = chat.connection_id;
-  if (!connectionId) throw "Chat connection_id not found";
+  const finishedMessage = getFinishedAgentMessage(chat);
+  if (finishedMessage) throw new Error(finishedMessage);
+  const aborter = getChatAborter(chat.id);
   const updatedRows = await dbs.mcp_tool_approval_requests.update(
-    { id },
+    { id, response: null },
     {
       response,
       updated: new Date(),
@@ -65,6 +66,8 @@ export const approveToolUse = async (
           message_id: toolUseRequest.message_id,
           server_name: toolUseRequest.server_name,
           tool_name: toolUseRequest.tool_name,
+          server_config_id: toolUseRequest.server_config_id,
+          response: null,
         },
         {
           response,
@@ -73,19 +76,12 @@ export const approveToolUse = async (
       );
     }
 
-    const tool = await dbs.mcp_server_tools.findOne({
-      server_name: toolUseRequest.server_name,
-      name: toolUseRequest.tool_name,
-    });
-    if (!tool) {
-      throw new Error(
-        `Tool not found for server ${toolUseRequest.server_name} and tool name ${toolUseRequest.tool_name}`,
-      );
-    }
     await dbs.llm_chats_allowed_mcp_tools.update(
       {
         chat_id: chat.id,
-        tool_id: tool.id,
+        server_config_id: toolUseRequest.server_config_id,
+        server_name: toolUseRequest.server_name,
+        tool_name: toolUseRequest.tool_name,
       },
       {
         auto_approve: true,
@@ -107,40 +103,32 @@ export const approveToolUse = async (
     toolUseRequest.source.type === "chat" &&
     toolResponsesForMessage?.length === toolUseRequest.source.responseCount
   ) {
-    const lastMessage = await dbs.llm_messages.findOne({
-      id: toolUseRequest.message_id,
-    });
-    if (!lastMessage) {
-      throw new Error("Last message not found for tool use approval");
-    }
-    const toolUseMessages = filterArr(lastMessage.message, {
-      type: "tool_use",
-    } as const);
-    const toolsWithInfo = await getLLMToolsAllowedInThisChat({
-      userType: user.type,
-      dbs,
-      chat,
-      clientReq,
-    });
-    const aborter = getChatAborter(chat.id);
-    return runApprovedTools({
-      allowedTools: toolsWithInfo,
-      args: {
-        user,
-        chatId: chat.id,
-        clientReq,
+    try {
+      const toolsWithInfo = await getLLMToolsAllowedInThisChat({
         dbs,
-        schema,
-        accessRules,
-        allowedLLMCreds,
-        connectionId,
-      },
-      chat,
-      toolUseRequestMessages: toolUseMessages,
-      userApprovals: toolResponsesForMessage,
-      aborter,
-      clientReq,
-      messageId: lastMessage.id,
-    });
+        chat,
+      });
+      await runApprovedTools({
+        allowedTools: toolsWithInfo,
+        args: {
+          user,
+          chatId: chat.id,
+          clientReq,
+          dbs,
+          schema,
+          connectionId: chat.connection_id,
+        },
+        chat,
+        userApprovals: toolResponsesForMessage,
+        aborter,
+        clientReq,
+        messageId: toolUseRequest.message_id,
+      });
+    } catch (error) {
+      if (chat.agent_info?.type === "agent") {
+        await setAgentFailureIfRunning(dbs, chat, getAgentErrorMessage(error));
+      }
+      throw error;
+    }
   }
 };

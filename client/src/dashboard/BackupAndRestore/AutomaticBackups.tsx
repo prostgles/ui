@@ -93,7 +93,6 @@ export const AutomaticBackups = ({
           : `Enable automatic backups`}
         </Btn>
       }
-      clickCatchStyle={{ opacity: 1 }}
       positioning="beneath-left"
       footerButtons={(_popupClose) => [
         { label: "Close", onClickClose: true },

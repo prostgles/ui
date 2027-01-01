@@ -26,6 +26,7 @@ export const getSmartFormFieldRightButtons = ({
         title={showDateInput.value ? "Edit as text" : "Edit with picker"}
         iconPath={showDateInput.value ? mdiFormatText : mdiCalendar}
         className="h-full"
+        style={{ minHeight: 0, border: 0 }}
         onClick={() => showDateInput.onChange(!showDateInput.value)}
       />
     );

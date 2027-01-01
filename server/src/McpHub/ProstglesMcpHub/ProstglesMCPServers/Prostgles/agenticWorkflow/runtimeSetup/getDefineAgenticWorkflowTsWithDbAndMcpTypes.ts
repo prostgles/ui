@@ -1,3 +1,4 @@
+import { workflowEnvNames } from "../runtimeSdk/workflowEnvNames";
 import type { DBS } from "@src/index";
 import { getToolTypescriptSchemas } from "./getToolTypescriptSchemas";
 import { END_OF_SCHEMA_PLACEHOLDER } from "../runtimeSdk/defineAgenticWorkflow";
@@ -6,6 +7,7 @@ import { isDefined } from "prostgles-types";
 import { join } from "path";
 import { connectionManager } from "@src/index";
 import { statePrgl } from "@src/init/startProstgles";
+import { WORKFLOW_SDK_FILE_NAME } from "../runtimeSdk/workflowConstants";
 
 const defineAgenticWorkflowDirectory = join(
   __dirname,
@@ -40,9 +42,7 @@ export const allFilesInDirectory = new Map(
     .filter(isDefined),
 );
 
-const defineAgenticWorkflowTs = allFilesInDirectory.get(
-  "defineAgenticWorkflow.ts",
-);
+const defineAgenticWorkflowTs = allFilesInDirectory.get(WORKFLOW_SDK_FILE_NAME);
 export const defineAgenticWorkflowHandlersTs = allFilesInDirectory.get(
   "defineAgenticWorkflowHandlers.ts",
 );
@@ -62,10 +62,12 @@ if (
 export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
   dbs,
   purpose,
+  userId,
   dbGeneratedSchema,
 }: {
   dbs: DBS;
   purpose: "runtime" | "agent-prompt";
+  userId: string | undefined;
   dbGeneratedSchema: string | undefined;
 }) => {
   const defineAgenticWorkflowTsContent =
@@ -74,7 +76,7 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
     : defineAgenticWorkflowTs;
   const mcpServerToolDefinitions =
     purpose === "agent-prompt" ? undefined : (
-      await getToolTypescriptSchemas(dbs, "*", "compact")
+      await getToolTypescriptSchemas(dbs, "*", "workflow", "compact", userId)
     );
 
   const startOfReplace = defineAgenticWorkflowTsContent.indexOf(
@@ -95,10 +97,12 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
 
   if (!mcpServerToolDefinitions) {
     return (
-      defineAgenticWorkflowTs.slice(
+      defineAgenticWorkflowTsContent.slice(
         0,
-        defineAgenticWorkflowTs.indexOf("// type McpServerToolDefinitions ="),
-      ) + defineAgenticWorkflowTs.slice(endOfReplace)
+        defineAgenticWorkflowTsContent.indexOf(
+          "// type McpServerToolDefinitions =",
+        ),
+      ) + defineAgenticWorkflowTsContent.slice(endOfReplace)
     );
   }
 
@@ -117,9 +121,9 @@ export const getDefineAgenticWorkflowTsWithDbAndMcpTypes = async ({
   ].join("\n");
 
   const result =
-    defineAgenticWorkflowTs.slice(0, startOfReplace) +
+    defineAgenticWorkflowTsContent.slice(0, startOfReplace) +
     McpTypes +
-    defineAgenticWorkflowTs.slice(endOfReplace);
+    defineAgenticWorkflowTsContent.slice(endOfReplace);
 
   const startOfDbSchemaReplace = result.lastIndexOf(
     "export type DBGeneratedSchema =",
@@ -152,12 +156,17 @@ export type TableSchemaOpts =
     }
   | { type: "generic" };
 
-export const getAgenticWorkflowFiles = async (
-  dbs: DBS,
-  purpose: "runtime" | "agent-prompt",
-  connection_id: string,
-  tableSchemaOpts: TableSchemaOpts,
-) => {
+export const getAgenticWorkflowFiles = async ({
+  dbs,
+  userId,
+  connection_id,
+  tableSchemaOpts,
+}: {
+  dbs: DBS;
+  userId: string | undefined;
+  connection_id: string;
+  tableSchemaOpts: TableSchemaOpts;
+}) => {
   const stateDb = connectionManager.connections?.find(
     (c) => c.id === connection_id && c.is_state_db,
   );
@@ -176,12 +185,15 @@ export const getAgenticWorkflowFiles = async (
   const defineAgenticWorkflowTsWithSchemas =
     await getDefineAgenticWorkflowTsWithDbAndMcpTypes({
       dbs,
-      purpose,
+      purpose: "runtime",
+      userId,
       dbGeneratedSchema: dbSchema,
     });
   return {
     ...Object.fromEntries(allFilesInDirectory),
-    "defineAgenticWorkflow.ts": defineAgenticWorkflowTsWithSchemas,
+    /* The standalone SDK cannot import from the server's shared source. */
+    "workflowEnvNames.ts": `export const workflowEnvNames = ${JSON.stringify(workflowEnvNames, null, 2)} as const;\n`,
+    [WORKFLOW_SDK_FILE_NAME]: defineAgenticWorkflowTsWithSchemas,
     "defineAgenticWorkflowHandlers.ts": defineAgenticWorkflowHandlersTs,
   };
 };

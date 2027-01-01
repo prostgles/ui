@@ -12,6 +12,8 @@ import type {
   GoogleGeminiChatCompletionResponse,
   OpenAIChatCompletionResponse,
 } from "./LLMResponseTypes";
+import { wrapCode } from "@common/llmUtils";
+import { supportsChatCompletions } from "./setupLLMProviders";
 
 export type LLMResponseParser<T = AnyObject> = (args: {
   provider: string;
@@ -20,6 +22,7 @@ export type LLMResponseParser<T = AnyObject> = (args: {
 }) => LLMParsedResponse;
 
 export type LLMParsedResponse = Pick<LLMMessageWithRole, "content"> & {
+  responseData: AnyObject;
   meta?: AnyObject | null;
   cost: number | undefined;
   total_tokens: number | undefined;
@@ -56,6 +59,7 @@ export const parseLLMResponseObject: LLMResponseParser = ({
       });
     });
     return {
+      responseData,
       content,
       meta: {
         ...meta,
@@ -88,16 +92,12 @@ export const parseLLMResponseObject: LLMResponseParser = ({
       })
       .filter(isDefined);
     return {
+      responseData,
       content,
       meta,
       ...getLLMUsageCost(model, { type: "Anthropic", meta }),
     };
-  } else if (
-    provider === "OpenAI" ||
-    provider === "OpenRouter" ||
-    provider === "Ollama" ||
-    provider === "Prostgles"
-  ) {
+  } else if (supportsChatCompletions(provider)) {
     const { choices, ...meta } = responseData as OpenAIChatCompletionResponse;
     const content: LLMMessageWithRole["content"] = choices
       .flatMap((c) => {
@@ -133,37 +133,34 @@ export const parseLLMResponseObject: LLMResponseParser = ({
             } satisfies LLMMessageWithRole["content"][number];
           }) ?? [];
         return [
-          typeof c.message.content === "string" ?
-            ({
-              type: "text",
-              text: c.message.content,
-              reasoning: c.message.reasoning || undefined,
-            } satisfies LLMMessageWithRole["content"][number])
-          : undefined,
           c.error ?
             ({
               type: "text",
-              text: `🔴 Something went wrong! Error received from from LLM Provider: \n\`\`\`json\n${JSON.stringify(c.error, null, 2)}\n\`\`\``,
+              text: `🔴 Something went wrong! Error received from from LLM Provider: \n${wrapCode("json", JSON.stringify(c, null, 2))}`,
+            } satisfies LLMMessageWithRole["content"][number])
+          : (
+            typeof c.message.content === "string" ||
+            typeof c.message.reasoning === "string"
+          ) ?
+            ({
+              type: "text",
+              text: c.message.content || "",
+              reasoning: c.message.reasoning || undefined,
             } satisfies LLMMessageWithRole["content"][number])
           : undefined,
           ...toolCalls,
         ];
       })
       .filter(isDefined);
-    const metaCost = meta.usage?.cost;
-    const { cost, total_tokens } = getLLMUsageCost(model, {
-      type: "OpenAI",
-      meta,
-    });
     return {
+      responseData,
       content,
       meta: {
         ...meta,
         finish_reason: choices[0]?.finish_reason,
         native_finish_reason: choices[0]?.native_finish_reason,
       },
-      total_tokens: meta.usage?.total_tokens ?? total_tokens,
-      cost: Number.isFinite(metaCost) ? metaCost : cost,
+      ...getOpenAIUsage(meta, model),
     };
   } else {
     const path = ["choices", 0, "message", "content"];
@@ -179,12 +176,34 @@ export const parseLLMResponseObject: LLMResponseParser = ({
         responseData.filter((_, i) => i !== firstPathItem)
       : omitKeys(responseData, [firstPathItem.toString()]);
     return {
+      responseData,
       content: [{ type: "text", text: messageText }],
       meta,
-      cost: undefined,
-      total_tokens: undefined,
+      ...getOpenAIUsage(responseData, model),
     };
   }
+};
+
+const getOpenAIUsage = (
+  { usage }: Pick<OpenAIChatCompletionResponse, "usage">,
+  model: DBSSchema["llm_models"],
+) => {
+  if (!usage) return { cost: undefined, total_tokens: undefined };
+  const { cost, total_tokens } = getLLMUsageCost(model, {
+    type: "OpenAI",
+    meta: { usage },
+  });
+  return {
+    cost:
+      Number.isFinite(usage.cost) ? usage.cost
+      : (
+        Number.isFinite(usage.prompt_tokens) &&
+        Number.isFinite(usage.completion_tokens)
+      ) ?
+        cost
+      : undefined,
+    total_tokens: usage.total_tokens ?? total_tokens,
+  };
 };
 
 const parsePath = (obj: AnyObject, path: (string | number)[]): any => {

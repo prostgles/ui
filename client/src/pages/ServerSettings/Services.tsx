@@ -30,33 +30,33 @@ export const Services = ({ showSpecificService }: P) => {
     showSpecificService,
   });
   return (
-    <SmartCardList
-      sql={dbsSql}
-      db={dbs}
-      title={
-        showSpecificService && (
-          <Label
-            variant="normal"
-            style={showSpecificService.color && { color: "var(--red)" }}
-          >
-            {showSpecificService.title}
-          </Label>
-        )
-      }
-      filter={
-        showSpecificService && {
-          name: showSpecificService.serviceName,
+    <>
+      {showSpecificService && (
+        <Label
+          variant="normal"
+          style={showSpecificService.color && { color: "var(--red)" }}
+        >
+          {showSpecificService.title}
+        </Label>
+      )}
+      <SmartCardList
+        sql={dbsSql}
+        db={dbs}
+        filter={
+          showSpecificService && {
+            name: showSpecificService.serviceName,
+          }
         }
-      }
-      orderBy={{ key: "label" }}
-      tableName={"services"}
-      methods={dbsMethodSchema}
-      tables={dbsTables}
-      showTopBar={false}
-      realtime={true}
-      showEdit={false}
-      fieldConfigs={servicesFieldConfigs}
-    />
+        orderBy={{ key: "label" }}
+        tableName={"services"}
+        methods={dbsMethodSchema}
+        tables={dbsTables}
+        showTopBar={false}
+        realtime={true}
+        showEdit={false}
+        fieldConfigs={servicesFieldConfigs}
+      />
+    </>
   );
 };
 
@@ -128,11 +128,9 @@ const useServicesFieldConfigs = ({
                     title={isRunning ? "Stop service" : "Start service"}
                     checked={isRunning}
                     onChange={async () =>
-                      await onErrorAlert(async () => {
-                        await toggleService({
-                          serviceName: name,
-                          enable: !isRunning,
-                        });
+                      await toggleService({
+                        serviceName: name,
+                        enable: !isRunning,
                       })
                     }
                   />
@@ -197,7 +195,6 @@ const useServicesFieldConfigs = ({
             codeHeader={undefined}
             content={description}
             loadedSuggestions={undefined}
-            prgl={undefined}
             sqlHandler={undefined}
           />
         ),
@@ -227,7 +224,7 @@ const useServicesFieldConfigs = ({
         ),
       },
     ] satisfies FieldConfig<DBSSchema["services"]>[];
-  }, [dbs.services, onErrorAlert, showSpecificService, toggleService]);
+  }, [dbs.services, showSpecificService, toggleService]);
 
   return { servicesFieldConfigs };
 };

@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
-import Markdown from "react-markdown";
-import rehypeRaw from "rehype-raw";
+import { lazyComponent } from "@components/lazyComponent";
 import "./Documentation.css";
 
 import Btn from "@components/Btn";
@@ -8,12 +7,18 @@ import { FlexCol, FlexRow } from "@components/Flex";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import { useTypedSearchParams } from "src/hooks/useTypedSearchParams";
 import { getDocumentationFiles } from "./getDocumentation";
-import remarkGfm from "remark-gfm";
+
+const DocumentationMarkdown = lazyComponent(
+  async () =>
+    (await import("@components/MarkdownWithPlugins/MarkdownRenderer"))
+      .DocumentationMarkdown,
+);
 
 type P = {
   isElectron: boolean;
+  className?: string;
 };
-export const Documentation = ({ isElectron }: P) => {
+export const Documentation = ({ isElectron, className = "p-1" }: P) => {
   const { docFiles, docFilesMap } = useMemo(() => {
     const docFiles = getDocumentationFiles(isElectron).map((d) => ({
       ...d,
@@ -36,7 +41,7 @@ export const Documentation = ({ isElectron }: P) => {
   const WrappingElement = window.isLowWidthScreen ? FlexCol : FlexRow;
 
   return (
-    <FlexCol className="Documentation min-s-0 bg-color-0 p-1">
+    <FlexCol className={`Documentation min-s-0 bg-color-0 ${className}`}>
       <WrappingElement className="ai-start min-s-0 f-1">
         <ScrollFade role="navigation">
           {docFiles.map((docFile) => (
@@ -65,9 +70,7 @@ export const Documentation = ({ isElectron }: P) => {
         >
           {!currentDocFile ? null : (
             <div>
-              <Markdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>
-                {currentDocFile.text}
-              </Markdown>
+              <DocumentationMarkdown content={currentDocFile.text} />
             </div>
           )}
         </ScrollFade>

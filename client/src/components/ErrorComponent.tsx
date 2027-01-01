@@ -4,6 +4,7 @@ import { getSerialisableError, includes, isEqual } from "prostgles-types";
 import type { ReactNode } from "react";
 import React from "react";
 import type { TestSelectors } from "../Testing";
+import { reportReactError } from "../errorReporting";
 import { isEmpty, scrollIntoViewIfNeeded } from "../utils/utils";
 import Btn from "./Btn";
 import { classOverride, FlexCol, FlexRow } from "./Flex";
@@ -141,6 +142,7 @@ export class ErrorTrap extends React.Component<
   };
 
   componentDidCatch(error, errorInfo) {
+    reportReactError?.(error);
     this.setState({ error, errorInfo });
   }
 
@@ -215,6 +217,12 @@ export const parsedError = (rawVal, findMsg?: boolean): string => {
   if (typeof val === "string") res = val;
   else if (Array.isArray(val)) {
     res = val.map((v) => parsedError(v)).join("\n");
+  } else if (
+    val &&
+    Object.keys(val).length === 1 &&
+    typeof val.message === "string"
+  ) {
+    res = val.message;
   } else if (val && !isEmpty(val) && Object.keys(val).length) {
     if (findMsg) {
       res = getErrorMessage(val);

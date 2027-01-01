@@ -132,7 +132,7 @@ export const MatchFirst = async ({
             label,
             kind: getKind(label),
             insertText: label,
-            docs: SUGGESTION_TYPE_DOCS[label] || "",
+            docs: SUGGESTION_TYPE_DOCS[label],
           }),
         ),
       );
@@ -233,22 +233,19 @@ export const MatchFirst = async ({
 
   if (prevText.trim().startsWith("\\")) {
     return {
-      suggestions: PSQL_COMMANDS.map(
-        (c) =>
-          ({
-            // label: { label: c.cmd, description: c.desc },
-            label: { label: c.cmd + "   " + c.desc },
-            insertText: `/* psql ${c.cmd} --${c.desc} */${c.query}`,
-            kind: getKind("snippet"),
-            range: {
-              startColumn: 0,
-              startLineNumber: cb.startLine,
-              endColumn: 132,
-              endLineNumber: cb.endLine,
-            },
-            filterText: `${c.cmd} ${c.desc}`,
-          }),
-      ),
+      suggestions: PSQL_COMMANDS.map((c) => ({
+        // label: { label: c.cmd, description: c.desc },
+        label: { label: c.cmd + "   " + c.desc },
+        insertText: `/* psql ${c.cmd} --${c.desc} */${c.query}`,
+        kind: getKind("snippet"),
+        range: {
+          startColumn: 0,
+          startLineNumber: cb.startLine,
+          endColumn: 132,
+          endLineNumber: cb.endLine,
+        },
+        filterText: `${c.cmd} ${c.desc}`,
+      })),
     };
   }
 

@@ -1,3 +1,19 @@
+.CellBarchartTrack {
+  height: 8px;
+  flex: none;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+  /* Give bars inside shrink-to-fit linked values room even for a single digit. */
+  contain: inline-size;
+  contain-intrinsic-inline-size: 8rem;
+}
+
+.CellBarchartFill {
+  height: 100%;
+  border-radius: inherit;
+  background: currentColor;
+}
+
 /* @keyframes indeterminateTranslateX {
   0% {
     background-position-x: 0px;

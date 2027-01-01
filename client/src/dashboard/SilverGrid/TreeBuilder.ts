@@ -7,9 +7,11 @@ export type TreeLayout = LayoutConfig & { parent?: TreeLayout };
 export class TreeBuilder {
   layout?: LayoutConfig;
   tree?: TreeLayout;
-  constructor(l: LayoutConfig, onChange: (newLayout: LayoutConfig) => void) {
+  constructor(
+    l: LayoutConfig,
+    private onChange: (newLayout: LayoutConfig) => void,
+  ) {
     this.build(l);
-    this.onChange = onChange;
   }
 
   private build(l: LayoutConfig) {
@@ -17,8 +19,6 @@ export class TreeBuilder {
     this.layout = _l;
     this.tree = this.makeTree(_l);
   }
-
-  private onChange = (newLayout: LayoutConfig) => {};
 
   private makeTree = (l: LayoutConfig, lp?: LayoutConfig): TreeLayout => {
     const res: TreeLayout = l;

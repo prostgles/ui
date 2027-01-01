@@ -20,9 +20,9 @@ type CompletionUsage = {
   prompt_tokens: number;
 
   /**
-   * Total number of tokens used in the request (prompt + completion).
+   * Total token count when reported by the provider.
    */
-  total_tokens: number;
+  total_tokens?: number;
 
   /**
    * Breakdown of tokens used in a completion.
@@ -77,6 +77,7 @@ type PromptTokensDetails = {
    * Cached tokens present in the prompt.
    */
   cached_tokens?: number;
+  cache_write_tokens?: number;
 };
 
 /**
@@ -98,11 +99,7 @@ type Choice = {
    * function.
    */
   finish_reason:
-    | "stop"
-    | "length"
-    | "tool_calls"
-    | "content_filter"
-    | "function_call";
+    "stop" | "length" | "tool_calls" | "content_filter" | "function_call";
   native_finish_reason?: "max_output_tokens"; // The raw finish reason returned by the provider, in case we want to handle it differently in the future or for debugging purposes.
 
   /**

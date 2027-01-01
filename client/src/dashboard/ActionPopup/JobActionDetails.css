@@ -1,0 +1,24 @@
+.JobActionDetails > .SmartCard {
+  border-color: var(--b-color-0);
+}
+
+.JobActionDetails .SmartCardHeader .btn {
+  white-space: normal;
+  text-align: inherit;
+}
+
+.JobActionDetails .SmartCardIcon {
+  border-radius: 0.7em;
+  background: var(--faded-indigo);
+  color: var(--indigo);
+}
+
+.JobRunSummary .ErrorComponent {
+  overflow-wrap: anywhere;
+}
+
+.JobRunSummary .ProgressBarOuter,
+.JobRunSummary .ProgressBarInner {
+  box-shadow: none;
+  border-radius: 1em;
+}

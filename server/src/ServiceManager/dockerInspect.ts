@@ -27,6 +27,11 @@ export const dockerInspect = async (
 type DockerInspectResult = {
   Id: string;
   Created: string;
+  /** Only containers have a host configuration. */
+  HostConfig?: {
+    CgroupParent: string;
+    Memory: number;
+  };
   Config: {
     Labels: Record<string, string>;
   };

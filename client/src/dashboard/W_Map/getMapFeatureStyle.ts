@@ -6,9 +6,13 @@ import type {
   GeoJsonLayerProps,
 } from "../Map/DeckGLMap";
 import { blend } from "../W_Table/colorBlend";
-import { MAP_SELECT_COLUMNS } from "./fetchData/getMapData";
-import type { ClickedItem, LayerQuery } from "./W_Map";
-import { asRGB } from "src/utils/colorUtils";
+import {
+  MAP_SELECT_COLUMNS,
+  toMapColorRuleValue,
+} from "./fetchData/getMapData";
+import { isEqual } from "prostgles-types";
+import type { LayerQuery } from "./W_Map";
+import { asRGB } from "@common/ColumnConfig/colorUtils";
 
 export const rgbaToString = (rgba: DeckGlColor) => {
   const [r, g, b, a = 1] = rgba.map((v) => (Number.isInteger(v) ? v : 1));
@@ -31,8 +35,13 @@ const parseFeatureColor = (
     return mapColorMode.colorArr as DeckGlColor;
   if (mapColorMode.type === "conditional") {
     const { columnName, conditions } = mapColorMode;
-    const val = f.properties[columnName];
-    const condition = conditions.find((c) => c.value === val);
+    const value = toMapColorRuleValue(
+      f.properties[MAP_SELECT_COLUMNS.props]?.[columnName],
+    );
+    if (value === undefined) return;
+    const condition = conditions.find(
+      (condition) => toMapColorRuleValue(condition.value) === value,
+    );
     return condition?.colorArr as DeckGlColor;
   }
 
@@ -49,7 +58,7 @@ const parseFeatureColor = (
 
 export const getMapFeatureStyle = (
   layerQuery: LayerQuery,
-  clickedItem: ClickedItem | undefined,
+  clickedItem: GeoJSONFeature | undefined,
   links: LinkSyncItem[],
   willAggregate: boolean,
 ): Pick<
@@ -61,16 +70,13 @@ export const getMapFeatureStyle = (
   | "getIcon"
   | "display"
 > => {
-  const getIsClickedFeature = (f: GeoJSONFeature) => {
+  const getIsClickedFeature = ({ properties }: GeoJSONFeature) => {
+    const selected = clickedItem?.properties;
     return (
-      clickedItem &&
-      "type" in f.properties &&
-      ((f.properties.type === "sql" &&
-        clickedItem.properties.$rowhash &&
-        f.properties.$rowhash === clickedItem.properties.$rowhash) ||
-        (f.properties.type === "table" &&
-          clickedItem.properties.i &&
-          f.properties.i === clickedItem.properties.i))
+      (selected?.type === "sql" || selected?.type === "table") &&
+      properties.type === selected.type &&
+      selected.layer._id === layerQuery._id &&
+      isEqual(properties.i, selected.i)
     );
   };
   const { linkId } = layerQuery;

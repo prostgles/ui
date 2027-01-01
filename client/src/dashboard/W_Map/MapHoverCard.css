@@ -1,0 +1,19 @@
+/* Align labels across rows and wrap long values inside the hover card. */
+.MapHoverFields {
+  display: grid;
+  grid-template-columns: fit-content(min(8rem, 30vw)) minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.MapHoverFields > * {
+  grid-column: 1 / -1;
+}
+
+.MapHoverFields > .SmartCardCol {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.MapHoverFields .NestedColumnRenderRecords .ws-nowrap {
+  white-space: normal;
+}

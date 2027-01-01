@@ -1,13 +1,14 @@
 import { getProperty } from "@common/utils";
-import { MarkdownWithPlugins } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
-import { ScrollFade } from "@components/ScrollFade/ScrollFade";
-import type { TableHandlerClient } from "prostgles-client";
-import type { AnyObject } from "prostgles-types";
-import React, { useCallback, useState } from "react";
-import { type Prgl } from "src/App";
-import { SmartForm } from "src/dashboard/SmartForm/SmartForm";
-import { classOverride, type DivProps } from "../Flex";
-import "./Marked.css";
+import {
+  RecordReferenceAnchor,
+  type RecordReferenceMessage,
+} from "./RecordReferenceAnchor";
+import {
+  MarkdownAnchor,
+  MarkdownWithPlugins,
+} from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
+import React, { useCallback } from "react";
+import { type DivProps } from "../Flex";
 import {
   MonacoCodeInMarkdown,
   type MonacoCodeInMarkdownProps,
@@ -19,7 +20,7 @@ export type MarkedProps = DivProps &
     "codeHeader" | "sqlHandler" | "loadedSuggestions"
   > & {
     content: string;
-    prgl: Prgl | undefined;
+    message?: RecordReferenceMessage;
   };
 
 export const Marked = (props: MarkedProps) => {
@@ -28,19 +29,9 @@ export const Marked = (props: MarkedProps) => {
     codeHeader,
     sqlHandler,
     loadedSuggestions,
-    prgl,
+    message,
     ...divProps
   } = props;
-
-  const [showTableRow, setShowTableRow] = useState<
-    | undefined
-    | {
-        tableName: string;
-        columnName: string;
-        columnValue: string | number;
-        tableHandler: Partial<TableHandlerClient<AnyObject, void>>;
-      }
-  >();
 
   const CodeComponent = useCallback(
     ({
@@ -77,7 +68,6 @@ export const Marked = (props: MarkedProps) => {
 
       return (
         <MonacoCodeInMarkdown
-          className="my-1"
           key={codeString}
           codeHeader={codeHeader}
           language={getProperty(shortenedMap, language) ?? language}
@@ -91,107 +81,23 @@ export const Marked = (props: MarkedProps) => {
   );
 
   return (
-    <ScrollFade
+    <MarkdownWithPlugins
       {...divProps}
-      className={classOverride(
-        "Marked flex-col o-auto min-w-0 max-w-full ta-start",
-        divProps.className,
-      )}
-    >
-      {showTableRow && prgl && (
-        <SmartForm
-          asPopup={true}
-          confirmUpdates={true}
-          db={prgl.db}
-          sql={prgl.sql}
-          methods={prgl.methods}
-          tables={prgl.tables}
-          tableName={showTableRow.tableName}
-          rowFilter={[
-            {
-              fieldName: showTableRow.columnName,
-              value: showTableRow.columnValue,
-            },
-          ]}
-          onClose={() => setShowTableRow(undefined)}
-        />
-      )}
-      <MarkdownWithPlugins
-        components={{
-          code: CodeComponent,
-          a: ({ node, ...props }) => {
-            const { href } = props;
-            const tableNameRaw = props[JOINED_RECORD_PROP_NAMES.tableName] as
-              | string
-              | undefined;
-            const columnName = props[JOINED_RECORD_PROP_NAMES.columnName] as
-              | string
-              | undefined;
-            const columnValue = props[JOINED_RECORD_PROP_NAMES.columnValue] as
-              | string
-              | number
-              | undefined;
-            /** It messes it up frequently */
-            const getTableHandler = (name: string, isEscaped = false) => {
-              if (!prgl) return undefined;
-              const tableName = !isEscaped ? name : JSON.stringify(name);
-              if (!Object.hasOwn(prgl.db, tableName)) {
-                if (!isEscaped) {
-                  return getTableHandler(tableName, true);
-                }
-                return undefined;
-              }
-              const tableHandler = prgl.db[tableName] as
-                | TableHandlerClient
-                | undefined;
-              if (!tableHandler) return undefined;
-              return { tableName, tableHandler };
-            };
-            const dbTable =
-              tableNameRaw ? getTableHandler(tableNameRaw) : undefined;
-            if (
-              tableNameRaw &&
-              columnName &&
-              columnValue &&
-              dbTable &&
-              href?.startsWith("#record")
-            ) {
-              const { tableHandler, tableName } = dbTable;
-              return (
-                <a
-                  {...props}
-                  className="link"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setShowTableRow({
-                      tableName,
-                      columnName,
-                      columnValue,
-                      tableHandler,
-                    });
-                  }}
-                />
-              );
-            }
+      components={{
+        code: CodeComponent,
+        a: (anchor) => {
+          const { href, children } = anchor;
+          if (message && href?.startsWith("#")) {
             return (
-              <a
-                {...props}
-                className="link"
-                target={props.href?.startsWith("#") ? undefined : "_blank"}
-                rel={props.href?.startsWith("#") ? undefined : "noreferrer"}
-              />
+              <RecordReferenceAnchor message={message} href={href}>
+                {children}
+              </RecordReferenceAnchor>
             );
-          },
-        }}
-        content={content}
-      />
-    </ScrollFade>
+          }
+          return <MarkdownAnchor {...anchor} />;
+        },
+      }}
+      content={content}
+    />
   );
 };
-
-export const JOINED_RECORD_PROP_NAMES = {
-  "#record": "href",
-  tableName: "data-table-name",
-  columnName: "data-column-name",
-  columnValue: "data-column-value",
-} as const;

@@ -1,20 +1,26 @@
 const { merge } = require("webpack-merge");
-const { resolve } = require("path");
+const { posix, resolve } = require("path");
 const TerserPlugin = require("terser-webpack-plugin");
 const os = require("os");
 
 const commonConfig = require("./common");
-console.log({
-  cpus: os.cpus().length,
-  cpuSpeed: os.cpus()[0].speed,
-  cpuModel: os.cpus()[0].model,
-  totalmemGb: os.totalmem / (1024 * 1024 * 1024),
-});
+if (process.env.CI) {
+  console.log({
+    cpus: os.cpus().length,
+    cpuSpeed: os.cpus()[0].speed,
+    cpuModel: os.cpus()[0].model,
+    totalmemGb: os.totalmem / (1024 * 1024 * 1024),
+  });
+}
 module.exports = merge(commonConfig, {
   mode: "production",
+  devtool: "hidden-nosources-source-map",
   entry: "./index.tsx",
   output: {
-    filename: "js/[name].bundle.js",
+    filename: "js/[name].[contenthash].bundle.js",
+    sourceMapFilename: ".maps/[file].map",
+    devtoolModuleFilenameTemplate: ({ resourcePath }) =>
+      posix.join("src", resourcePath),
     path: resolve(__dirname, "../build"),
     publicPath: "/",
     libraryTarget: "umd",

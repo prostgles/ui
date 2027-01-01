@@ -198,6 +198,7 @@ const MenuListPopupWrapper = ({
     <PopupMenu
       style={{ width: "100%" }}
       positioning="beneath-left"
+      clickCatchStyle={{ opacity: 0 }}
       button={
         <button
           className="MenuList__button"

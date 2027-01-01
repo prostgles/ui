@@ -1,6 +1,5 @@
 import type { DBS } from "@src/index";
-import { lstat, mkdir, writeFile } from "fs/promises";
-import { join, relative, resolve } from "path";
+import { relative, resolve } from "path";
 import { isEmpty } from "prostgles-types";
 import { getTemplatedWebAppConnection } from "./getTemplatedWebAppConnection";
 import { getValidatedWebAppPath } from "./getValidatedWebAppPath";
@@ -37,55 +36,26 @@ export const writeWebAppFiles = async (
     throw "No files provided";
   }
 
-  const validatedFiles = await Promise.all(
-    Object.entries(files).map(async ([relativePath, fileData]) => {
-      const { filePath, dirPath } = getValidatedWebAppPath({
+  const validatedFiles = Object.entries(files).map(
+    ([relativePath, fileData]) => {
+      const { filePath, write } = getValidatedWebAppPath({
         web_app_directory,
         relativePath,
       });
-      /** Ensure path is not in blocked paths */
-      const isBlocked = blockedFileWritePaths.some((blockedRelativePath) => {
-        const blockedPath = resolve(
-          join(web_app_directory, blockedRelativePath),
-        );
-        const rel = relative(blockedPath, filePath);
-        return filePath === blockedRelativePath || !rel.startsWith("..");
-      });
-      if (isBlocked) {
+      const matchesPath = (path: string) =>
+        !relative(resolve(web_app_directory, path), filePath).startsWith("..");
+      if (blockedFileWritePaths.some(matchesPath)) {
         throw `Invalid file path: ${relativePath}. Writing to this path is never allowed.`;
       }
-
-      /** Ensure path is in allowed paths */
-      if (!bypassAllowList) {
-        const isAllowed = allowedFileWritePaths.some((allowedRelativePath) => {
-          const allowedPath = resolve(
-            join(web_app_directory, allowedRelativePath),
-          );
-          const rel = relative(allowedPath, filePath);
-          return filePath === allowedRelativePath || !rel.startsWith("..");
-        });
-        if (!isAllowed) {
-          throw `Invalid file path: ${relativePath}. Writing to this path is not allowed without bypassAllowList: true. allowedFileWritePaths: ${allowedFileWritePaths.join(", ")}`;
-        }
+      if (!bypassAllowList && !allowedFileWritePaths.some(matchesPath)) {
+        throw `Invalid file path: ${relativePath}. Writing to this path is not allowed without bypassAllowList: true. allowedFileWritePaths: ${allowedFileWritePaths.join(", ")}`;
       }
-
-      /** Ensure not a symlink */
-      try {
-        const isSymLink = (await lstat(filePath)).isSymbolicLink();
-        if (isSymLink) {
-          throw `Invalid file path: ${relativePath}. Symbolic links are not allowed.`;
-        }
-      } catch {
-        /** not found / no access */
-      }
-      return { fullPath: filePath, dirPath, fileData };
-    }),
+      return { write, fileData };
+    },
   );
 
-  /** Write files */
-  for (const { fullPath, dirPath, fileData } of validatedFiles) {
-    await mkdir(dirPath, { recursive: true });
-    await writeFile(fullPath, fileData, "utf-8");
+  for (const { write, fileData } of validatedFiles) {
+    await write(fileData);
   }
   return true;
 };

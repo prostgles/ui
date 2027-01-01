@@ -4,11 +4,9 @@ import Btn from "@components/Btn";
 import { FlexCol } from "@components/Flex";
 import { IconPalette } from "@components/IconPalette/IconPalette";
 import { SmartSearch } from "../../../SmartFilter/SmartSearch/SmartSearch";
-import type {
-  ConditionalStyleIcons,
-  StyleColumnProps,
-} from "../ColumnStyleControls/ColumnStyleControls";
+import type { StyleColumnProps } from "../ColumnStyleControls/ColumnStyleControls";
 import FormField from "@components/FormField/FormField";
+import type { ConditionalStyleIcons } from "@common/ColumnConfig/columnStyleTypes";
 
 type P = StyleColumnProps & {
   style: ConditionalStyleIcons;
@@ -72,12 +70,12 @@ export const ConditionalCellIconStyleControls = ({
             <div className="flex-row gap-0 ai-center">
               <SmartSearch
                 className=" "
-                key={value.toString()}
+                key={value}
                 db={db}
                 tableName={tableName}
                 variant="search-no-shadow"
                 tables={tables}
-                defaultValue={(value || "").toString()}
+                defaultValue={value}
                 column={column.name}
                 onPressEnter={(term) => {
                   updateCondStyle({ [term]: iconName });

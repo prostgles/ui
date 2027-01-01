@@ -30,9 +30,9 @@ export const SchemaGraph = () => {
         iconPath={mdiRelationManyToMany}
         className="fit "
         title="Show schema diagram"
-        size="default"
+        size="small"
         data-command={showSchemaDiagram ? undefined : "SchemaGraph"}
-        variant="outline"
+        variant="text"
         onClick={() => {
           setShowSchemaDiagram(true);
         }}
@@ -42,7 +42,6 @@ export const SchemaGraph = () => {
         <Popup
           title={<SchemaGraphControls {...controlState} />}
           positioning="fullscreen"
-          clickCatchStyle={{ opacity: 1 }}
           contentClassName="o-visible relative "
           onClose={() => setShowSchemaDiagram(false)}
           data-command="SchemaGraph"

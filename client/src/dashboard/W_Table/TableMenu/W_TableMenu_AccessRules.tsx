@@ -4,6 +4,7 @@ import { FlexCol } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
 import { Label } from "@components/Label";
 import { LabeledRow } from "@components/LabeledRow";
+import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import { mdiAccount, mdiPlus } from "@mdi/js";
 import React from "react";
 import { Link } from "react-router";
@@ -20,7 +21,7 @@ export const W_TableMenu_AccessRules = ({
   if (!tableMeta) return null;
   const { accessRules } = tableMeta;
   return (
-    <FlexCol>
+    <ScrollFade className="flex-col gap-1 min-h-0 o-auto">
       <ul className="no-decor flex-col gap-1">
         {accessRules.map((r) => {
           const dbRule = r.dbPermissions;
@@ -28,10 +29,7 @@ export const W_TableMenu_AccessRules = ({
             dbRule.type === "Custom" ?
               dbRule.customTables.find((t) => t.tableName === w.table_name)
             : undefined;
-          const href = getAccessControlHref({
-            connectionId: prgl.connectionId,
-            selectedRuleId: r.id.toString(),
-          });
+          const href = getAccessControlHref(prgl.connection, r.id.toString());
           return (
             <Link key={r.id} to={href} className="no-decor ">
               <div className=" active-shadow-hover pointer rounded bg-color-0 shadow b b-color p-p5 ">
@@ -115,13 +113,13 @@ export const W_TableMenu_AccessRules = ({
       </ul>
       <Btn
         asNavLink={true}
-        href={getAccessControlHref({ connectionId: prgl.connectionId })}
+        href={getAccessControlHref(prgl.connection)}
         iconPath={mdiPlus}
         color="action"
         variant="filled"
       >
         Create
       </Btn>
-    </FlexCol>
+    </ScrollFade>
   );
 };

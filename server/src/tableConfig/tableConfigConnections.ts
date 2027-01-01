@@ -1,6 +1,8 @@
-import type { TableConfig } from "prostgles-server/dist/TableConfig/TableConfig";
-import { UNIQUE_DB_COLS } from "./tableConfigDatabaseConfig";
 import { tableOptionsJsonbSchema } from "@common/mcp/tableOptionsJsonbSchema";
+import { functionOptionsJsonbSchema } from "@common/functionOptions";
+import { CONNECTION_UUID_PATTERN } from "@common/constants";
+import type { TableConfig } from "prostgles-server";
+import { UNIQUE_DB_COLS } from "./tableConfigDatabaseConfig";
 
 const UNIQUE_DB_FIELD_LIST = UNIQUE_DB_COLS.join(", ");
 
@@ -18,9 +20,10 @@ export const tableConfigConnections: TableConfig<{ en: 1 }> = {
     columns: {
       id: `UUID PRIMARY KEY DEFAULT gen_random_uuid()`,
       url_path: {
-        sqlDefinition: `TEXT CHECK(LENGTH(url_path) = 0 OR url_path ~ '^[a-z_0-9-]+$')`,
+        sqlDefinition: `TEXT NOT NULL DEFAULT '' CHECK(url_path ~ '^[a-z_0-9-]+$')`,
+        label: "Dashboard URL path",
         info: {
-          hint: `URL path to be used instead of the connection uuid`,
+          hint: "Clear it to generate a path from the connection name. A UUID must match this connection’s ID.",
         },
       },
       port: {
@@ -82,12 +85,6 @@ export const tableConfigConnections: TableConfig<{ en: 1 }> = {
         sqlDefinition: `BOOLEAN`,
         info: { hint: `If true then this DB is used to run the dashboard` },
       },
-      on_mount_ts: {
-        sqlDefinition: "TEXT",
-        info: {
-          hint: `On mount typescript function. Must export const onMount`,
-        },
-      },
       on_mount_ts_disabled: {
         sqlDefinition: "BOOLEAN",
         info: { hint: `If true then On mount typescript will not be executed` },
@@ -107,6 +104,10 @@ export const tableConfigConnections: TableConfig<{ en: 1 }> = {
         nullable: true,
         jsonbSchema: tableOptionsJsonbSchema,
       },
+      function_options: {
+        nullable: true,
+        jsonbSchema: functionOptionsJsonbSchema,
+      },
       display_options: {
         nullable: true,
         jsonbSchemaType: {
@@ -125,10 +126,30 @@ export const tableConfigConnections: TableConfig<{ en: 1 }> = {
       created: { sqlDefinition: `TIMESTAMPTZ DEFAULT NOW()` },
       last_updated: { sqlDefinition: `BIGINT NOT NULL DEFAULT 0` },
     },
+    triggers: {
+      fillConnectionSlug: {
+        actions: ["insert", "update"],
+        type: "before",
+        forEach: "row",
+        query: `
+          BEGIN
+            IF TG_OP = 'UPDATE' AND NEW.url_path = OLD.url_path THEN
+              RETURN NEW;
+            END IF;
+            PERFORM pg_advisory_xact_lock(hashtextextended('connections.url_path', 0));
+            IF NULLIF(NEW.url_path, '') IS NULL THEN
+              NEW.url_path := available_connection_slug(NEW.name, NEW.id, '${CONNECTION_UUID_PATTERN.source}');
+            END IF;
+            RETURN NEW;
+          END;
+        `,
+      },
+    },
     constraints: {
       unique_connection_url_path: `UNIQUE(url_path)`,
+      "UUID path must match the connection ID": `CHECK (url_path !~ '${CONNECTION_UUID_PATTERN.source}' OR url_path = id::text)`,
       uniquePorts: `UNIQUE(port)`,
-      uniqueConName: `UNIQUE(name, user_id)`,
+      uniqueConName: `UNIQUE(name)`,
       "Check connection type": `CHECK (
             type IN ('Standard', 'Connection URI', 'Prostgles') 
             AND (type <> 'Connection URI' OR length(db_conn) > 1) 
@@ -136,6 +157,13 @@ export const tableConfigConnections: TableConfig<{ en: 1 }> = {
             AND (type <> 'Prostgles' OR length(prgl_url) > 0)
           )`,
       database_config_fkey: `FOREIGN KEY (${UNIQUE_DB_FIELD_LIST}) REFERENCES database_configs( ${UNIQUE_DB_FIELD_LIST} )`,
+    },
+    indexes: {
+      "Only one state connection allowed": {
+        unique: true,
+        columns: "is_state_db",
+        where: "is_state_db = true",
+      },
     },
   },
 };

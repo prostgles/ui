@@ -1,12 +1,11 @@
 import type { DBSSchema } from "common/publishUtils";
 import { type ToolUse } from "./utils";
-import type { ExtractBy } from "common/utils";
 import { getProstglesMCPFullToolName } from "common/mcpUtils";
 import { stringify } from "./stringify";
+import { DEFAULT_AGENT_MODEL } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 type UserInput = NonNullable<
   DBSSchema["agentic_workflows"]["definition_data"]["userInput"]
 >;
-type InputUnion = UserInput[keyof UserInput];
 
 const clashingTableDefinition = `
   CREATE TABLE users (
@@ -50,18 +49,20 @@ const fileInputDefs = {
 } as const;
 
 export const research = "research" as const;
+export const agentFailure = "agent_goal_fail_please" as const;
 type Mode =
   | "input"
   | "clashing"
   | "noinput"
   | "filesystem"
+  | "agentFailure"
   | "invalidTable"
   | "invalidPermissionTable";
 const getFunc = (mode: Mode) => `
 import { readdirSync, rmSync, } from "fs";
 import { readFile } from "fs/promises";
-import { defineAgenticWorkflow } from "./defineAgenticWorkflow";
-export default defineAgenticWorkflow(
+import { defineAgenticWorkflow } from "#prostgles/workflow";
+void defineAgenticWorkflow(
   ${JSON.stringify(
     {
       name: "Test Workflow",
@@ -69,7 +70,16 @@ export default defineAgenticWorkflow(
       databaseAccessDefinitions: {
         mode: "custom",
         tablePermissions: {
-          users: { select: true, insert: true, update: true },
+          users: {
+            select: {
+              fields: "*",
+              forcedFilter: {
+                $and: [{ fieldName: "type", type: "$ne", value: null }],
+              },
+            },
+            insert: true,
+            update: true,
+          },
           new_users: {
             select: true,
             insert: true,
@@ -108,7 +118,7 @@ export default defineAgenticWorkflow(
       agentDefinitions: {
         researcher: {
           prompt: "You are a research assistant. ",
-          modelName: "anthropic/claude-4.6-sonnet",
+          modelName: DEFAULT_AGENT_MODEL,
           tools: {
             web: { fetch: 1 },
           },
@@ -167,9 +177,7 @@ export default defineAgenticWorkflow(
               values: ["value1", "value2", "value3"],
             },
             ...fileInputDefs,
-          } satisfies {
-            [K in InputUnion["type"]]: ExtractBy<InputUnion, "type", K>;
-          })
+          } satisfies UserInput)
         ),
     } satisfies Partial<DBSSchema["agentic_workflows"]["definition_data"]> & {
       name: string;
@@ -195,6 +203,7 @@ export default defineAgenticWorkflow(
       });
       runSQL("SELECT * FROM new_users").then((res) => console.log("Users:", res));
     */
+    ${mode === "agentFailure" ? `await researcher(" ${agentFailure} ");` : ""}
     const start = Date.now();
     orchestratorToolHandlers.web.fetch({ url: "https://www.prostgles.com", max_length: 600 }).then(console.log).catch(console.log);
     const filterCount = ${mode !== "input" ? "undefined;//" : ""} await tableHandlers.users.count(userInputValues["table-filter"]);
@@ -235,7 +244,7 @@ const volumesFunc = `
 
 const filesystemFunc = `
 await orchestratorToolHandlers.filesystem.list_allowed_directories({}).then(({ content  }) => {
-  const [_,allowedDir] = content.split(\"\\n\")
+  const [_,allowedDir] = content.split("\\n")
   orchestratorToolHandlers.filesystem.read_text_file({
     path: allowedDir + "/tsconfig.base.json"
   }).then(({ content }) => console.log(content.slice(0, content.indexOf("resolveJsonModule"))));
@@ -248,6 +257,7 @@ export const agenticWorkflowToolUses = Object.fromEntries(
       "input",
       "clashing",
       "noinput",
+      "agentFailure",
       "filesystem",
       "invalidTable",
       "invalidPermissionTable",

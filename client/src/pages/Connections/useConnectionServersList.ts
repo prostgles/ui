@@ -61,7 +61,7 @@ export const useConnectionServersList = ({
     serverUserGroupings = serverUsers.map((serverUser) => ({
       name: getServerCoreInfoStr(serverUser),
       serverUser,
-      serverStr: (serverUser.db_host || "") + (serverUser.db_port || ""),
+      serverStr: serverUser.db_host + (serverUser.db_port || ""),
       conns: renderedConnections.filter((c) =>
         sameServer(c as AdminConnectionModel, serverUser),
       ),

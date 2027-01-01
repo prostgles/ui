@@ -3,11 +3,10 @@ import { FlexCol } from "@components/Flex";
 import { InfoRow } from "@components/InfoRow";
 import { mdiCheck, mdiCheckAll } from "@mdi/js";
 import { usePromise } from "prostgles-client";
-import React, { useState } from "react";
+import React from "react";
 import { usePrglCore } from "src/useAppState/PrglCoreContextProvider";
 import { SmartCardList } from "../../../dashboard/SmartCardList/SmartCardList";
-import type { ColumnSort } from "../../../dashboard/W_Table/ColumnMenu/ColumnMenu";
-import { MCPServerConfigProvider } from "./MCPServerConfig/MCPServerConfig";
+import type { ColumnSort } from "@common/ColumnConfig/ColumnConfig";
 import { MCPServerFooterActions } from "./MCPServerFooterActions/MCPServerFooterActions";
 import { MCPServersHeader } from "./MCPServersHeader";
 import { MCPServersToolbar } from "./MCPServersToolbar/MCPServersToolbar";
@@ -41,15 +40,15 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
     (t) => t.auto_approve,
   );
 
-  const [loaded, setLoaded] = useState(false);
+  if (chatId && !chatContext) {
+    return null;
+  }
+
   return (
-    <MCPServerConfigProvider>
+    <>
       <FlexCol
         className="p-1 pt-0 min-w-0 f-1 max-w-800"
-        style={{
-          opacity: loaded ? 1 : 0,
-          transition: "opacity 0.2s ease-in-out",
-        }}
+        data-command="MCPServers"
       >
         <MCPServersHeader envInfo={envInfo} />
         <MCPServersToolbar
@@ -63,7 +62,7 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
             title: "MCP Servers are disabled",
           })}
         >
-          {chatId && llm_chats_allowed_mcp_tools && (
+          {chatId && !!llm_chats_allowed_mcp_tools?.length && (
             <Btn
               variant="faded"
               data-command="MCPServers.toggleAutoApprove"
@@ -74,10 +73,10 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
               onClickPromise={async () => {
                 await dbs.llm_chats_allowed_mcp_tools.update(
                   {
-                    chat_id: chatId,
-                    tool_id: {
-                      $in: llm_chats_allowed_mcp_tools.map((t) => t.tool_id),
-                    },
+                    $or: llm_chats_allowed_mcp_tools.map((grant) => ({
+                      ...grant,
+                      chat_id: chatId,
+                    })),
                   },
                   { auto_approve: !someToolsAutoApproved },
                 );
@@ -105,9 +104,6 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
             orderBy={orderByEnabledAndName}
             fieldConfigs={fieldConfigs}
             enableListAnimations={true}
-            onSetData={() => {
-              setLoaded(true);
-            }}
             getRowFooter={(r) => (
               <MCPServerFooterActions
                 mcp_server={r}
@@ -118,13 +114,13 @@ export const MCPServers = ({ chatId, focusedServer }: MCPServersProps) => {
           />
         </FlexCol>
       </FlexCol>
-    </MCPServerConfigProvider>
+    </>
   );
 };
 
 const orderByEnabledAndName = [
   {
-    key: "enabled",
+    key: "created",
     asc: false,
   },
   {

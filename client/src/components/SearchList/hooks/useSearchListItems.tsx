@@ -46,10 +46,11 @@ export const useSearchListItems = (
         );
         const [firstGroupItem] = groupItems;
         if (!firstGroupItem) return [];
+        const { groupIcon } = firstGroupItem;
         const leftSpacer =
-          !parentLabels.length ? undefined : (
-            <Icon path={mdiPlus} style={{ opacity: 0 }} />
-          );
+          !parentLabels.length || groupIcon ?
+            undefined
+          : <Icon path={mdiPlus} style={{ opacity: 0 }} />;
 
         return groupItems.map(({ contentLeft, ...item }, index) => {
           const isFirst = index === 0;
@@ -60,6 +61,7 @@ export const useSearchListItems = (
                 className="SearchList_GroupHeader p-p5 text-1 bg-color-0 bb b-color gap-p25"
                 style={{ position: "sticky", top: 0 }}
               >
+                {groupIcon}
                 {parentLabels.map((label, i) => (
                   <React.Fragment key={i}>
                     {i > 0 && <span className="text-2">{">"}</span>}

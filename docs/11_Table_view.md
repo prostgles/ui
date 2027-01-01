@@ -13,6 +13,7 @@ It supports filtering, sorting, editing, schema-aware row forms, linked data fro
 - **Conditional styling**: Apply value-based cell styles, including text/background colors, icons, scales, and bar-style numeric cells.
 - **Smart forms**: Open a row card to view/edit the row using schema-aware inputs and JSONB support. Related records section to navigate the full relational context without leaving the record
 - **Live data refresh**: Tables and views (and related tables) use realtime subscriptions to show latest data.
+- **Audit history**: View a row’s change history from its card, including what changed, when, and who made the change, when auditing is enabled.
 - **Charts, maps, and cross-filtering**: Add timecharts, maps, and cross-filtered table views from the current table. Interactions in linked views preserve the source context through dashboard filters.
 - **Postgres management**: Inspect table/view details and manage columns, indexes, constraints, triggers, policies, access rules, refresh settings, and the current query from the table menu.
 
@@ -22,6 +23,7 @@ It supports filtering, sorting, editing, schema-aware row forms, linked data fro
 
   - **Header section**: Contains menu button, title and window minimise/fullscreen controls.  
     - **Quick actions**: Quick actions for the view, providing easy access to charting and joins.  
+      - **Insert row**: Opens the form to add a row to the table.  
       - **Toggle filter bar**: Shows or hides the filter bar, allowing users to filter the data displayed in the table.  
       - **Add cross-filtered table**: Adds a new table view that is cross-filtered by the current table. This allows you to explore related data in a new table view.  
       - **Add timechart**: Adds a timechart visualization based on the current table. Visible only when the current table (or any linked table) has a timestamp/date column.  
@@ -83,7 +85,6 @@ It supports filtering, sorting, editing, schema-aware row forms, linked data fro
       - **Column header**: Pressing the header will toggle sorting state (if the column is sortable). Right clicking (or long press on mobile) will open column menu. Dragging the header will allow reordering the columns.  
       - **Resize column**: Allows users to resize the column width by dragging the handle.  
       - <a href="#view/edit_data">View/edit data</a>: Opens the row card, allowing users to view/edit/delete the selected row.  
-      - **Insert row**: Opens the row insert menu, allowing users to add new rows to the table.  
   - **Pagination Controls**: Navigation controls for paginated data.  
     - **First Page**: Navigate to the first page of results.  
     - **Previous Page**: Navigate to the previous page of results.  
@@ -171,6 +172,7 @@ foreign key handling, and support for complex data types.
     - **Table icon in header**: Table icon and table name. Table icon is configurable through the table menu settings.  
     - **Previous row button**: Navigate to the previous row in the dataset. Only shown for tables with primary key. Disabled when there is no previous row available.  
     - **Next row button**: Navigate to the next row in the dataset. Only shown for tables with primary key. Disabled when there is no next row available.  
+    - **Audit history**: Shows the changes recorded for this row, newest first. Only shown when auditing is configured and permitted.  
     - **Fullscreen toggle button**: Toggles the fullscreen mode of the SmartForm popup for an expanded view.  
     - **Close button**: Closes the SmartForm popup without saving any data.  
     - **Form field**: Each form field represents a column from the table, displaying the column name and the corresponding value for the selected row. Users can edit the value if the field is editable.  

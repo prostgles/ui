@@ -3,7 +3,7 @@ import type { McpCallContext } from "../../ProstglesMCPServerTypes";
 import type { CreateContainerParams } from "./schemas/getContainerToolSchemas";
 import { getSerialisableError } from "prostgles-types";
 import { validateUserInput } from "./agenticWorkflow/definitionValidation/validateUserInput";
-import { USER_INPUT_VALUE_ENV_VARIABLE_NAME } from "@common/mcp/runCodeInSandboxSchema";
+import { envNames } from "@common/envNames";
 import { connectionManager } from "@src/index";
 import { validateUserInputDefinitions } from "./agenticWorkflow/definitionValidation/validateUserInputDefinitions";
 
@@ -19,7 +19,15 @@ export const stopContainer = (containerId: number) => {
 
 export const runCodeInSandboxContainer = async (
   args: CreateContainerParams,
-  { user_id, chat, dbs, toolUseId, messageId, connection_id }: McpCallContext,
+  {
+    user_id,
+    chat,
+    dbs,
+    toolUseId,
+    messageId,
+    connection_id,
+    jobRunId,
+  }: McpCallContext,
 ) => {
   if (!toolUseId) {
     throw new Error("toolUseId is required");
@@ -34,7 +42,13 @@ export const runCodeInSandboxContainer = async (
 
   const userInputValidation =
     args.userInput &&
-    validateUserInput(args.userInputValue ?? {}, args.userInput);
+    (await validateUserInput(args.userInputValue ?? {}, args.userInput, {
+      connectionId: connection_id,
+      userId: user_id,
+    }));
+  if (userInputValidation?.isValid === false) {
+    throw new Error(userInputValidation.error);
+  }
 
   await dbs.docker_containers.delete({
     chat_id: chat.id,
@@ -56,6 +70,7 @@ export const runCodeInSandboxContainer = async (
   );
   const aborter = new AbortController();
   aborters.set(container.id, aborter);
+  let pendingLogUpdates = Promise.resolve();
 
   const res = await runContainerWithProxyAccess(
     dbs,
@@ -65,12 +80,13 @@ export const runCodeInSandboxContainer = async (
         messageId,
         chat,
       },
+      jobRunId,
     },
     {
       ...args,
       environment: {
         ...args.environment,
-        [USER_INPUT_VALUE_ENV_VARIABLE_NAME]: JSON.stringify(
+        [envNames.sandboxUserInput]: JSON.stringify(
           !userInputValidation?.isValid ? {} : userInputValidation.value,
         ),
       },
@@ -78,21 +94,27 @@ export const runCodeInSandboxContainer = async (
       signal: aborter.signal,
     },
     (logs) => {
-      void dbs.docker_containers.update(
-        {
-          id: container.id,
-        },
-        {
-          log: logs.map((log) => ({
-            type: log.type,
-            text: log.text,
-          })),
-        },
-      );
+      const logSnapshot = logs.map((log) => ({
+        type: log.type,
+        text: log.text,
+      }));
+      pendingLogUpdates = pendingLogUpdates.then(async () => {
+        await dbs.docker_containers.update(
+          { id: container.id },
+          { log: logSnapshot },
+        );
+      });
+      // Handle write failures when the queue is awaited below.
+      void pendingLogUpdates.catch(() => {});
     },
   )
-    .catch((e) => {
-      void dbs.docker_containers.update(
+    .then(async (result) => {
+      await pendingLogUpdates;
+      return result;
+    })
+    .catch(async (e) => {
+      await pendingLogUpdates.catch(() => {});
+      await dbs.docker_containers.update(
         {
           id: container.id,
         },
@@ -107,7 +129,7 @@ export const runCodeInSandboxContainer = async (
           finished: new Date(),
         },
       );
-      return Promise.reject(e);
+      throw e;
     })
     .finally(() => {
       aborters.delete(container.id);

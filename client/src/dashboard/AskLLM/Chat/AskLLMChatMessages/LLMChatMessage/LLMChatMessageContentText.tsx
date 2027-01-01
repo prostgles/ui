@@ -1,3 +1,4 @@
+import type { RecordReferenceMessage } from "@components/Chat/RecordReferenceAnchor";
 import Btn from "@components/Btn";
 import { Marked } from "@components/Chat/Marked";
 import { Expander } from "@components/Expander";
@@ -6,19 +7,19 @@ import type { SQLHandler } from "prostgles-client";
 import React from "react";
 import type { LoadedSuggestions } from "src/dashboard/Dashboard/dashboardUtils";
 import { type LLMMessageContent } from "../ToolUseChatMessage/ToolUseChatMessage";
-import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 
 export const LLMChatMessageContentText = (props: {
+  message: RecordReferenceMessage;
   messageContent: Extract<LLMMessageContent, { type: "text"; text: string }>;
   loadedSuggestions: LoadedSuggestions | undefined;
   sqlHandler: SQLHandler | undefined;
 }) => {
   const {
+    message,
     messageContent: { reasoning, text },
     loadedSuggestions,
     sqlHandler,
   } = props;
-  const prgl = usePrgl();
   return (
     <React.Fragment>
       {reasoning && (
@@ -37,9 +38,9 @@ export const LLMChatMessageContentText = (props: {
           <Marked
             codeHeader={undefined}
             content={reasoning}
+            message={message}
             sqlHandler={sqlHandler}
             loadedSuggestions={loadedSuggestions}
-            prgl={prgl}
           />
         </Expander>
       )}
@@ -47,9 +48,9 @@ export const LLMChatMessageContentText = (props: {
         <Marked
           codeHeader={undefined}
           content={text}
+          message={message}
           sqlHandler={sqlHandler}
           loadedSuggestions={loadedSuggestions}
-          prgl={prgl}
         />
       )}
     </React.Fragment>

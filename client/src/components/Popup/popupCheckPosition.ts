@@ -126,23 +126,24 @@ export const popupCheckPosition = function (this: Popup) {
     anchorWidth = 0,
     anchorHeight = 0;
 
+  const bounds = anchorEl?.getBoundingClientRect();
   if (anchorXY) {
     anchorX = anchorXY.x;
     anchorY = anchorXY.y;
-  } else if (anchorEl) {
-    const anchorR = anchorEl.getBoundingClientRect();
-    anchorX = anchorR.x - anchorPadding;
-    anchorY = anchorR.y - anchorPadding;
-    anchorHeight = anchorR.height + 2 * anchorPadding;
-    anchorWidth = anchorR.width + 2 * anchorPadding;
+  } else if (bounds) {
+    if (anchorEl && !anchorEl.isConnected) {
+      console.warn("Popup anchorEl is not connected to the DOM");
+    }
+    anchorX = bounds.x - anchorPadding;
+    anchorY = bounds.y - anchorPadding;
+    anchorHeight = bounds.height + 2 * anchorPadding;
+    anchorWidth = bounds.width + 2 * anchorPadding;
   } else {
     anchorX = (window.innerWidth - width) / 2;
     anchorY = (window.innerHeight - height) / 2;
 
     if (positioning && !["top-center", "center"].includes(positioning)) {
-      console.warn(
-        "Popup positioning provided without an anchorEl or anchorXY",
-      );
+      console.warn("Popup positioning provided without an anchor");
     }
   }
 
@@ -164,7 +165,7 @@ export const popupCheckPosition = function (this: Popup) {
     positioning === "beneath-left" ||
     positioning === "beneath-left-minfill"
   ) {
-    if (positioning === "beneath-left") {
+    if (positioning !== "beneath-left-minfill") {
       return getPopupPosition({
         opacity: commonState.opacity,
         anchorX,

@@ -1,4 +1,5 @@
 import { mdiDownload } from "@mdi/js";
+import type { ProstglesInitOptions } from "prostgles-client";
 import React from "react";
 import Btn from "@components/Btn";
 import { FlexCol } from "@components/Flex";
@@ -127,7 +128,12 @@ function getCodeSamples({
   const { ws: wsPath } = getConnectionApiPaths(connection);
   const token = _token || "YOUR_TOKEN";
   const authStr = `auth: { ${sidKeyName}: ${JSON.stringify(token)} },`;
-  const endpoint = JSON.stringify(getApiEndpoint(connection));
+  const connectionOptions = {
+    endpoint: getApiEndpoint(connection),
+    token,
+    socketOptions: { path: wsPath },
+  } satisfies ProstglesInitOptions;
+  const endpoint = JSON.stringify(connectionOptions.endpoint);
   const path = JSON.stringify(wsPath);
   const indexTs = `import React from "react";
 import { createRoot } from "react-dom/client";
@@ -159,17 +165,6 @@ root.render(
   const initLogic = `const socket = io(${endpoint}, { 
   ${authStr}
   path: ${path} 
-});`;
-  const getCommonLogic = (forServer: boolean) => `${initLogic}
-
-prostgles({
-  socket,
-  onReload: () => {},
-  onReady: async (db, methods, tableSchema, auth) => {
-    console.log(db);
-    ${forServer ? "" : "window.db = db;"}
-    ${forServer ? "" : "document.body.append(JSON.stringify({ db, methods, auth }, null, 2))"}
-  },
 });`;
 
   const getClientLogic = (forServer: boolean) =>
@@ -206,28 +201,29 @@ prostgles<DBGeneratedSchema>({
 
 `;
 
-  const htmlExample = `
-<!DOCTYPE html>
+  /* Escape < so </script> in a value cannot close the inline script.
+     Indent subsequent lines to match the generated HTML. */
+  const htmlOptions = JSON.stringify(connectionOptions, null, 2)
+    .replaceAll("<", "\\u003c")
+    .replaceAll("\n", "\n      ");
+  const htmlExample = `<!DOCTYPE html>
 <html>
-	<head>
-		<title> Prostgles </title>
-
-		<meta name="viewport" content="width=device-width, initial-scale=1">
-		<script src="https://unpkg.com/socket.io-client@latest/dist/socket.io.min.js" type="text/javascript"></script>
-		<script src="https://unpkg.com/prostgles-client@latest/dist/index.js" type="text/javascript"></script>	
-	</head>
-	<body style="white-space: pre">
-
-		<script>
-
-    ${getCommonLogic(false)
-      .split("\n")
-      .map((v, i) => (!i ? `  ` + v : `      ` + v))
-      .join("\n")}
-
-		</script>
-		
-	</body>
+  <head>
+    <title>Prostgles</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <script src="https://unpkg.com/prostgles-client@latest/dist/index.umd.js"></script>
+  </head>
+  <body style="white-space: pre">
+    <script type="module">
+      const { db, methods, auth } = await prostgles(${htmlOptions});
+      window.db = db;
+      document.body.append(JSON.stringify({
+        tables: Object.keys(db),
+        methods: Object.keys(methods ?? {}),
+        auth,
+      }, null, 2));
+    </script>
+  </body>
 </html>`;
 
   return { htmlExample, tsExample, indexTs };

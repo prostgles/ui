@@ -1,0 +1,24 @@
+Prostgles CLI app exception
+
+Prostgles UI and its runtime (@prostgles/app), including copies and
+modifications, are licensed under the GNU AGPL version 3 or later
+(AGPL-3.0-or-later). See LICENSE for the full terms.
+
+Under AGPLv3 section 7, Prostgles LTD permits you to combine a CLI app
+with the runtime using its documented configuration or public APIs,
+including #prostgles/workflow. You may run, copy, distribute, and host
+the combination. You may keep your original app code private or license
+it under terms of your choice.
+
+You may use, copy, modify, sublicense, and distribute the scaffolds,
+deployment files, and app-specific source and declarations that Prostgles
+generates for your app, including files it writes to your app's generated/
+directory. You may do so on terms of your choice and without a Prostgles
+license or copyright notice.
+
+Under AGPLv3 sections 5, 6, and 13, you may omit the app and those generated
+files from the runtime's Corresponding Source and source offers. The runtime
+and SDK implementation remain subject to the AGPL, including any copies or
+modifications shipped with the app. This permission covers only material
+Prostgles LTD has authority to license. Third-party material remains subject
+to its own license.

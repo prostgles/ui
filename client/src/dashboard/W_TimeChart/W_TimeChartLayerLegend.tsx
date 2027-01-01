@@ -60,7 +60,6 @@ export const W_TimeChartLayerLegend = ({
               getLinksAndWindows={props.getLinksAndWindows}
               layer={layer}
               myLinks={myLinks}
-              hideDesc={true}
             />
             <TimeChartLayerOptions
               w={w}

@@ -83,7 +83,7 @@ export const NewConnectionFormOptions = (
               onChange={async (files) => {
                 const file = files[0];
                 void updateConnection({
-                  ssl_certificate: (await file?.text()) ?? undefined,
+                  ssl_certificate: await file?.text(),
                 });
               }}
             />
@@ -95,7 +95,7 @@ export const NewConnectionFormOptions = (
               onChange={async (files) => {
                 const file = files[0];
                 void updateConnection({
-                  ssl_client_certificate: (await file?.text()) ?? undefined,
+                  ssl_client_certificate: await file?.text(),
                 });
               }}
             />
@@ -107,7 +107,7 @@ export const NewConnectionFormOptions = (
               onChange={async (files) => {
                 const file = files[0];
                 void updateConnection({
-                  ssl_client_certificate_key: (await file?.text()) ?? undefined,
+                  ssl_client_certificate_key: await file?.text(),
                 });
               }}
             />

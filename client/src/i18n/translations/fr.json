@@ -376,6 +376,7 @@
     "Pin/Unpin": "Épingler/Désépingler"
   },
   "W_QuickMenu": {
+    "Running jobs": "Tâches en cours",
     "Show/Hide filtering": "Afficher/Masquer le filtrage",
     "Restore minimised charts": "Restaurer les graphiques minimisés",
     "Cross filter tables": "Tables de filtres croisés",

@@ -1,6 +1,7 @@
 import { mdiCheckCircle, mdiCheckCircleOutline } from "@mdi/js";
 import React, { useMemo } from "react";
 import Btn from "@components/Btn";
+import type { PrglCore } from "../../../App";
 import { tout } from "../../../utils/utils";
 import type { DBSchemaTableWJoins } from "../../Dashboard/dashboardUtils";
 import type { SmartFormFieldLinkedDataProps } from "./SmartFormFieldLinkedData";
@@ -9,10 +10,8 @@ import {
   type ViewMoreSmartCardListProps,
 } from "./ViewMoreSmartCardList";
 
-type P = Pick<
-  SmartFormFieldLinkedDataProps,
-  "db" | "methods" | "tables" | "row" | "column" | "tableName" | "sql"
-> & {
+type P = Pick<SmartFormFieldLinkedDataProps, "row" | "column" | "tableName"> & {
+  prgl: PrglCore;
   ftable: DBSchemaTableWJoins;
   fcol: string;
   readOnly: boolean;
@@ -20,9 +19,7 @@ type P = Pick<
 };
 
 export const SmartFormFieldLinkedDataSearch = ({
-  tables,
-  methods,
-  db,
+  prgl,
   ftable,
   fcol,
   row,
@@ -30,7 +27,6 @@ export const SmartFormFieldLinkedDataSearch = ({
   readOnly,
   onChange,
   tableName,
-  sql,
 }: P) => {
   const listProps = useMemo(() => {
     const searchFilterValue = row[column.name];
@@ -79,10 +75,7 @@ export const SmartFormFieldLinkedDataSearch = ({
   }, [row, column.name, fcol, onChange, readOnly]);
   return (
     <ViewMoreSmartCardList
-      db={db}
-      sql={sql}
-      tables={tables}
-      methods={methods}
+      prgl={prgl}
       ftable={ftable}
       rootTableName={tableName}
       {...listProps}

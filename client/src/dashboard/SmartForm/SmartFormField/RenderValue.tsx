@@ -10,8 +10,13 @@ import { RenderJson } from "./RenderValue/RenderJson";
 
 type P = {
   column:
-    | Pick<ValidatedColumnInfo, "udt_name" | "tsDataType" | "file">
+    | (Pick<ValidatedColumnInfo, "udt_name" | "tsDataType" | "file"> & {
+        name?: string;
+        label?: React.ReactNode;
+        info?: Pick<ValidatedColumnInfo, "label">;
+      })
     | undefined;
+  columnLabel?: string;
   value: any;
   /**
    * Defaults to true
@@ -31,7 +36,7 @@ export const renderNull = (
     return (
       <i
         style={style}
-        className="text-2  noselect"
+        className="text-2 text-ellipsis noselect"
         title={showTitle ? "NULL" : undefined}
       >
         NULL
@@ -44,6 +49,9 @@ export const renderNull = (
 
 export const RenderValue = ({
   column: c,
+  columnLabel = (typeof c?.label === "string" && c.label) ||
+    c?.info?.label ||
+    c?.name,
   value,
   showTitle = true,
   maxLength,
@@ -63,50 +71,26 @@ export const RenderValue = ({
 
   if (c?.file && isObject(value)) {
     const media = value as LocalMedia;
-    return <div>{media.name}</div>;
+    return <div>{media.original_name}</div>;
   }
 
   if (c?.udt_name === "uuid" && value) {
     return <ShorterText style={style} value={value} column={c} />;
   }
 
-  const numericStyle = {
-    /* Align numbers to right for an easier read */
-    textAlign: "right",
-  } as const;
-
   const { udt_name, tsDataType } = c ?? {};
-  if (tsDataType !== "number" && udt_name === "int8") {
-    return (
-      <span
-        style={{
-          color: getColumnDataColor({ udt_name: "int4", tsDataType: "number" }),
-          ...numericStyle,
-          ...style,
-        }}
-      >
-        {BigInt(value).toLocaleString()}
-      </span>
-    );
-  }
-
   if (
     udt_name &&
     includes(_PG_numbers, udt_name) &&
     value !== undefined &&
     value !== null
   ) {
-    const maxDecimalsFromValues = getValues?.()
-      .map((v) => {
-        if (v === null || v === undefined) return 0;
-        const num = +v;
-        if (isNaN(num)) return 0;
-        return countDecimals(num);
-      })
-      .reduce((a, b) => Math.max(a, b), 0);
     const getValue = () => {
+      if (tsDataType !== "number" && udt_name === "int8") {
+        return BigInt(value).toLocaleString();
+      }
       const num = Number(value);
-      if (!Number.isFinite(num)) return value;
+      if (!Number.isFinite(num)) return String(value);
       const isFloat =
         udt_name === "float4" ||
         udt_name === "float8" ||
@@ -115,6 +99,14 @@ export const RenderValue = ({
         return num.toLocaleString();
       }
 
+      const maxDecimalsFromValues = getValues?.()
+        .map((v) => {
+          if (v === null || v === undefined) return 0;
+          const num = +v;
+          if (isNaN(num)) return 0;
+          return countDecimals(num);
+        })
+        .reduce((a, b) => Math.max(a, b), 0);
       const actualDecimals = countDecimals(num);
       const autoMax =
         num > -1 && num < 1 ?
@@ -133,25 +125,20 @@ export const RenderValue = ({
         });
       }
 
-      return getSliced(
-        num.toLocaleString(undefined, {
-          minimumFractionDigits: 0,
-          maximumFractionDigits: maxFraction,
-        }),
-      );
+      return num.toLocaleString(undefined, {
+        minimumFractionDigits: 0,
+        maximumFractionDigits: maxFraction,
+      });
     };
 
     return (
-      <span
-        title={value}
-        style={{
-          color: getColumnDataColor(c),
-          ...numericStyle,
-          ...style,
-        }}
+      <NumericCellValue
+        title={showTitle ? getNumericCellTitle(columnLabel, value) : undefined}
+        maxLength={maxLength}
+        style={{ color: getColumnDataColor(c), ...style }}
       >
         {getValue()}
-      </span>
+      </NumericCellValue>
     );
   }
   if (c?.udt_name === "interval") {
@@ -189,16 +176,8 @@ export const RenderValue = ({
   }
 
   if (value && (c?.udt_name.startsWith("json") || isObject(value))) {
-    const title = (() => {
-      if (isObject(value)) {
-        try {
-          return JSON.stringify(value, null, 2);
-        } catch {}
-      }
-      return String(value);
-    })();
     return (
-      <span title={title} style={style}>
+      <span style={style}>
         <RenderJson value={value} maxLength={maxLength} />
       </span>
     );
@@ -248,6 +227,27 @@ export const RenderValue = ({
 
   return <>{getSliced(value)}</>;
 };
+
+export const getNumericCellTitle = (
+  columnLabel: string | undefined,
+  value: unknown,
+) => (columnLabel ? `${columnLabel}\n${String(value)}` : String(value));
+
+export const NumericCellValue = ({
+  children,
+  title,
+  maxLength,
+  style,
+}: {
+  children: string;
+  title: string | undefined;
+  maxLength: number | undefined;
+  style?: React.CSSProperties;
+}) => (
+  <span title={title} style={{ textAlign: "right", ...style }}>
+    {maxLength ? sliceText(children, maxLength) : children}
+  </span>
+);
 
 const countDecimals = (num: number) => {
   if (Math.floor(num.valueOf()) === num.valueOf()) return 0;

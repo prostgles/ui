@@ -151,8 +151,7 @@ export const AskUserQuestions = ({
               )}
               {questionData.type === "choice" &&
                 questionData.suggestedAnswers.map((answer, answerIndex) => {
-                  const checked =
-                    questionResponseValues.includes(answer) || false;
+                  const checked = questionResponseValues.includes(answer);
 
                   const iconPath =
                     questionData.allowMultipleChoices ?

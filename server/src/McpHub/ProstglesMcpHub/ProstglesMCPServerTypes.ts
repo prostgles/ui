@@ -15,9 +15,10 @@ export type ProstglesMcpServerDefinition = {
     string,
     {
       description: string;
-      schema: JSONB.FieldTypeObj | undefined;
+      schema: JSONB.FieldTypeObj;
       outputSchema: JSONB.FieldType | undefined;
       icon?: string;
+      annotations?: NonNullable<DBSSchema["mcp_server_tools"]["annotations"]>;
       mode?: DBSSchema["mcp_server_tools"]["mode"];
     }
   >;
@@ -38,27 +39,20 @@ export type McpCallContext = {
   chat: DBSSchema["llm_chats"];
   connection_id: string;
   user_id: DBSSchema["users"]["id"];
-  clientReq: AuthClientRequest;
+  jobRunId: string | undefined;
+  /** Optional network metadata. Database permissions are resolved from user_id. */
+  clientReq?: AuthClientRequest;
   dbs: DBS;
   toolUseId: string | undefined;
-  messageId: DBSSchema["llm_messages"]["id"];
-} & Pick<
-  DBSSchema["llm_chats_allowed_mcp_tools"],
-  "tool_id" | "server_config_id"
->;
+  messageId: DBSSchema["llm_messages"]["id"] | undefined;
+} & Pick<DBSSchema["llm_chats_allowed_mcp_tools"], "server_config_id">;
 
 export type McpCallContextFetchTools = {
-  mcpTools: {
-    name: string;
-    server_name: string;
-    description: string;
-    inputSchema: Record<string, unknown>;
-    outputSchema: Record<string, unknown> | null;
-  }[];
-  toolsAllowed: {
-    tool_id: number;
-    tool_name: string;
-  }[];
+  mcpTools: Pick<
+    DBSSchema["mcp_server_tools"],
+    "name" | "server_name" | "description" | "inputSchema" | "outputSchema"
+  >[];
+  toolsAllowed: Pick<DBSSchema["mcp_server_tools"], "server_name" | "name">[];
 };
 export type ProstglesMcpServerHandler = {
   start: (dbs: DBS) => MaybePromise<ProstglesMcpServerHandlerInstance>;
@@ -107,10 +101,8 @@ export type ProstglesMcpServerHandlerTypedFetchTools<
 >;
 
 export type ProstglesMcpServerHandlerTyped<
-  ServerDefinition extends Omit<
+  ServerDefinition extends Omit<ProstglesMcpServerDefinition, "handler"> =
     ProstglesMcpServerDefinition,
-    "handler"
-  > = ProstglesMcpServerDefinition,
 > = {
   start: (dbs: DBS) => MaybePromise<{
     stop: () => MaybePromise<void>;
@@ -119,14 +111,9 @@ export type ProstglesMcpServerHandlerTyped<
     >;
 
     tools: {
-      [ToolName in keyof ServerDefinition["tools"]]: (
-        toolArguments: JSONBTypeIfDefined<
-          ServerDefinition["tools"][ToolName]["schema"]
-        >,
-        context: McpCallContext,
-        config: JSONBObjectTypeIfDefined<ServerDefinition["config_schema"]>,
-      ) => MaybePromise<
-        JSONBTypeIfDefined<ServerDefinition["tools"][ToolName]["outputSchema"]>
+      [ToolName in keyof ServerDefinition["tools"]]: ProstglesMcpServerTool<
+        ServerDefinition,
+        ToolName
       >;
     };
   }>;
@@ -140,4 +127,7 @@ export type ProstglesMcpServerTool<
     ServerDefinition["tools"][ToolName]["schema"]
   >,
   context: McpCallContext,
-) => MaybePromise<unknown>;
+  config: JSONBObjectTypeIfDefined<ServerDefinition["config_schema"]>,
+) => MaybePromise<
+  JSONBTypeIfDefined<ServerDefinition["tools"][ToolName]["outputSchema"]>
+>;

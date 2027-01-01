@@ -1,20 +1,31 @@
+import { sidKeyName } from "../../common/authTypesAndConstants";
+import { envNames } from "../../common/envNames";
+import { API_ENDPOINTS } from "../../common/utils";
 import {
-  expect,
-  test,
-  ElectronApplication,
   _electron as electron,
+  ElectronApplication,
+  expect,
   Page,
+  test,
 } from "@playwright/test";
-import { rmSync } from "original-fs";
-import * as path from "path";
+import { testLocalFileOpening } from "./testLocalFileOpening";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { testStartupErrors } from "./testStartupErrors";
 let electronApp: ElectronApplication | undefined;
+const userDataDir = mkdtempSync(join(tmpdir(), "prostgles-desktop-e2e-"));
 
 const start = Date.now();
 const urlsOpened: string[] = [];
-test.beforeAll(async () => {
+const launchDesktop = async () => {
   process.env.CI = "e2e";
-  electronApp = await electron.launch({
-    args: [__dirname + "/../build/main.js", "--no-sandbox"],
+  const electronApp = await electron.launch({
+    args: [
+      __dirname + "/../build/main.js",
+      "--no-sandbox",
+      `--user-data-dir=${userDataDir}`,
+    ],
     env: {
       ...process.env,
       NODE_ENV: "development",
@@ -23,7 +34,7 @@ test.beforeAll(async () => {
     // tracesDir: './dist',
     // recordVideo: { dir: './dist' }
   });
-  electronApp.on("window", async (page) => {
+  electronApp.on("window", (page) => {
     urlsOpened.push(page.url());
     console.log(`Windows opened: `, urlsOpened);
 
@@ -40,6 +51,11 @@ test.beforeAll(async () => {
   electronApp
     .process()
     .stderr?.on("data", (error) => console.log(`stderr: ${error}`));
+  return electronApp;
+};
+
+test.beforeAll(async () => {
+  electronApp = await launchDesktop();
 });
 
 test.afterAll(async () => {
@@ -57,11 +73,40 @@ test.afterAll(async () => {
     }
   }, 1e3);
   await electronApp?.close();
+  rmSync(userDataDir, { recursive: true, force: true });
   waitTimeSeconds = 0;
   console.log("afterAll electronApp", !!electronApp);
 });
 
 test.setTimeout(2 * 60e3);
+
+test("five failed setup requests lock Electron setup until restart", async ({
+  request,
+}) => {
+  if (!electronApp) {
+    throw new Error("Electron did not start");
+  }
+  const page = await electronApp.firstWindow();
+  await page.getByTestId("ElectronSetup.Next").waitFor();
+  const setupUrl = new URL(API_ENDPOINTS.DBS, page.url()).href;
+  const invalidCookie = { headers: { Cookie: `${sidKeyName}=invalid` } };
+  for (let pair = 0; pair < 2; pair++) {
+    expect((await request.get(setupUrl)).status()).toBe(403);
+    expect((await request.post(setupUrl, invalidCookie)).status()).toBe(403);
+  }
+  expect((await page.request.get(setupUrl)).status()).toBe(200);
+  expect((await request.post(setupUrl)).status()).toBe(423);
+  expect((await page.request.post(setupUrl)).status()).toBe(423);
+  await page.reload();
+  await expect(page.getByTestId("ErrorComponent")).toContainText(
+    "Restart Prostgles Desktop",
+  );
+
+  await electronApp.close();
+  electronApp = await launchDesktop();
+  const restartedPage = await electronApp.firstWindow();
+  await restartedPage.getByTestId("ElectronSetup.Next").waitFor();
+});
 
 test("renders the first page", async () => {
   if (!electronApp) {
@@ -69,10 +114,10 @@ test("renders the first page", async () => {
     return;
   }
 
-  const page = await electronApp.firstWindow();
+  const page = await electronApp.firstWindow({ timeout: 120_000 });
+  await testStartupErrors(page, electronApp, userDataDir);
 
   const screenshot = async (name?: string) => {
-    if (!page) return;
     await page.screenshot({
       path: `../e2e/electron-report/s-${name ?? new Date().toISOString().replaceAll(":", "")}.png`,
     });
@@ -109,7 +154,23 @@ test("renders the first page", async () => {
 
   /** Ensure overflow does not obscure done button */
   await page.getByTestId("NewConnectionForm.MoreOptionsToggle").click();
-  const doneBtn = await page.getByTestId("ElectronSetup.Done");
+  const postgresPort = process.env[envNames.postgresPort];
+  if (postgresPort) {
+    /* Never submit setup to the default database if the selected port was rejected. */
+    await page.route(`**${API_ENDPOINTS.DBS}`, async (route) => {
+      const request = route.request();
+      if (request.method() === "POST") {
+        expect(request.postDataJSON()).toMatchObject({
+          connection: { db_port: Number(postgresPort) },
+        });
+      }
+      await route.continue();
+    });
+    const port = page.getByLabel("Port", { exact: true });
+    await port.fill(postgresPort);
+    await expect(port).toHaveValue(postgresPort);
+  }
+  const doneBtn = page.getByTestId("ElectronSetup.Done");
   await expect(doneBtn).toBeVisible();
   await screenshot();
   await doneBtn.click();
@@ -146,10 +207,7 @@ test("renders the first page", async () => {
   await page.waitForTimeout(1000);
   await page.getByTestId("dashboard.goToConnections").click();
   await createDatabase("crypto", page, true);
-  await screenshot();
-  await page.waitForTimeout(5e3);
-  await screenshot();
-  await page.waitForTimeout(5e3);
+  await testLocalFileOpening(page, electronApp);
   await screenshot();
   await page.getByTestId("dashboard.goToConnConfig").click();
   await screenshot();

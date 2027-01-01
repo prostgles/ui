@@ -1,16 +1,18 @@
 process.on("unhandledRejection", (reason, p) => {
+  cliErrorReporting?.capture(reason, "unhandledRejection");
   console.trace("Unhandled Rejection at: Promise", p, "reason:", reason);
 });
+
 /** Prevent "node --watch" waiting for process graceful exit  */
+import { envNames } from "@common/envNames";
 import inspector from "inspector";
 process.on("SIGTERM", () => {
   inspector.close();
-  void tout(1000).then(() => {
+  void (testLogger?.flush() ?? tout(1000)).then(() => {
     process.exit(0);
   });
 });
 
-import { sidKeyName } from "@common/authTypesAndConstants";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type { ProstglesState } from "@common/electronInitTypes";
 import { isObject, type DBSSchema } from "@common/publishUtils";
@@ -18,14 +20,17 @@ import { API_ENDPOINTS, SPOOF_TEST_VALUE } from "@common/utils";
 import { tout } from "@src/utils/tout";
 import { spawn } from "child_process";
 import type { NextFunction, Request, Response } from "express";
-import path from "path";
-import type { DBOFullyTyped } from "prostgles-server";
+import type {
+  DBHandlerServer,
+  DBHandlerServerRestricted,
+} from "prostgles-server";
 import type { VoidFunction } from "prostgles-server/dist/SchemaWatch/SchemaWatch";
-import { getKeys, omitKeys, type AnyObject } from "prostgles-types";
+import { getKeys, getSerialisableError, omitKeys } from "prostgles-types";
 import { getAuthSetupData } from "./authConfig/subscribeToAuthSetupChanges";
 import { ConnectionManager } from "./ConnectionManager/ConnectionManager";
-import { actualRootDir, getElectronConfig } from "./electronConfig";
+import { getElectronConfig } from "./electronConfig";
 import { initExpressAndIOServers } from "./init/initExpressAndIOServers";
+import { sendClientIndex } from "./init/sendClientIndex";
 import { setDBSRoutesForElectron } from "./init/setDBSRoutesForElectron";
 import type {
   InitExtra,
@@ -36,20 +41,23 @@ import {
   startingProstglesResult,
   tryStartProstgles,
 } from "./init/tryStartProstgles";
+import { RUNTIME_MODE } from "./runtimeMode";
+import { cliErrorReporting, reportStartupError } from "./cli/cliErrorReporting";
+import { testLogger } from "./Logger";
 
 const { app, http, io } = initExpressAndIOServers();
 
-const isTestingElectron = require.main?.filename.endsWith("testElectron.js");
+const isTestingElectron = RUNTIME_MODE === "electron-test";
 const electronConfig = getElectronConfig();
 const PORT =
   electronConfig && !isTestingElectron ? 0 : (
-    +(process.env.PROSTGLES_UI_PORT ?? 3004)
+    +(process.env[envNames.uiPort] ?? 3004)
   );
 export const connectionManager = new ConnectionManager(http, app, io, PORT);
 
 const LOCALHOST = "127.0.0.1";
 const HOST =
-  electronConfig ? LOCALHOST : process.env.PROSTGLES_UI_HOST || LOCALHOST;
+  electronConfig ? LOCALHOST : process.env[envNames.uiHost] || LOCALHOST;
 
 /** Make client wait for everything to load before serving page */
 export const waitForInitialisation =
@@ -76,11 +84,12 @@ export const waitForInitialisation =
 app.get(API_ENDPOINTS.DBS, (req, res) => {
   const prostglesState = getProstglesState();
   const { initState } = prostglesState;
-  const nonSerialiseableOrNotNeededKeys = getKeys({
+  const nonSerialisableOrNotNeededKeys = getKeys({
     dbs: 1,
   } satisfies Record<keyof InitExtra, 1>);
   const serverState: ProstglesState = {
     ...prostglesState,
+    errorReportingEnabled: cliErrorReporting ? true : undefined,
     initState:
       /**
        * Do not send full error details to the client if it's not Electron.
@@ -94,25 +103,25 @@ app.get(API_ENDPOINTS.DBS, (req, res) => {
               "Failed to start prostgles. Check logs"
             : "Could not connect to the state database. Check logs",
         }
+      : initState.state === "error" ?
+        {
+          ...initState,
+          error:
+            getSerialisableError(initState.error) ??
+            "Failed to start Prostgles",
+        }
       : initState.state === "ok" ?
-        omitKeys(initState, nonSerialiseableOrNotNeededKeys)
+        omitKeys(initState, nonSerialisableOrNotNeededKeys)
       : initState,
   };
 
-  const electronCreds =
-    electronConfig?.isElectron && electronConfig.hasCredentials() ?
-      electronConfig.getCredentials()
-    : undefined;
-  /** Provide credentials if there is a connection error so the user can rectify it */
+  /* Let the authenticated desktop app edit saved details after any startup error. */
   if (
-    electronCreds &&
+    electronConfig &&
     serverState.initState.state === "error" &&
-    serverState.initState.errorType === "connection" &&
-    (req.cookies as AnyObject)[sidKeyName] ===
-      electronConfig?.sidConfig.electronSid
+    serverState.electronCredsProvided
   ) {
-    serverState.electronCreds =
-      electronCreds as typeof serverState.electronCreds;
+    serverState.electronCreds = electronConfig.getCredentials();
   }
   /** Alert admin if x-real-ip is spoofable */
   let xRealIpSpoofable = false;
@@ -141,7 +150,7 @@ const serveIndexIfNoCredentialsOrInitError = async (
   } = getProstglesState();
   if (state !== "ok" || (isElectron && !electronCredsProvided)) {
     if (req.method === "GET" && !req.path.startsWith(API_ENDPOINTS.DBS)) {
-      res.sendFile(path.resolve(actualRootDir + "/../client/build/index.html"));
+      sendClientIndex(res);
       return;
     }
   }
@@ -180,8 +189,8 @@ const startProstgles = ({ host, port }: { host: string; port: number }) => {
 
 export function restartProc(cb?: VoidFunction) {
   console.warn("Restarting process");
-  if (process.env.process_restarting) {
-    delete process.env.process_restarting;
+  if (process.env[envNames.processRestarting]) {
+    delete process.env[envNames.processRestarting];
     // Give old process  one second to shut down before continuing ...
     setTimeout(() => {
       cb?.();
@@ -197,7 +206,7 @@ export function restartProc(cb?: VoidFunction) {
   }
   const args = process.argv.slice(1);
   spawn(command, args, {
-    env: { process_restarting: "1" },
+    env: { [envNames.processRestarting]: "1" },
     stdio: "ignore",
   }).unref();
 }
@@ -214,7 +223,8 @@ export type BareConnectionDetails = Pick<
   | "db_ssl"
   | "ssl_certificate"
 >;
-export type DBS = DBOFullyTyped<DBGeneratedSchema>;
+export type DBS = DBHandlerServer<DBGeneratedSchema>;
+export type DBSClient = DBHandlerServerRestricted<DBGeneratedSchema>;
 export type Users = DBSSchema["users"];
 export type Connections = Required<DBGeneratedSchema["connections"]["columns"]>;
 export type DatabaseConfigs = DBSSchema["database_configs"];
@@ -262,12 +272,14 @@ export const startServer = async (
  * Start the server if not electron
  * Otherwise it will be started from electron/main.ts
  */
-if (require.main === module) {
-  void startServer((result, dbStartupInfo) => {
+if (RUNTIME_MODE === "cli" || RUNTIME_MODE === "default") {
+  void startServer(async (result, dbStartupInfo) => {
     if (dbStartupInfo.state === "error") {
       console.error("Failed to start prostgles", dbStartupInfo);
+      await reportStartupError(dbStartupInfo.error);
+      await testLogger?.flush();
       process.exit(1);
     }
-    console.log("Server started", result);
+    console.log("Server started", result, `http://localhost:${result.port}`);
   });
 }

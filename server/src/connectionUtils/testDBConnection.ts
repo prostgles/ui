@@ -1,3 +1,4 @@
+import { envNames } from "@common/envNames";
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import {
   getConnectionDetails,
@@ -8,7 +9,7 @@ export type Connections = Required<DBGeneratedSchema["connections"]["columns"]>;
 
 import pgPromise from "pg-promise";
 import type pg from "pg-promise/typescript/pg-subset";
-import { getIsSuperUser, type DBorTx } from "prostgles-server/dist/Prostgles";
+import { getIsSuperUser } from "prostgles-server/dist/Prostgles";
 import { getSerialisableError, isObject, tryCatchV2 } from "prostgles-types";
 const pgpNoWarnings = pgPromise({ noWarnings: true });
 const pgp = pgPromise();
@@ -28,17 +29,20 @@ const NO_SSL_SUPPORT_ERROR = "The server does not support SSL connections";
  *  verify-full	only try an SSL connection, verify that the server certificate is issued by a trusted CA and that the server hostname matches that in the certificate.
  */
 export const testDBConnection = (
-  _c: ConnectionInfo,
+  connectionInfo: ConnectionInfo,
   expectSuperUser = false,
-  check?: (c: pgPromise.IConnected<{}, pg.IClient>) => any,
+  check?: (c: pgPromise.ITask<{}>) => Promise<void>,
 ): Promise<{
   prostglesSchemaVersion: string | undefined;
   connectionInfo: ConnectionDetails;
   canCreateDb: boolean | undefined;
   isSSLModeFallBack?: boolean;
 }> => {
-  const con = validateConnection(_c);
-  if (typeof con !== "object" || (!("db_host" in con) && !("db_conn" in con))) {
+  const validatedConnection = validateConnection(connectionInfo);
+  if (
+    typeof validatedConnection !== "object" ||
+    (!("db_host" in validatedConnection) && !("db_conn" in validatedConnection))
+  ) {
     throw (
       "Incorrect database connection info provided. " +
       "\nExpecting: \
@@ -50,13 +54,12 @@ export const testDBConnection = (
 
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
   return new Promise(async (resolve, reject) => {
-    const connOpts = getConnectionDetails(con as Connections);
+    const connOpts = getConnectionDetails(validatedConnection as Connections);
     const db = pgpNoWarnings({ ...connOpts });
     return db
-      .connect()
-      .then(async function (c) {
+      .task(async (c) => {
         if (expectSuperUser) {
-          const usessuper = await getIsSuperUser(c as unknown as DBorTx);
+          const usessuper = await getIsSuperUser(c);
           if (!usessuper) {
             reject(new Error("Provided user must be a superuser"));
             return;
@@ -84,32 +87,38 @@ export const testDBConnection = (
           prostglesSchemaVersion,
           canCreateDb,
         });
-
-        await c.done();
       })
       .catch((err) => {
         const errRes = err instanceof Error ? err.message : JSON.stringify(err);
-        if (errRes === NO_SSL_SUPPORT_ERROR && _c.db_ssl === "prefer") {
+        if (
+          errRes === NO_SSL_SUPPORT_ERROR &&
+          validatedConnection.db_ssl === "prefer"
+        ) {
           console.warn(
-            `Falling back to sslmode=disable for host ${con.db_host} as sslmode=prefer is not supported by the server.`,
+            `Falling back to sslmode=disable for host ${validatedConnection.db_host} as sslmode=prefer is not supported by the server.`,
           );
           return resolve(
             testDBConnection(
               {
-                ..._c,
+                ...validatedConnection,
                 db_ssl: "disable",
                 type: "Standard",
               },
-              (expectSuperUser = false),
+              expectSuperUser,
               check,
             ).then((res) => ({ ...res, isSSLModeFallBack: true })),
           );
-        } else {
-          console.error(
-            `Error connecting to database ${JSON.stringify(con.db_host)}`,
-            err,
-          );
         }
+
+        console.error(
+          `Error connecting to database ${JSON.stringify(validatedConnection.db_host)}`,
+          err,
+          errRes === NO_SSL_SUPPORT_ERROR ?
+            {
+              hint: `Try setting db_ssl to "disable".`,
+            }
+          : undefined,
+        );
         const localHosts = [
           "host.docker.internal",
           "localhost",
@@ -118,7 +127,10 @@ export const testDBConnection = (
         ];
 
         let prostgles_error_hint = "";
-        if (process.env.IS_DOCKER && localHosts.includes(con.db_host)) {
+        if (
+          process.env[envNames.isDocker] &&
+          localHosts.includes(validatedConnection.db_host)
+        ) {
           prostgles_error_hint = [
             `\nTo connect to a localhost database from docker you need to either use "host" netoworking mode or:\n `,
             `1) If using docker-compose.yml, uncomment extra_hosts:  `,

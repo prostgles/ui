@@ -176,9 +176,9 @@ export function setPan(node: HTMLDivElement, evs: PanListeners) {
       if (_pointerdown && _pointerdown.triggered && _panning) {
         ev.preventDefault();
         onPanEnd?.({ ..._panning }, ev);
-        currEv = undefined;
-        lastMove = undefined;
       }
+      currEv = undefined;
+      lastMove = undefined;
       _pointerdown = null;
     },
     onMove = (ev: React.PointerEvent<HTMLDivElement>) => {

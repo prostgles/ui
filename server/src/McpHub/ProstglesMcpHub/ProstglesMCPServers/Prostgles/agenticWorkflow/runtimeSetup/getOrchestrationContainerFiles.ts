@@ -1,30 +1,17 @@
-import type { DBS } from "@src/index";
 import { getAgenticWorkflowDockerCoreFiles } from "./getAgenticWorkflowDockerCoreFiles";
-import {
-  getAgenticWorkflowFiles,
-  type TableSchemaOpts,
-} from "./getDefineAgenticWorkflowTsWithDbAndMcpTypes";
+import { getAgenticWorkflowFiles } from "./getDefineAgenticWorkflowTsWithDbAndMcpTypes";
 
 export const getOrchestrationContainerFiles = async ({
-  dbs,
   workflowTs,
-  tableSchemaOpts,
-  connection_id,
   package_dependencies,
-}: {
-  dbs: DBS;
+  ...options
+}: Parameters<typeof getAgenticWorkflowFiles>[0] & {
+  userId: string;
   workflowTs: string;
-  tableSchemaOpts: TableSchemaOpts;
-  connection_id: string;
   package_dependencies: Record<string, string> | undefined;
 }) => {
   return {
-    ...(await getAgenticWorkflowFiles(
-      dbs,
-      "runtime",
-      connection_id,
-      tableSchemaOpts,
-    )),
+    ...(await getAgenticWorkflowFiles(options)),
     "index.ts": workflowTs,
     ...getAgenticWorkflowDockerCoreFiles(package_dependencies),
   };

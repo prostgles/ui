@@ -1,13 +1,14 @@
 import type { AnyObject, SQLHandler } from "prostgles-types";
 import { asName, includes, tryCatchV2 } from "prostgles-types";
 import type { ColType } from "@common/utils";
-import { parse, type Statement } from "pgsql-ast-parser";
+import type { Statement } from "pgsql-ast-parser";
 
 const getQueryIsValidAndDataReturning = async (
   rawQuery: string,
   sql: SQLHandler,
 ) => {
   const queryWithSemicolon = getSQLQuerySemicolon(rawQuery, true);
+  const { parse } = await import("pgsql-ast-parser");
   const ast = tryCatchV2(() => {
     return parse(queryWithSemicolon);
   });

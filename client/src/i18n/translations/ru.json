@@ -380,6 +380,7 @@
     "Pin/Unpin": "Закрепить/открепить"
   },
   "W_QuickMenu": {
+    "Running jobs": "Выполняемые задания",
     "Show/Hide filtering": "Показать/скрыть фильтрацию",
     "Restore minimised charts": "Восстановить свернутые диаграммы",
     "Cross filter tables": "Кросс-фильтрация таблиц",

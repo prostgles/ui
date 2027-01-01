@@ -1,7 +1,11 @@
-import { getSmartGroupFilter } from "@common/filterUtils";
-import { useAsyncEffectQueue } from "prostgles-client";
+import {
+  getSmartGroupFilter,
+  type DetailedFilter,
+  type GroupedDetailedFilter,
+} from "@common/filterUtils";
+import { useAsyncEffectQueue, useMemoDeep } from "prostgles-client";
 import { isObject, type AnyObject } from "prostgles-types";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { getSelectForFieldConfigs } from "../SmartCard/getSelectForFieldConfigs";
 import { useSmartCardColumns } from "../SmartCard/useSmartCardColumns";
 import type { SmartCardListProps } from "./SmartCardList";
@@ -22,7 +26,7 @@ export const useSmartCardListState = (
     | "realtime"
     | "orderBy"
     | "showTopBar"
-    | "orderByfields"
+    | "orderByFields"
     | "tables"
     | "searchFilter"
   > & {
@@ -30,7 +34,7 @@ export const useSmartCardListState = (
   },
 ) => {
   const {
-    orderByfields,
+    orderByFields,
     tableName,
     db,
     sql,
@@ -51,7 +55,9 @@ export const useSmartCardListState = (
   const [localOrderBy, setLocalOrderBy] = useState(
     Array.isArray(orderBy) ? undefined : orderBy,
   );
-  const [localFilter, setLocalFilter] = useState(searchFilter);
+  const [localFilter, setLocalFilter] = useState<
+    (DetailedFilter | GroupedDetailedFilter)[] | undefined
+  >(searchFilter);
 
   const columns = useSmartCardColumns({
     tableName,
@@ -63,6 +69,10 @@ export const useSmartCardListState = (
   const [items, setItems] = useState<AnyObject[]>();
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [refreshVersion, refresh] = useReducer(
+    (version: number) => version + 1,
+    0,
+  );
 
   const [error, setError] = useState<unknown>(null);
   const [totalRows, setTotalRows] = useState<number | undefined>(-1);
@@ -90,8 +100,9 @@ export const useSmartCardListState = (
       typeof tableName === "string" &&
       table?.columns.some((c) => c.insert);
 
-    const showSort = isObject(showTopBar) ? showTopBar.sort : showTopBar;
-    const willShowSort = showSort && orderByfields?.length !== 0;
+    const showSort =
+      isObject(showTopBar) ? showTopBar.sort : (showTopBar ?? true);
+    const willShowSort = showSort && orderByFields?.length !== 0;
     return {
       type: "table",
       tableName,
@@ -121,7 +132,7 @@ export const useSmartCardListState = (
     localOrderBy,
     tables,
     showTopBar,
-    orderByfields?.length,
+    orderByFields?.length,
   ]);
 
   useEffect(() => {
@@ -155,7 +166,7 @@ export const useSmartCardListState = (
     }
   }, [smartProps, db]);
 
-  const tableDataHandlers = useMemo(() => {
+  const tableDataOptions = useMemoDeep(() => {
     if (smartProps.type === "table") {
       const {
         fieldConfigs,
@@ -167,70 +178,70 @@ export const useSmartCardListState = (
       } = smartProps;
       const select = getSelectForFieldConfigs(fieldConfigs, columns);
 
-      const setData = async () => {
-        setLoading(true);
-        try {
-          if (!tableHandler?.find) {
-            throw new Error("tableHandler.find missing");
-          }
-
-          let totalRows = -1;
-          try {
-            totalRows = (await tableHandler.count?.(fullFilter)) ?? -1;
-          } catch (error) {
-            console.error(error);
-          }
-
-          const items = await tableHandler.find(fullFilter, {
-            limit,
-            orderBy,
-            select,
-            offset,
-          });
-          setItems(items);
-          setLoaded(true);
-          setTotalRows(totalRows);
-        } catch (error: any) {
-          setError(error);
-        }
-        setLoading(false);
-      };
-
       return {
-        setData,
         select,
         realtime,
         throttle,
         limit,
         orderBy,
         fullFilter,
+        offset,
       };
     }
-  }, [smartProps, columns, offset, tableHandler]);
+  }, [smartProps, columns, offset]);
 
   /** Table data */
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   useAsyncEffectQueue(async () => {
-    if (!tableDataHandlers) return;
+    if (!tableDataOptions) return;
     const {
-      setData,
       realtime,
       throttle,
       select,
       fullFilter = {},
-    } = tableDataHandlers;
+      limit,
+      orderBy,
+      offset,
+    } = tableDataOptions;
+    const setData = async (showLoading: boolean) => {
+      if (showLoading) setLoading(true);
+      try {
+        if (!tableHandler?.find) {
+          throw new Error("tableHandler.find missing");
+        }
+
+        let totalRows = -1;
+        try {
+          totalRows = (await tableHandler.count?.(fullFilter)) ?? -1;
+        } catch (error) {
+          console.error(error);
+        }
+
+        const items = await tableHandler.find(fullFilter, {
+          limit,
+          orderBy,
+          select,
+          offset,
+        });
+        setItems(items);
+        setLoaded(true);
+        setTotalRows(totalRows);
+      } catch (error) {
+        setError(error);
+      }
+      if (showLoading) setLoading(false);
+    };
     if (realtime) {
       try {
         if (!tableHandler?.subscribe) {
           throw new Error("tableHandler.subscribe missing");
         }
         /** This is to not wait for the subscription to start */
-        void setData();
+        void setData(true);
         const sub = await tableHandler.subscribe(
           fullFilter,
           { limit: 0, select, throttle },
           () => {
-            void setData();
+            void setData(false);
           },
         );
         return sub.unsubscribe;
@@ -240,15 +251,16 @@ export const useSmartCardListState = (
         return;
       }
     } else {
-      void setData();
+      void setData(true);
     }
-  }, [tableDataHandlers, tableHandler]);
+  }, [tableDataOptions, tableHandler, refreshVersion]);
 
   const tableControls = useMemo(
     () =>
       smartProps.type === "table" && smartProps.table ?
         {
           ...smartProps,
+          table: smartProps.table,
           localFilter,
           setLocalFilter,
           localOrderBy,
@@ -266,6 +278,7 @@ export const useSmartCardListState = (
     loaded,
     totalRows,
     setTotalRows,
+    refresh,
     tableControls,
   };
 

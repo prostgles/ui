@@ -1,16 +1,19 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
+import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import type {
-  AuthClientRequest,
   AuthConfig,
   BasicSession,
+  NetworkClientRequest,
 } from "prostgles-server/dist/Auth/AuthTypes";
 import { omitKeys } from "prostgles-types";
 import type { DBS } from "..";
-import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
+import { passwordlessAdminEnabled } from "../init/initUsers";
 import { createPasswordlessAdminSessionIfNeeded } from "./createPasswordlessAdminSessionIfNeeded";
 import { createPublicUserSessionIfAllowed } from "./createPublicUserSessionIfAllowed";
 import { getActiveSession } from "./getActiveSession";
 import {
   PASSWORDLESS_ADMIN_ALREADY_EXISTS_ERROR,
+  parseAsBasicSession,
   type SUser,
 } from "./sessionUtils";
 import type { AuthConfigForStateConnection } from "./subscribeToAuthSetupChanges";
@@ -36,12 +39,17 @@ export const getGetUser = (
       if (failedTooManyTimes) return "rate-limit-exceeded";
       if (validSession) {
         const user = await dbs.users.findOne({ id: validSession.user_id });
-        if (!user) return undefined;
+        if (
+          user?.status !== "active" ||
+          (!passwordlessAdminEnabled && user.passwordless_admin)
+        ) {
+          return undefined;
+        }
 
         const suser: SUser = {
           sid: validSession.id,
           user,
-          isAnonymous: user.type === "public",
+          isAnonymous: user.type === USER_TYPES.PUBLIC,
           clientUser: {
             sid: validSession.id,
             uid: user.id,
@@ -51,7 +59,7 @@ export const getGetUser = (
           },
         };
 
-        return suser;
+        return { ...suser, session: parseAsBasicSession(validSession) };
       }
       if (expiredSession) {
         const user = await dbs.users.findOne({ id: expiredSession.user_id });
@@ -67,35 +75,25 @@ export const getGetUser = (
       }
     }
 
-    if (authSetupData.passwordlessAdmin?.activeSessions.length) {
-      return {
-        success: false,
-        code: "something-went-wrong",
-        message: PASSWORDLESS_ADMIN_ALREADY_EXISTS_ERROR,
-      };
-    }
-    /**
-     * This is to prevent a fresh setup (passwordless admin has not been assigned yet) redirecting users with existing session cookies to login
-     * */
-    const passwordlessAdminSession =
-      await createPasswordlessAdminSessionIfNeeded(
+    if (passwordlessAdminEnabled && authSetupData.passwordlessAdmin) {
+      if (authSetupData.passwordlessAdmin.activeSessions.length) {
+        return {
+          success: false,
+          code: "something-went-wrong",
+          message: PASSWORDLESS_ADMIN_ALREADY_EXISTS_ERROR,
+        };
+      }
+      const session = await createPasswordlessAdminSessionIfNeeded(
         authSetupData,
         dbs,
         client,
         req,
       );
-
-    if (!passwordlessAdminSession) {
-      const newPublicUserSession = await createPublicUserSessionIfAllowed(
-        authSetupData,
-        dbs,
-        client,
-        req,
-      );
-      return newPublicUserSession;
+      if (session) {
+        return session;
+      }
     }
-
-    return passwordlessAdminSession;
+    return createPublicUserSessionIfAllowed(authSetupData, dbs, client, req);
   };
 
   return getUser;
@@ -104,5 +102,5 @@ export const getGetUser = (
 export type NewRedirectSession = {
   type: "new-session";
   session: BasicSession;
-  reqInfo: Exclude<AuthClientRequest, { socket: any }>;
+  reqInfo: Extract<NetworkClientRequest, { httpReq: any }>;
 };

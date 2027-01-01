@@ -1,6 +1,9 @@
 import type { DBSSchema } from "@common/publishUtils";
 import type { SQLHandler } from "prostgles-client";
-import { ACCESS_CONTROL_SELECT } from "../../AccessControl/AccessControl";
+import {
+  ACCESS_CONTROL_SELECT,
+  withRuleUserTypes,
+} from "../../AccessControl/AccessControl";
 import type { DBS } from "../../Dashboard/DBS";
 import { PG_OBJECT_QUERIES } from "../../SQLEditor/SQLCompletion/getPGObjects";
 
@@ -178,15 +181,6 @@ export const getTableMeta = async (
         r.dbPermissions.type !== "Custom" ||
         r.dbPermissions.customTables.find((t) => t.tableName === tableName),
     );
-    const accessRules: W_TableInfo["accessRules"] = rules.map((r) => {
-      const userTypes = r.access_control_user_types.flatMap((d) =>
-        d.ids.flat(),
-      );
-      return {
-        ...r,
-        userTypes,
-      };
-    });
     return {
       constraints,
       indexes,
@@ -196,7 +190,7 @@ export const getTableMeta = async (
       ...type,
       policiesCount,
       viewDefinition,
-      accessRules,
+      accessRules: rules.map(withRuleUserTypes),
     };
   } catch (e) {
     console.error(e);

@@ -1,66 +1,42 @@
-import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
-import { getEntries } from "@common/utils";
-import { getJSONBSchemaAsJSONSchema, type JSONB } from "prostgles-types";
+import type { DBSSchemaForInsert } from "@common/publishUtils";
+import { pickKeys } from "prostgles-types";
 import { DBS } from "..";
-import { fetchMCPToolsList } from "./AnthropicMcpHub/fetchMCPToolsList";
 import type { McpHub } from "./AnthropicMcpHub/McpHub";
-import { type McpTool } from "./AnthropicMcpHub/McpTypes";
 import { startMcpHub } from "./AnthropicMcpHub/startMcpHub";
 import { getProstglesMCPServer } from "./ProstglesMcpHub/ProstglesMCPServers";
-import type { ProstglesMcpServerDefinition } from "./ProstglesMcpHub/ProstglesMCPServerTypes";
-export const getSchemasAsJsonSchema = ({
-  schema,
-  outputSchema,
-}: {
-  schema: JSONB.FieldTypeObj | undefined;
-  outputSchema: JSONB.FieldType | undefined;
-}) => {
-  const getJsonbAsJsonSchema = (schema: JSONB.FieldType | undefined) =>
-    schema &&
-    (getJSONBSchemaAsJSONSchema(
-      "",
-      "",
-      typeof schema === "string" ? { type: schema } : schema,
-    ) as McpTool["outputSchema"]);
+import { getBuiltInMcpTools } from "./getBuiltInMcpTools";
 
-  return {
-    inputSchema: getJsonbAsJsonSchema(schema) as McpTool["inputSchema"],
-    outputSchema: getJsonbAsJsonSchema(outputSchema) as McpTool["inputSchema"],
-  };
-};
 export const updateMcpServerTools = async (
   dbs: DBS,
   serverName: string,
   mcpHub: McpHub,
+  ignoreIfNotConnected = false,
 ) => {
-  let tools: (McpTool & {
-    mode: DBSSchema["mcp_server_tools"]["mode"];
-  })[] = [];
-  const prostglesMCP = getProstglesMCPServer(serverName);
-  if (prostglesMCP) {
-    tools = getEntries(
-      prostglesMCP.definition.tools as ProstglesMcpServerDefinition["tools"],
-    ).map(([name, { schema, description, mode = null, outputSchema }]) => {
-      return {
-        name,
-        description,
-        mode,
-        ...getSchemasAsJsonSchema({ schema, outputSchema }),
-      };
-    });
-  } else {
-    const client = mcpHub.getClient(serverName);
-    if (!client) {
+  const tools = await (async () => {
+    const prostglesMCP = getProstglesMCPServer(serverName);
+    if (prostglesMCP) {
+      return getBuiltInMcpTools(prostglesMCP.definition.tools);
+    }
+    const handlers = mcpHub.getClientHandlers(serverName);
+    if (!handlers) {
+      if (ignoreIfNotConnected) {
+        return [];
+      }
       throw new Error(
         `No connection found for MCP server: ${serverName}. Make sure it is enabled`,
       );
     }
-    tools = (await fetchMCPToolsList(client)).map((tool) => {
-      return {
-        ...tool,
-        mode: null,
-      };
-    });
+    return (await handlers.fetchToolsList()).map((tool) => ({
+      ...pickKeys(tool, ["name", "description", "inputSchema"]),
+      outputSchema: tool.outputSchema ?? null,
+      annotations: tool.annotations ?? null,
+      icons: tool.icons ?? null,
+      mode: null,
+    }));
+  })();
+
+  if (!tools.length && ignoreIfNotConnected) {
+    return 0;
   }
 
   await dbs.tx(async (tx) => {
@@ -77,27 +53,10 @@ export const updateMcpServerTools = async (
     if (tools.length) {
       await tx.mcp_server_tools.insertMany(
         tools.map(
-          ({
-            name,
-            description,
-            inputSchema,
-            annotations,
-            title,
-            _meta,
-            execution,
-            icons,
-            outputSchema,
-            mode,
-          }) =>
-            ({
-              description: description ?? "",
-              server_name: serverName,
-              inputSchema,
-              outputSchema,
-              name,
-              annotations,
-              mode,
-            }) satisfies DBSSchemaForInsert["mcp_server_tools"],
+          (tool): DBSSchemaForInsert["mcp_server_tools"] => ({
+            ...tool,
+            server_name: serverName,
+          }),
         ),
         {
           onConflict: "DoUpdate",
@@ -105,7 +64,6 @@ export const updateMcpServerTools = async (
       );
     }
   });
-  // const   resources = await fetchMCPResourcesList(client);
   return tools.length;
 };
 

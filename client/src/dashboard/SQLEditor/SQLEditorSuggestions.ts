@@ -624,7 +624,7 @@ export const getSqlSuggestions = async (
           label: o.name,
           // detail: `   ${o.left_arg_type}`,
           // description: o.description ,
-          detail: `   ${o.description || ""}`,
+          detail: `   ${o.description}`,
           description: o.left_arg_types?.join(", ") || "",
         },
         operatorInfo: o,

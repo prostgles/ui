@@ -1,3 +1,4 @@
+import { USER_TYPES } from "@common/authTypesAndConstants";
 import { useIsMounted, usePromise } from "prostgles-client";
 import { isEmpty } from "prostgles-types";
 import { useMemo, useState } from "react";
@@ -7,31 +8,37 @@ import type {
   TableRulesErrors,
 } from "@common/publishUtils";
 import { getTableRulesErrors } from "@common/publishUtils";
-import { areEqual, quickClone } from "../../utils/utils";
+import { quickClone } from "../../utils/utils";
 import type { AccessControlAction, EditedAccessRule } from "./AccessControl";
-import { ACCESS_CONTROL_SELECT } from "./AccessControl";
+import { getAccessRuleUpdate } from "./getAccessRuleUpdate";
+import { getRuleForEditing } from "./AccessControl";
 import type { PermissionEditProps } from "./AccessControlRuleEditor";
-import type { WorspaceTableAndColumns } from "./PublishedWorkspaceSelector";
-import { getWorkspaceTables } from "./PublishedWorkspaceSelector";
+import {
+  resolveWorkspaceAccess,
+  type PublishedWorkspace,
+} from "./resolveWorkspaceAccess";
 
-type P = Pick<PermissionEditProps, "action" | "prgl">;
+type P = Pick<PermissionEditProps, "action" | "prgl"> & {
+  assignedUserTypes: ReadonlySet<string>;
+  workspaces: PublishedWorkspace[];
+};
 
 type TableErrors = Record<string, TableRulesErrors>;
 
 const defaultRule: EditedAccessRule = {
   access_control_user_types: [],
   name: "",
-  llm_daily_limit: 0,
+  llm_budget: null,
   dbPermissions: {
     type: "All views/tables",
     allowAllTables: [],
   },
-  published_methods: [],
-  created: null,
   dbsPermissions: {
     createWorkspaces: true,
   },
-  access_control_allowed_llm: [],
+  access_control_llm_credentials: [],
+  access_control_llm_prompts: [],
+  access_control_mcp_tools: [],
   access_control_methods: [],
 };
 
@@ -41,40 +48,29 @@ export type ValidEditedAccessRuleState = (
   | (Extract<AccessControlAction, { type: "edit" }> & {
       rule: EditedAccessRule;
       newRule: EditedAccessRule;
-      initialUserTypes: UserType[];
+      update: ReturnType<typeof getAccessRuleUpdate>;
     })
   | {
       type: "create";
-      newRule:
-        | Partial<
-            Pick<
-              EditedAccessRule,
-              | "access_control_user_types"
-              | "dbPermissions"
-              | "dbsPermissions"
-              | "access_control_allowed_llm"
-              | "access_control_methods"
-              | "llm_daily_limit"
-            >
-          >
-        | undefined;
+      newRule: Partial<EditedAccessRule> | undefined;
       rule: undefined;
-      initialUserTypes?: undefined;
     }
   | {
       type: "create-complete";
       newRule: EditedAccessRule;
       rule: undefined;
-      initialUserTypes?: undefined;
     }
 ) & {
   tableErrors: TableErrors | undefined;
   contextData: ContextDataObject | undefined;
-  onChange: (newRule: Partial<Omit<EditedAccessRule, "">>) => void;
+  onChange: (newRule: Partial<EditedAccessRule>) => void;
   userTypes: UserType[];
   ruleWasEdited: boolean;
   ruleErrorMessage: string | undefined;
-  worspaceTableAndColumns: WorspaceTableAndColumns[] | undefined;
+  workspaceTableNames: ReadonlySet<string> | undefined;
+  onWorkspaceChange: (
+    change: NonNullable<EditedAccessRule["dbsPermissions"]>,
+  ) => void;
 };
 
 export type EditedAccessRuleState =
@@ -85,27 +81,29 @@ export type EditedAccessRuleState =
 
 export const useEditedAccessRule = ({
   action,
+  assignedUserTypes,
+  workspaces,
   prgl,
 }: P): EditedAccessRuleState | undefined => {
   const { dbs, tables } = prgl;
   const [newRule, setNewRule] = useState<Partial<EditedAccessRule>>();
   const userTypes = useMemo(
-    () => newRule?.access_control_user_types?.flatMap((d) => d.ids) ?? [],
+    () =>
+      newRule?.access_control_user_types?.map(({ user_type }) => user_type) ??
+      [],
     [newRule],
   );
 
   const getIsMounted = useIsMounted();
   const ruleData = usePromise(async () => {
     if (action.type === "edit") {
-      const rule: EditedAccessRule | undefined =
-        await dbs.access_control.findOne(
-          { id: action.selectedRuleId },
-          ACCESS_CONTROL_SELECT,
-        );
+      const rule = await getRuleForEditing(dbs, action.selectedRuleId);
       if (!rule) {
         return "edit-not-found";
       }
-      const userTypes = rule.access_control_user_types.flatMap((d) => d.ids);
+      const userTypes = rule.access_control_user_types.map(
+        ({ user_type }) => user_type,
+      );
       const ruleUserFilter =
         userTypes.length ? { type: { $in: userTypes } } : {};
       let user = await dbs.users.findOne(ruleUserFilter);
@@ -119,14 +117,10 @@ export const useEditedAccessRule = ({
       if (!getIsMounted()) {
         return undefined;
       }
-      const initialUserTypes = rule.access_control_user_types.flatMap(
-        (d) => d.ids,
-      );
       setNewRule(quickClone(rule));
       return {
         ...action,
-        rule: quickClone(rule),
-        initialUserTypes,
+        rule,
         contextData: !user ? undefined : { user },
       };
     }
@@ -138,19 +132,6 @@ export const useEditedAccessRule = ({
       contextData: !user ? undefined : { user },
     };
   }, [getIsMounted, action, dbs.access_control, dbs.users]);
-
-  const wspTables = usePromise(async () => {
-    const workspaceIds =
-      newRule?.dbsPermissions?.viewPublishedWorkspaces?.workspaceIds ?? [];
-    return !newRule?.dbPermissions ?
-        undefined
-      : await getWorkspaceTables(
-          dbs,
-          workspaceIds,
-          newRule.dbPermissions,
-          tables,
-        );
-  }, [newRule, dbs, tables]);
 
   const tableErrors = usePromise(async () => {
     if (action.selectedRuleId && newRule) {
@@ -169,59 +150,76 @@ export const useEditedAccessRule = ({
     };
   }
 
-  const ruleWasEdited =
-    !newRule ? false : (
-      action.type === "create" ||
-      Boolean(
-        ruleData.rule &&
-        !areEqual(newRule, ruleData.rule, [
-          "access_control_user_types",
-          "access_control_allowed_llm",
-          "access_control_methods",
-          "dbPermissions",
-          "dbsPermissions",
-          "published_methods",
-          "llm_daily_limit",
-        ]),
-      )
-    );
-
-  const result: ValidEditedAccessRuleState = {
-    ...ruleData,
-    newRule: newRule as EditedAccessRule,
+  const workspaceAccess =
+    newRule && resolveWorkspaceAccess(workspaces, tables, newRule);
+  const shared = {
     userTypes,
-    worspaceTableAndColumns: wspTables?.worspaceTableAndColumns,
+    workspaceTableNames: workspaceAccess?.tableNames,
+    onWorkspaceChange: (
+      change: NonNullable<EditedAccessRule["dbsPermissions"]>,
+    ) => {
+      const dbsPermissions = { ...newRule?.dbsPermissions, ...change };
+      const edited = { ...newRule, dbsPermissions };
+      /* Apply defaults only on selection to preserve later manual edits. */
+      if (change.viewPublishedWorkspaces) {
+        const { dbPermissionsWithWorkspaceDefaults } = resolveWorkspaceAccess(
+          workspaces,
+          tables,
+          edited,
+        );
+        if (dbPermissionsWithWorkspaceDefaults) {
+          edited.dbPermissions = dbPermissionsWithWorkspaceDefaults;
+        }
+      }
+      setNewRule(edited);
+    },
     tableErrors,
-    ruleErrorMessage: newRule && getRuleErrorMessage(newRule),
-    ruleWasEdited,
-    onChange: (newRulePart: Partial<EditedAccessRule>) =>
-      setNewRule({
-        ...newRule,
-        ...newRulePart,
-      }),
+    ruleErrorMessage:
+      workspaceAccess?.error ??
+      (newRule && getRuleErrorMessage(newRule, userTypes, assignedUserTypes)),
+    onChange: (changes: Partial<EditedAccessRule>) =>
+      setNewRule((current) => ({ ...current, ...changes })),
   };
 
-  if (
-    result.type === "create" &&
-    result.newRule?.access_control_user_types &&
-    result.newRule.dbPermissions
-  ) {
+  if (ruleData.type === "edit") {
+    if (!newRule) {
+      return;
+    }
+    const edited = { ...ruleData.rule, ...newRule };
+    const update = getAccessRuleUpdate(
+      ruleData.selectedRuleId,
+      ruleData.rule,
+      edited,
+    );
     return {
-      ...result,
-      type: "create-complete",
-      newRule: {
-        ...defaultRule,
-        ...newRule,
-      },
+      ...ruleData,
+      ...shared,
+      newRule: edited,
+      update,
+      ruleWasEdited: !!update,
     };
   }
-
-  return result;
+  if (newRule?.access_control_user_types && newRule.dbPermissions) {
+    return {
+      ...ruleData,
+      ...shared,
+      type: "create-complete",
+      newRule: { ...defaultRule, ...newRule },
+      ruleWasEdited: true,
+    };
+  }
+  return { ...ruleData, ...shared, newRule, ruleWasEdited: false };
 };
 
 const getRuleErrorMessage = (
-  newRule: EditedAccessRule | Partial<EditedAccessRule>,
+  newRule: Partial<EditedAccessRule>,
+  userTypes: UserType[],
+  assignedUserTypes: ReadonlySet<string>,
 ) => {
+  const overlapping = userTypes.filter((type) => assignedUserTypes.has(type));
+  if (overlapping.length) {
+    return `Each user type can have only one rule per connection. Already assigned: ${overlapping.join(", ")}`;
+  }
   const { dbPermissions } = newRule;
   if (dbPermissions && dbPermissions.type !== "Run SQL") {
     const allowedTables =
@@ -238,9 +236,7 @@ const getRuleErrorMessage = (
     return `Must tick "Run SQL" checkbox`;
   }
 
-  const userTypes =
-    newRule.access_control_user_types?.flatMap((d) => d.ids) ?? [];
-  if (userTypes.includes("public") && userTypes.length !== 1) {
+  if (userTypes.includes(USER_TYPES.PUBLIC) && userTypes.length !== 1) {
     return "Cannot mix 'public' and non-public user types";
   }
 
@@ -263,25 +259,19 @@ const getAccessRuleTableErrors = async (
   const ruleUser = await dbs.users.findOne({ type: { $in: userTypes } });
 
   if (ruleUser) {
-    const newContextData: ContextDataObject = { user: ruleUser };
     const result: Record<string, TableRulesErrors> = {};
     await Promise.all(
       dbPermissions.customTables.map(async (tableRules) => {
         const tableName = tableRules.tableName;
 
         if (!tables.some((t) => t.name === tableName)) {
-          // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
           result[tableName] ??= {};
           result[tableName].all = `Table ${tableName} could not be found`;
         } else if (!result[tableName]?.all) {
           const columnNames = tables
             .find((t) => t.name === tableName)
             ?.columns.map((c) => c.name);
-          const errObj = await getTableRulesErrors(
-            tableRules,
-            columnNames!,
-            newContextData,
-          );
+          const errObj = await getTableRulesErrors(tableRules, columnNames!);
           if (!isEmpty(errObj)) {
             result[tableName] = errObj;
           }

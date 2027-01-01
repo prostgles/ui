@@ -5,6 +5,7 @@ import { API_ENDPOINTS, SPOOF_TEST_VALUE } from "@common/utils";
 import type { AppState } from "../App";
 import { tout } from "../utils/utils";
 import { MOCK_ELECTRON_WINDOW_ATTR } from "src/Testing";
+import { enableErrorReporting } from "../errorReporting";
 
 /**
  * Check if state database is setup
@@ -31,6 +32,9 @@ export const useServerState = () => {
     window.document.title = `Prostgles`;
     try {
       let serverState = await fetchServerState();
+      if (serverState?.errorReportingEnabled) {
+        enableErrorReporting();
+      }
       let attemptsLeft = 3;
       while (
         attemptsLeft &&

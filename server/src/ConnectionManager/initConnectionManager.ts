@@ -1,18 +1,27 @@
-import { fromEntries, getConnectionApiPaths } from "@common/utils";
+import { fromEntries } from "@common/utils";
+import { getIPPolicy } from "@src/authConfig/onUseOrSocketConnected";
 import { setHttpAppSecurity } from "@src/createHttpAndIOServers/setHttpAppSecurity";
 import type { DB } from "prostgles-server/dist/Prostgles";
-import { getSerialisableError, isDefined } from "prostgles-types";
-import { type DBS } from "../index";
-import { type ConnectionManager } from "./ConnectionManager";
+import {
+  getKeys,
+  getSerialisableError,
+  isEqual,
+  pickKeys,
+} from "prostgles-types";
+import type { DatabaseConfigs, DBS } from "../index";
+import { getPostgresClusterId } from "../connectionPublish/canGrantSQL";
+import type { ConnectionManager } from "./ConnectionManager";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
+import { resolveDatabaseConfig } from "./getSchemaConfig";
 import { saveCertificates } from "./saveCertificates";
 import { startConnectionOnRequestHandler } from "./startConnectionOnRequestHandler";
 import type { DBSSchema } from "@common/publishUtils";
+import { subscribeToSessionAccessChanges } from "@src/authConfig/subscribeToSessionAccessChanges";
+import { logTimedStep } from "../utils/logTimedStep";
 
 export const CONNECTION_HOT_RELOAD_COLUMNS = [
   "id",
   "name",
-  "url_path",
   "port",
   "is_state_db",
   "web_app_directory",
@@ -22,22 +31,35 @@ export const CONNECTION_HOT_RELOAD_COLUMNS = [
   "db_port",
   "db_schema_filter",
   "db_watch_schema",
-] as const;
+  "table_options",
+  "function_options",
+  "display_options",
+] as const satisfies readonly (keyof DBSSchema["connections"])[];
 
 export async function initConnectionManager(
   this: ConnectionManager,
   dbs: DBS,
   db: DB,
+  beforeConfigSubscribe?: () => Promise<void>,
 ) {
+  await this.userSyncSetup;
+  await this.stopUserSyncSubscriptions();
   this.dbs = dbs;
   this.db = db;
+  this.stateClusterId = await getPostgresClusterId(db);
+  await this.sessionAccessSub?.unsubscribe();
+  this.sessionAccessSub = await subscribeToSessionAccessChanges(dbs);
 
+  let startupConfigApplied = !beforeConfigSubscribe;
   await this.conSub?.unsubscribe();
-  this.conSub = await this.dbs.connections.subscribe({}, {}, (connections) => {
+  const onConnections = (
+    connections: NonNullable<ConnectionManager["connections"]>,
+  ) => {
     saveCertificates(connections);
     connections.forEach((updatedConnection) => {
       const prglCon = this.getActiveConnectionSilentFail(updatedConnection.id);
       if (
+        startupConfigApplied &&
         !prglCon &&
         (updatedConnection.port || updatedConnection.web_app_directory)
       ) {
@@ -48,99 +70,160 @@ export async function initConnectionManager(
               JSON.stringify(getSerialisableError(e)),
           );
         });
-        return;
-      }
-      const currentConnection = this.connections?.find(
-        (ccon) => ccon.id === updatedConnection.id,
-      );
-      if (
-        prglCon?.io &&
-        currentConnection &&
-        currentConnection.url_path !== updatedConnection.url_path
-      ) {
-        prglCon.io.path(getConnectionApiPaths(updatedConnection).ws);
       }
     });
     this.connections = connections;
-  });
+  };
+  this.conSub = await this.dbs.connections.subscribe({}, {}, onConnections);
 
   await this.dbConfSub?.unsubscribe();
-  const dbConfColumnListSelect = fromEntries(
-    (await this.dbs.database_configs.getColumns())
-      .filter((c) => !c.name.includes("table_schema_"))
-      .map((c) => [c.name as keyof DBSSchema["database_configs"], 1] as const),
+  // Apply startup config before subscribing to avoid replaying its intermediate states.
+  await beforeConfigSubscribe?.();
+  startupConfigApplied = true;
+  if (this.connections) onConnections(this.connections);
+
+  const onDatabaseConfigs = async (dbConfigs: typeof this.dbConfigs) => {
+    this.dbConfigs = dbConfigs;
+    const stateDatabaseConfig = dbConfigs.find((dc) =>
+      dc.connections.some((c) => c.is_state_db),
+    );
+    if (!stateDatabaseConfig) {
+      return;
+    }
+    const stateConnectionPort = stateDatabaseConfig.connections.find(
+      ({ port }) => port,
+    )?.port;
+    const connections = dbConfigs.flatMap(getReloadConnections);
+    /* A failed reload must not delay IP revocations on other servers. */
+    await refreshIPPolicies(this, db, connections, stateDatabaseConfig);
+
+    for (const { connection, databaseConfig, resolveConfig } of connections) {
+      const app =
+        connection.is_state_db ?
+          this.dbsServer.app
+        : this.getActiveConnectionSilentFail(connection.id)?.app;
+      if (!app) {
+        continue;
+      }
+      const resolvedConfig = resolveConfig();
+      if (stateConnectionPort) {
+        setHttpAppSecurity(
+          app,
+          resolvedConfig.databaseConfig,
+          connection,
+          stateConnectionPort,
+          this.connectionPorts,
+        );
+      }
+      if (connection.is_state_db) {
+        continue;
+      }
+      await this.withActiveConnection(
+        connection.id,
+        async (activeConnection) => {
+          const { config } = await getHotReloadConfigs({
+            connectionManager: this,
+            connection,
+            resolvedConfig,
+            stateDatabaseConfig,
+            dbs,
+            _dbs: db,
+          });
+          await activeConnection.prgl.update(config);
+          activeConnection.dbConf = pickKeys(
+            databaseConfig,
+            getKeys(activeConnection.dbConf),
+          );
+        },
+      );
+      await this.setSyncUserSub();
+    }
+  };
+  let resolveInitialConfig!: () => void;
+  let rejectInitialConfig!: (error: unknown) => void;
+  const initialConfig = new Promise<void>((resolve, reject) => {
+    resolveInitialConfig = resolve;
+    rejectInitialConfig = reject;
+  });
+  const finishInitialConfig = logTimedStep(
+    "Applying initial connection settings",
   );
   this.dbConfSub = await this.dbs.database_configs.subscribe(
     {},
     {
       select: {
-        ...dbConfColumnListSelect,
-        connections: CONNECTION_HOT_RELOAD_COLUMNS.reduce(
-          (a, name) => ({ ...a, [name]: 1 }),
-          {},
-        ), //{ id: 1, is_state_db: 1, port: 1 },
+        "*": 1,
+        connections: fromEntries(
+          CONNECTION_HOT_RELOAD_COLUMNS.map((name) => [name, 1] as const),
+        ),
         access_control_user_types: "*",
         published_methods: "*",
       },
     },
-    //@ts-ignore
-    async (dbConfigs: typeof this.dbConfigs) => {
-      this.dbConfigs = dbConfigs;
-      const stateDatabaseConfig = dbConfigs.find((dc) =>
-        dc.connections.some((c) => c.is_state_db),
-      );
-      for (const databaseConfig of dbConfigs) {
-        for (const connectionPartialItem of databaseConfig.connections) {
-          const prglCon = this.getActiveConnectionSilentFail(
-            connectionPartialItem.id,
-          );
-
-          const stateConnectionPort = stateDatabaseConfig?.connections
-            .map((c) => c.port || undefined)
-            .find(isDefined);
-          const { is_state_db } = connectionPartialItem;
-          const app = is_state_db ? this.dbsServer.app : prglCon?.app;
-          if (app && stateDatabaseConfig && stateConnectionPort) {
-            setHttpAppSecurity(
-              app,
-              databaseConfig,
-              connectionPartialItem,
-              stateConnectionPort,
-              this.connectionPorts,
-            );
-          }
-
-          if (
-            stateDatabaseConfig &&
-            prglCon?.prgl &&
-            !prglCon.con.is_state_db
-          ) {
-            const { config: hotReloadConfig } = await getHotReloadConfigs({
-              connectionManager: this,
-              connection: connectionPartialItem,
-              databaseConfig: databaseConfig,
-              stateDatabaseConfig,
-              dbs,
-              _dbs: db,
-              connectionInfo: prglCon.connectionInfo,
-            });
-            /** Can happen due to error in onMount */
-            await prglCon.prgl.update(hotReloadConfig).catch((e) => {
-              console.error(
-                `Error updating connection ${connectionPartialItem.id} with hot reload config`,
-                e,
-                { hotReloadConfig },
-              );
-            });
-            await this.setSyncUserSub();
-          }
-        }
+    (dbConfigs, error) => {
+      if (error) {
+        rejectInitialConfig(error);
+        console.error("Error reading connection config", error);
+        return;
       }
-      this.database_configs = dbConfigs;
+      void onDatabaseConfigs(dbConfigs).then(
+        resolveInitialConfig,
+        (error: unknown) => {
+          rejectInitialConfig(error);
+          console.error("Error applying connection config", error);
+        },
+      );
     },
   );
+  // subscribe() returns before its async initial callback has finished.
+  await initialConfig;
+  finishInitialConfig();
 
   startConnectionOnRequestHandler(this);
 
   await this.accessControlHotReload();
 }
+
+const getReloadConnections = (
+  databaseConfig: ConnectionManager["dbConfigs"][number],
+) => {
+  /* Share one resolution per database without opening disconnected projects. */
+  let resolved: ReturnType<typeof resolveDatabaseConfig> | undefined;
+  const resolveConfig = () =>
+    (resolved ??= resolveDatabaseConfig(databaseConfig));
+  return databaseConfig.connections.map((connection) => ({
+    connection,
+    databaseConfig,
+    resolveConfig,
+  }));
+};
+
+const refreshIPPolicies = async (
+  manager: ConnectionManager,
+  db: DB,
+  connections: ReturnType<typeof getReloadConnections>,
+  stateDatabaseConfig: DatabaseConfigs,
+) => {
+  await Promise.all(
+    connections.map(async ({ connection, databaseConfig, resolveConfig }) => {
+      const server = manager.connectionHttpServers.get(connection.id);
+      if (!server) {
+        return;
+      }
+      /* The REST guard can outlive a disconnected project. */
+      const instance = manager.prglConnections.get(connection.id);
+      const ipPolicy = getIPPolicy(db, {
+        stateDatabaseConfig,
+        connectionDatabaseConfig:
+          !instance || instance.state === "error" ?
+            databaseConfig
+          : resolveConfig().databaseConfig,
+      });
+      if (isEqual(server.ipPolicy.allowlists, ipPolicy.allowlists)) {
+        return;
+      }
+      server.ipPolicy = ipPolicy;
+      await ipPolicy.recheckSockets(server.ioConnection);
+    }),
+  );
+};

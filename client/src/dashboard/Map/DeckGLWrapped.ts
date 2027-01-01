@@ -8,23 +8,23 @@ import type {
   PickingInfo,
   WebMercatorViewport,
 } from "deck.gl";
-import { isDefined, omitKeys, pickKeys } from "prostgles-types";
+import { omitKeys, pickKeys } from "prostgles-types";
 import { createReactiveState } from "../../appUtils";
 import type { HoverCoords } from "./DeckGLMap";
 import { fitBounds } from "./fitBounds";
 export const getDeckLibs = async () => {
-  const lib = await import(/* webpackChunkName: "deckgl" */ "deck.gl");
-  const mvtLoader = await import(
+  const lib = await import(/* webpackChunkName: "deckgl" */ "./deckGlLib");
+  const { MVTLoader } = await import(
     /* webpackChunkName: "mvtLoader" */ "@loaders.gl/mvt"
   );
-  const extensions = await import(
+  const { CollisionFilterExtension, PathStyleExtension } = await import(
     /* webpackChunkName: "deckglExtensions" */ "@deck.gl/extensions"
   );
 
   return {
     lib,
-    MVTLoader: mvtLoader.MVTLoader,
-    extensions,
+    mvtLoaders: [MVTLoader],
+    extensions: { CollisionFilterExtension, PathStyleExtension },
   };
 };
 export type DeckGlLib = Awaited<ReturnType<typeof getDeckLibs>>["lib"];
@@ -48,13 +48,11 @@ type DeckWrappedOpts = (
       row: Record<string, any> | undefined,
       coords: HoverCoords,
     ) => void;
-    onClickQuick?: (info: PickingInfo) => void;
   };
 
 export class DeckWrapped {
   readonly opts: DeckWrappedOpts;
   lib: DeckGlLib;
-  private currHoverObjectStr?: string;
 
   currHover?: PickingInfo;
   currHoverRState = createReactiveState(this.currHover);
@@ -74,24 +72,21 @@ export class DeckWrapped {
       parent: node,
       useDevicePixels,
       controller: true,
+      onBeforeRender: () => lib.updateLabelCollisions(this.deck),
       ...omitKeys(opts, [
         "type",
         "onHoverItem",
         "onHover",
-        "onClickQuick",
         "onViewStateChange",
         "initialViewState",
       ]),
       onHover:
-        opts.onHover || opts.onHoverItem || opts.onClickQuick ?
+        opts.onHover || opts.onHoverItem ?
           (info: PickingInfo, event) => {
+            const previousObject = this.currHover?.object;
             this.currHover = info;
             this.currHoverRState.set(info);
-            if (
-              opts.onHoverItem &&
-              JSON.stringify(info.object ?? {}) !== this.currHoverObjectStr
-            ) {
-              this.currHoverObjectStr = JSON.stringify(info.object ?? {});
+            if (opts.onHoverItem && info.object !== previousObject) {
               opts.onHoverItem(info.object, {
                 x: info.x,
                 y: info.y,
@@ -107,23 +102,6 @@ export class DeckWrapped {
         this.onViewStateChangeDebounced(viewState);
       },
     });
-
-    if (opts.onClickQuick) {
-      node.addEventListener("pointerdown", (ev) => {
-        if (!ev.target) return;
-        const bbox = (ev.target as HTMLDivElement).getBoundingClientRect(),
-          x = ev.clientX - bbox.x,
-          y = ev.clientY - bbox.y,
-          maxDist = 4;
-        if (
-          this.currHover &&
-          this.currHover.x - x < maxDist &&
-          this.currHover.y - y < maxDist
-        ) {
-          opts.onClickQuick?.(this.currHover);
-        }
-      });
-    }
 
     this.onViewStateChangeDebounced = debounce(
       this.onViewStateChangeDebounced.bind(this),
@@ -210,7 +188,7 @@ export class DeckWrapped {
     return undefined;
   };
 
-  render(props: DeckProps<OrthographicView[] | MapView[]>) {
+  render(props: DeckProps<OrthographicView[] | MapView[]>, type: ViewType) {
     if (!this.deck.isInitialized) {
       return;
     }
@@ -218,14 +196,10 @@ export class DeckWrapped {
     if (canvas) {
       canvas._deckgl = this.deck;
     }
-    const currViews = this.deck.getViews().map((l) => l.constructor.name);
-    const curr2D = currViews.includes("OrthographicView");
-    const nextViews = props.layers
-      ?.map((l) => l?.constructor.name)
-      .filter(isDefined);
-    const next2D = nextViews?.includes("BitmapLayer");
-    if (currViews.length && curr2D !== next2D) {
-      const type = next2D ? "orthographic" : "mercator";
+    const [view] = this.deck.getViews();
+    const View =
+      type === "orthographic" ? this.lib.OrthographicView : this.lib.MapView;
+    if (view && !(view instanceof View)) {
       this.deck.setProps({
         ...props,
         ...getViews({

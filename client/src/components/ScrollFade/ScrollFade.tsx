@@ -32,7 +32,7 @@ export const ScrollFade = ({
   const handleRef = useCallback((el: HTMLDivElement | null) => {
     setElem(el);
   }, []);
-  useScrollFade(elem);
+  useScrollFade(elem, undefined, children);
   useScrollRestore(scrollRestore ? elem : undefined);
   useAutoScrollToBottom(elem, children, scrollToBottomOnMount ?? false);
 
@@ -59,6 +59,7 @@ export const ScrollFade = ({
 export const useScrollFade = (
   elem: HTMLElement | null,
   ignoredSides?: Set<keyof Sides>,
+  children?: React.ReactNode,
 ) => {
   const [overflows, setOverflows] = useState({ x: false, y: false });
   const onScroll = useCallback(() => {
@@ -96,6 +97,8 @@ export const useScrollFade = (
     /** Required to ensure the masks colors stack correctly */
     elem.style["-webkit-mask-composite"] = "source-in";
   }, [elem, ignoredSides]);
+
+  useEffect(onScroll, [onScroll, children]);
 
   useEffect(() => {
     if (!elem) return;

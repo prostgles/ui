@@ -376,6 +376,7 @@
     "Pin/Unpin": "Fijar/Desfijar"
   },
   "W_QuickMenu": {
+    "Running jobs": "Trabajos en ejecución",
     "Show/Hide filtering": "Mostrar/Ocultar filtrado",
     "Restore minimised charts": "Restaurar gráficos minimizados",
     "Cross filter tables": "Tablas de filtro cruzado",

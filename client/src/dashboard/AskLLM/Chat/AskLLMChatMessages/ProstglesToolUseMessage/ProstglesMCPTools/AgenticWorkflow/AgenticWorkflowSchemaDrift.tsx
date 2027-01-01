@@ -29,7 +29,6 @@ export const AgenticWorkflowSchemaDrift = ({
       onClickClose={false}
       data-command="AgenticWorkflowSchemaDrift"
       onClose={onClose}
-      clickCatchStyle={{ opacity: 1 }}
       footerButtons={[
         {
           label: "Close",

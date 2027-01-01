@@ -1,9 +1,8 @@
-
 #!/bin/bash
 
-npm version "$(../scripts/get_version.sh ../package.json)" --force --no-git-tag-version --silent
+set -eo pipefail
 
-set -e  # Exit immediately if any command fails
+npm version "$(../scripts/get_version.sh ../package.json)" --allow-same-version --no-git-tag-version
 
 rm -rf ./ui
 rm -rf ./dist
@@ -11,35 +10,32 @@ mkdir -p ./dist
 
 cd ..
 
-rm -rf ./ui/*
+npm ci
 
-# Cleanup old builds
-# to preview: git clean -fdXn
-cd server 
-git clean -fdX
-cd ..
+rm -rf ./ui
 
-
-mkdir -p ./ui/server/src
-mkdir -p ./ui/server/dist
-mkdir -p ./ui/server/connection_dbo
-mkdir -p ./ui/common
 mkdir -p ./ui/client
+mkdir -p ./ui/server/connection_dbo
+mkdir -p ./ui/server/scripts
 mkdir -p ./ui/electron
 
-cp -R ./.github ./ui/
+cp -R ./common ./ui/
+cp -R ./server/src ./server/sample_schemas ./ui/server/
+# Apply the checkout's ignore rules only to the staged copies.
+git ls-files -z --others --ignored --exclude-standard --directory \
+  -- common server/src server/sample_schemas |
+  (cd ./ui && xargs -0 rm -rf --)
 
 cp -R ./electron/*.json ./ui/electron/
 
-cp -R ./server/src ./ui/server/
-cp -R ./server/sample_schemas ./ui/server/ 
-cp -R ./common ./ui/
 cp ./server/tsconfig.json ./ui/server/
 cp ./server/.gitignore ./ui/server/
 cp ./server/tslint.json ./ui/server/ 
 cp ./server/licenses.json ./ui/server/
 cp ./server/package.json ./ui/server/
 cp ./server/package-lock.json ./ui/server/
+cp ./server/scripts/copyCliDockerfiles.mjs ./ui/server/scripts/
+cp ./Dockerfile ./DB.Dockerfile ./broker.compose.yml ./.prettierrc ./ui/
 
 cd ./ui/server/
 
@@ -51,24 +47,18 @@ npm run build
 
 cd ..
 
-mkdir -p ./ui/client/build
-mkdir -p ./ui/client/public
-mkdir -p ./ui/client/static
-
-cp -R ./client/* ./ui/client/
-rm -rf ./ui/client/node_modules
+cp -R ./client/build ./client/static ./ui/client/
+rm -rf ./ui/client/build/.maps
 
 cp ./docker-compose.yml ./ui/
-cp ./LICENSE ./ui/
+cp ./LICENSE ./LICENSE-EXCEPTION ./ui/
 cp ./README.md ./ui/
 cp ./PRIVACY ./ui/
 cp ./server/.gitignore ./ui/
-cp ./Dockerfile ./ui/
-cp ./.env ./ui/ 
 
 mv ./ui ./electron
 
 cd ./electron/
 
-npm ci 
-npm run build-tsc 
+npm ci
+npm run build-tsc

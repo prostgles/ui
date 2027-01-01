@@ -71,7 +71,13 @@ export const useSetPanShapes = (
       setPanShapeAndDraw(currPanShape);
     };
 
-    return setPan(node, {
+    const clearHover = (event: PointerEvent) => {
+      if (!event.buttons) {
+        setPanShapeAndDraw(undefined);
+      }
+    };
+    node.addEventListener("pointerleave", clearHover);
+    const cleanupPan = setPan(node, {
       onPointerMove: (ev) => {
         findAndsetPanShape(ev);
       },
@@ -127,6 +133,10 @@ export const useSetPanShapes = (
       },
       threshold: 1,
     });
+    return () => {
+      node.removeEventListener("pointerleave", clearHover);
+      cleanupPan();
+    };
   }, [
     canvas,
     node,
@@ -149,7 +159,7 @@ const pointInRect = (
   );
 };
 
-const moveToEnd = (array: unknown[], index: number) => {
+export const moveToEnd = (array: unknown[], index: number) => {
   if (index < 0 || index >= array.length) return array;
 
   const element = array.splice(index, 1)[0];
