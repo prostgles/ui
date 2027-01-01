@@ -6,10 +6,7 @@ import { type DBS } from "../index";
 import { activePasswordlessAdminFilter } from "../init/initUsers";
 
 export type AuthConfigForStateConnection = {
-  stateDatabaseConfig: Omit<
-    DBSSchema["database_configs"],
-    "table_schema_positions" | "table_schema_transform"
-  >;
+  stateDatabaseConfig: DBSSchema["database_configs"];
 
   passwordlessAdmin:
     | (Pick<DBSSchema["users"], "id" | "type"> & {
@@ -82,12 +79,7 @@ export const subscribeToAuthSetupChanges = async (
     {
       $existsJoined: { connections: { is_state_db: true } },
     },
-    {
-      select: {
-        table_schema_positions: 0,
-        table_schema_transform: 0,
-      },
-    },
+    {},
     (stateDatabaseConfig, error?: unknown) => {
       if (!stateDatabaseConfig) {
         onAuthError(

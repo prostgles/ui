@@ -56,7 +56,7 @@ export const JSONBSchema = <S extends Schema>(props: P<S>) => {
     setHasErrors,
     ...otherProps
   } = props;
-  const { allowIncomplete, nestingPath: isNested } = otherProps;
+  const { allowIncomplete, nestingPath: isNested, tables } = otherProps;
   const [_localValueRaw, setlocalValue] = useState<any>();
   const localValueRaw = _localValueRaw ?? value;
   const localValue = isNested ? value : localValueRaw;
@@ -73,7 +73,7 @@ export const JSONBSchema = <S extends Schema>(props: P<S>) => {
     [onChange, changeImmediately, setlocalValue],
   );
 
-  const hasError = !isCompleteJSONB(value, schema);
+  const hasError = !isCompleteJSONB(value, schema, tables);
   useEffect(() => {
     setHasErrors?.(hasError);
   }, [hasError, setHasErrors]);
@@ -83,14 +83,14 @@ export const JSONBSchema = <S extends Schema>(props: P<S>) => {
 
     /** Fire onchange if data is complete */
     const shouldFireOnChange =
-      allowIncomplete || isCompleteJSONB(localValue, schema);
+      allowIncomplete || isCompleteJSONB(localValue, schema, tables);
     const valueHasChanged = !isEqual(localValue, value);
     // console.log({ shouldFireOnChange, valueHasChanged, localValue, value });
     if (shouldFireOnChange && valueHasChanged) {
       onChange(localValue);
       setlocalValue(undefined);
     }
-  }, [localValue, value, allowIncomplete, isNested, onChange, schema]);
+  }, [localValue, value, allowIncomplete, isNested, onChange, schema, tables]);
 
   if (JSONBSchemaLookupMatch(schema)) {
     return (

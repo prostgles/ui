@@ -34,6 +34,97 @@ const readerType = "app_reader" as UserType;
 const editorType = "app_editor" as UserType;
 const customType = "support" as UserType;
 
+for (const projectRole of ["owner", "superuser"] as const) {
+  test(`Run SQL rejects the state database and a project ${projectRole} on its cluster`, async () => {
+    const config = {
+      id: "sql-grant-policy",
+      tableConfig: { records: { columns: { id: "serial PRIMARY KEY" } } },
+      accessControl: [
+        {
+          userTypes: ["default"],
+          dbPermissions: {
+            type: "All views/tables",
+            allowAllTables: ["select"],
+          },
+        },
+      ],
+    } satisfies SchemaConfig;
+    const configPath = createConfigTestProject(
+      config,
+      test.info().outputPath("app"),
+    );
+    const deployment = await createTestDeployment({
+      configId: config.id,
+      configPath,
+      projectRole,
+      users: [
+        { key: "admin", type: "admin" },
+        { key: "reader", type: "default" },
+      ],
+    });
+    try {
+      const admin = await deployment.connectStateAs("admin");
+      const rules = admin.db.access_control!;
+      const [rule] = await rules.find();
+      if (!rule) {
+        throw new Error("Missing configured access rule");
+      }
+      const dbPermissions = {
+        type: "Run SQL",
+        allowSQL: true,
+      } satisfies DBSSchema["access_control"]["dbPermissions"];
+      const denied = {
+        message: expect.stringContaining("Cannot grant Run SQL"),
+      };
+      await expect(
+        rules.update({ id: rule.id }, { dbPermissions }),
+      ).rejects.toMatchObject(denied);
+      for (const connection of await admin.db.connections!.find()) {
+        await expect(
+          rules.insert({
+            database_id: rule.database_id,
+            access_control_connections: [{ connection_id: connection.id }],
+            dbPermissions,
+          }),
+        ).rejects.toMatchObject(denied);
+      }
+      expect(await rules.find()).toEqual([rule]);
+      const reader = await deployment.connectProjectAs("reader");
+      expect(reader.sql).toBeUndefined();
+      expect(await reader.db.records!.find!()).toEqual([]);
+
+      const invalidConfig = {
+        ...config,
+        /* Reject unsafe grants before executing initialization SQL. */
+        onInitSQL: "SELECT 1 / 0",
+        accessControl: [{ userTypes: ["default"], dbPermissions }],
+      } satisfies SchemaConfig;
+      writeFileSync(
+        join(configPath, "index.js"),
+        `module.exports = ${JSON.stringify(invalidConfig)};`,
+      );
+      await expect(deployment.syncSchema()).rejects.toMatchObject(denied);
+      expect(await rules.find()).toEqual([rule]);
+
+      /* Simulate a saved grant from before cluster checks were enforced. */
+      await admin.sql!(
+        'UPDATE access_control SET "dbPermissions" = $1 WHERE id = $2',
+        [dbPermissions, rule.id],
+      );
+      await expect.poll(() => reader.socket.connected).toBe(false);
+      const reconnected = await deployment.connectProjectAs("reader");
+      expect(reconnected.sql).toBeUndefined();
+      expect(reconnected.db.records).toBeUndefined();
+      const projectAdmin = await deployment.connectProjectAs("admin");
+      expect(
+        await projectAdmin.sql!("SELECT 42", {}, { returnType: "value" }),
+      ).toBe(42);
+    } finally {
+      await deployment.dispose();
+    }
+  });
+}
+
 for (const dedicatedPort of [false, true]) {
   test(`business IP allowlists apply on the ${dedicatedPort ? "dedicated" : "shared"} port`, async () => {
     const userTypes = ["default", "public"] as const;
@@ -892,7 +983,9 @@ test("MCP grants restrict regular users to the selected tool and configuration",
 test("business admins manage global users, types and rules without state administration", async ({
   browser,
 }) => {
-  const deployment = await createBusinessAccessDeployment();
+  const deployment = await createBusinessAccessDeployment({
+    separateProjectCluster: true,
+  });
   try {
     const admin = await deployment.connectStateAs("admin");
     const owner = await deployment.connectStateAs("owner");
@@ -2087,7 +2180,9 @@ test("business admins can manage a second connection and choose between connecti
   }
 });
 
-const createBusinessAccessDeployment = () => {
+const createBusinessAccessDeployment = ({
+  separateProjectCluster = false,
+} = {}) => {
   const config = {
     id: "business-access",
     databaseConfig: { rest_api_enabled: true },
@@ -2189,6 +2284,8 @@ const createBusinessAccessDeployment = () => {
   `,
   );
   return createTestDeployment({
+    projectRole: "owner",
+    separateProjectCluster,
     configPath,
     configId: config.id,
     users: [

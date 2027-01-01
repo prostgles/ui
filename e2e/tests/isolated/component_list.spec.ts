@@ -292,7 +292,7 @@ test("Component previews preserve button heights, filters and JSONB interactions
     await test.step("JSONB previews edit local values and reset nested controls", async () => {
       const jsonbExamples = page.locator("#jsonb");
       await expect(jsonbExamples.locator("[data-jsonb-example]")).toHaveCount(
-        58,
+        59,
       );
       await expect(jsonbExamples).not.toContainText("Schema not suitable");
       const stringExample = jsonbExamples.locator(
@@ -385,6 +385,20 @@ test("Component previews preserve button heights, filters and JSONB interactions
       );
       await valueLookup.scrollIntoViewIfNeeded();
       const lookupPopup = page.getByTestId("Popup.content");
+      const incompleteRow = page.locator(
+        '[data-jsonb-example="RowLookup · incomplete key"]',
+      );
+      await page
+        .getByRole("button", { name: "Show errors", exact: true })
+        .click();
+      await expect(incompleteRow).toContainText("Incomplete primary key");
+      await incompleteRow.locator("button.select-button").click();
+      await lookupPopup.getByText(stateUser.username, { exact: true }).click();
+      await expect(incompleteRow).not.toContainText("Incomplete primary key");
+      await incompleteRow.locator("summary").click();
+      await expect(incompleteRow.getByLabel("Current value")).toHaveText(
+        JSON.stringify({ id: stateUser.id }, null, 2),
+      );
       /* The configured filter has a single match, even when other users exist. */
       await expect(valueLookup.locator("button.select-button")).toHaveText(
         stateUser.username,
@@ -477,13 +491,10 @@ test("Component previews preserve button heights, filters and JSONB interactions
             : selectedUser.id,
           );
         } else {
-          expect(currentValue).toMatchObject(
+          expect(currentValue).toEqual(
             isArray ?
-              [
-                { id: stateUser.id, username: stateUser.username },
-                ...selectedUsers,
-              ]
-            : selectedUser,
+              [stateUser, ...selectedUsers].map(({ id }) => ({ id }))
+            : { id: selectedUser.id },
           );
         }
         await lookupButton.click();

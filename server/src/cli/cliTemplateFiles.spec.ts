@@ -1,25 +1,40 @@
 import { envNames } from "@common/envNames";
-import { cliFileNames } from "./cliFileNames";
+import { getCliDatabaseConfig } from "./getCliDatabaseConfig";
+import {
+  cliFileNames,
+  glitchTipInitServiceName,
+  glitchTipServiceName,
+} from "./cliFileNames";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  appendFileSync,
   copyFileSync,
+  existsSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
+import { parse } from "dotenv";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { isObject } from "prostgles-types";
 import { saveCliComposeFiles, saveCliTemplateFiles } from "./cliTemplateFiles";
 
-void test("new CLI apps include a native Compose deployment", async (context) => {
-  const targetPath = mkdtempSync(join(tmpdir(), "prostgles-cli-template-"));
-  context.after(() => rmSync(targetPath, { force: true, recursive: true }));
+void test("new CLI apps include a native Compose deployment", (context) => {
+  const tempDir = mkdtempSync(join(tmpdir(), "prostgles-cli-template-"));
+  context.after(() => rmSync(tempDir, { force: true, recursive: true }));
 
-  await saveCliTemplateFiles({ configId: "my-app", targetPath });
+  const targetPath = join(tempDir, "my-app");
+  execFileSync(process.execPath, [
+    require.resolve("./cli"),
+    "create",
+    targetPath,
+    "--skip-install",
+  ]);
 
   const compose = readFileSync(join(targetPath, cliFileNames.compose), "utf8");
   const dockerfile = readFileSync(
@@ -36,6 +51,7 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   /* Kloud copies these three generated files into the deployment directory. */
   const deploymentPath = mkdtempSync(join(targetPath, "deployment-"));
   const servicesCgroup = "prostgles_custom_services.slice";
+  const dockerSentryDsn = "http://testkey@glitchtip:8000/42";
   for (const file of [
     cliFileNames.dockerfile,
     cliFileNames.compose,
@@ -53,6 +69,8 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
         ...process.env,
         [envNames.adminPassword]: "test",
         [envNames.dockerDbPassword]: "test",
+        [envNames.sentryDsn]: dockerSentryDsn,
+        [envNames.dockerSentryDsn]: "",
         [envNames.instanceId]: "custom-instance",
         [envNames.servicesCgroup]: servicesCgroup,
         [envNames.workflowInputRoot]: targetPath,
@@ -63,21 +81,91 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
   assert.ok(isObject(resolved) && isObject(resolved.services));
   assert.ok(!("glitchtip" in resolved.services));
   assert.ok(!("glitchtip-db" in resolved.services));
-  copyFileSync(
-    join(targetPath, cliFileNames.environmentExample),
-    join(targetPath, ".env"),
+  assert.ok(!(glitchTipInitServiceName in resolved.services));
+  const privatePath = join(targetPath, ".env");
+  assert.equal(statSync(privatePath).mode & 0o777, 0o600);
+  const environment = parse(readFileSync(privatePath));
+  const example = parse(
+    readFileSync(join(targetPath, cliFileNames.environmentExample)),
+  );
+  assert.equal(environment[envNames.stateDbName], "my-app_state");
+  const external = getCliDatabaseConfig({
+    ...environment,
+    [envNames.pgServerUrl]: "postgres://postgres@example.com",
+    [envNames.appPgServerUrl]: "postgres://reader@app.example.com",
+  });
+  for (const url of [
+    external.serverUrl,
+    external.state.url,
+    external.project.url,
+  ]) {
+    assert.equal(new URL(url).searchParams.get("sslmode"), "verify-full");
+  }
+  assert.equal(new URL(external.project.url).username, "reader");
+  const explicit = getCliDatabaseConfig({
+    ...environment,
+    [envNames.pgServerUrl]: "postgres://postgres@example.com?sslmode=require",
+  });
+  assert.equal(
+    new URL(explicit.state.url).searchParams.get("sslmode"),
+    "require",
+  );
+  assert.equal(
+    new URL(getCliDatabaseConfig(environment).state.url).searchParams.has(
+      "sslmode",
+    ),
+    false,
+  );
+  for (const name of [
+    envNames.adminPassword,
+    envNames.dockerDbPassword,
+    envNames.glitchTipAdminPassword,
+    envNames.glitchTipAuthToken,
+    envNames.glitchTipSecretKey,
+    envNames.glitchTipDbPassword,
+  ]) {
+    assert.equal(example[name], "");
+    assert.ok(environment[name]?.length);
+  }
+  /* The private Compose stack must ignore the development app server. */
+  appendFileSync(
+    privatePath,
+    `\n${envNames.appPgServerUrl}=postgres://reader@app.example.com\n`,
   );
   const getTrackerConfig = (env: NodeJS.ProcessEnv = {}): unknown =>
     JSON.parse(
-      execFileSync(
-        "docker",
-        ["compose", "--profile", "glitchtip", "config", "--format", "json"],
-        { cwd: targetPath, encoding: "utf8", env: { ...process.env, ...env } },
-      ),
+      execFileSync("docker", ["compose", "config", "--format", "json"], {
+        cwd: targetPath,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          [envNames.composeProfiles]: glitchTipServiceName,
+          ...env,
+        },
+      }),
     );
-  const defaultConfig = getTrackerConfig({ [envNames.servicesCgroup]: "" });
+  const defaultConfig = getTrackerConfig({
+    [envNames.servicesCgroup]: "",
+    [envNames.sentryDsn]: "",
+    [envNames.dockerSentryDsn]: "",
+  });
   assert.partialDeepStrictEqual(defaultConfig, {
     services: {
+      app: {
+        environment: {
+          [envNames.appPgServerUrl]: "",
+          [envNames.sentryDsn]: "",
+          [envNames.glitchTipAdminPassword]: "",
+          [envNames.glitchTipAuthToken]: "",
+          [envNames.glitchTipSecretKey]: "",
+          [envNames.glitchTipDbPassword]: "",
+        },
+        depends_on: {
+          [glitchTipInitServiceName]: {
+            condition: "service_completed_successfully",
+          },
+        },
+      },
       broker: { environment: { [envNames.servicesCgroup]: "" } },
       glitchtip: {
         environment: {
@@ -96,18 +184,18 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
     networks: { "errors-db": { internal: true } },
   });
   const dashboardUrl = "https://errors.example.com";
-  const sentryDsn = "http://testkey@glitchtip:8000/42";
   assert.partialDeepStrictEqual(
     getTrackerConfig({
       [envNames.glitchTipIp]: "10.241.0.2",
       [envNames.glitchTipPort]: "8100",
       [envNames.glitchTipUrl]: dashboardUrl,
       [envNames.glitchTipRetentionDays]: "30",
-      [envNames.sentryDsn]: sentryDsn,
+      [envNames.sentryDsn]: "http://testkey@127.0.0.1:8100/42",
+      [envNames.dockerSentryDsn]: dockerSentryDsn,
     }),
     {
       services: {
-        app: { environment: { [envNames.sentryDsn]: sentryDsn } },
+        app: { environment: { [envNames.sentryDsn]: dockerSentryDsn } },
         glitchtip: {
           environment: {
             GLITCHTIP_URL: dashboardUrl,
@@ -126,6 +214,9 @@ void test("new CLI apps include a native Compose deployment", async (context) =>
       app: {
         environment: {
           ...workflowInputEnvironment,
+          [envNames.sentryDsn]: dockerSentryDsn,
+          [envNames.pgServerUrl]:
+            "postgres://postgres:test@db:5432?sslmode=disable",
           [envNames.brokerSocket]: "/run/prostgles-broker/control.sock",
         },
       },
@@ -203,22 +294,9 @@ void test("CLI templates can preserve upgrade inputs", async (context) => {
     configId: "my-app",
     targetPath,
     runtimeDependency: "file:../../ui/server",
-    environmentDefaults: {
-      [envNames.adminPassword]: "existing-admin-password",
-      [envNames.dockerDbPassword]: "existing-database-password",
-    },
   });
 
-  const environmentExample = readFileSync(
-    join(targetPath, cliFileNames.environmentExample),
-    "utf8",
-  );
-  assert.match(environmentExample, /^PRGL_PASSWORD=existing-admin-password$/m);
-  assert.match(
-    environmentExample,
-    /^PROSTGLES_DOCKER_DB_PASSWORD=existing-database-password$/m,
-  );
-  assert.ok(environmentExample.includes("PROSTGLES_TEST_POSTGRES_IMAGE"));
+  assert.equal(existsSync(join(targetPath, ".env")), false);
   const generatedPackage = JSON.parse(
     readFileSync(join(targetPath, cliFileNames.packageJson), "utf8"),
   ) as { dependencies: Record<string, string> };

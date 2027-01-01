@@ -6,6 +6,7 @@ import { actualRootDir } from "./electronConfig";
 import { DB_SSL_ENUM } from "./tableConfig/tableConfigConnections";
 import { validateConnection } from "./connectionUtils/validateConnection";
 import { getCliDatabaseConfig } from "./cli/getCliDatabaseConfig";
+
 const envFileVars =
   process.env[envNames.uiConfig] ?
     undefined
@@ -23,6 +24,10 @@ export const {
   [envNames.adminPassword]: adminPassword = "",
   [envNames.strictCookie]: strictCookie,
 } = environment;
+
+export const secureCookie =
+  Boolean(environment[envNames.uiConfig]) &&
+  environment.NODE_ENV === "production";
 
 const postgresSsl = environment[envNames.postgresSsl]?.trim().toLowerCase();
 const db_ssl: DBSConnectionInfo["db_ssl"] =

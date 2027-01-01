@@ -47,8 +47,7 @@ export type AccessControlAction =
     };
 
 export const AccessControl = (props: P) => {
-  const { workspaces, rules, dbsConnection, database_config } =
-    useGetAccessRules(props.prgl);
+  const { workspaces, rules, database_config } = useGetAccessRules(props.prgl);
   const { className, prgl, action, setAction } = props;
 
   if (
@@ -90,7 +89,6 @@ export const AccessControl = (props: P) => {
             action={action}
             assignedUserTypes={assignedUserTypes}
             workspaces={workspaces}
-            dbsConnection={dbsConnection}
             onCancel={() => {
               setAction(undefined);
             }}
@@ -161,9 +159,6 @@ const useGetAccessRules = (prgl: Prgl) => {
     ...withRuleUserTypes(rule),
     isApplied: !!access_control_connections.length,
   }));
-  const { data: dbsConnection } = dbs.connections.useFindOne({
-    is_state_db: true,
-  });
   const { data: database_config } = dbs.database_configs.useFindOne({
     id: prgl.databaseId,
   });
@@ -182,7 +177,7 @@ const useGetAccessRules = (prgl: Prgl) => {
     },
   );
 
-  return { workspaces, rules, dbsConnection, database_config };
+  return { workspaces, rules, database_config };
 };
 
 export const ACCESS_CONTROL_SELECT = {

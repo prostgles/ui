@@ -15,6 +15,7 @@ import type {
   UserLike,
 } from "prostgles-types";
 import { Client } from "pg";
+import type { ProjectRole } from "../cli/createProjectDatabase";
 import { getConfigEnvironment } from "../cli/getConfigEnvironment";
 import { startTestDatabases } from "./startTestDatabases";
 import type {
@@ -60,6 +61,10 @@ export type CreateTestDeploymentOptions<
   configId: string;
   /** Explicit PostgreSQL image override. By default DB.Dockerfile is built when present. */
   postgresImage?: string;
+  /** Use "owner" for a dedicated non-superuser. Defaults to the server login. */
+  projectRole?: ProjectRole;
+  /** Use two disposable PostgreSQL clusters for Run SQL, ignoring shared test DB settings. */
+  separateProjectCluster?: boolean;
   /** Explicit test collector. Never inherit a live DSN from the app. */
   sentryDsn?: string;
   /** Output file for deployment stdout and stderr. */
@@ -261,6 +266,8 @@ export const createTestDeployment = async <
   configId,
   logPath,
   postgresImage,
+  projectRole,
+  separateProjectCluster = false,
   sentryDsn,
   seed,
   startupTimeoutMs = START_TIMEOUT_MS,
@@ -285,6 +292,8 @@ export const createTestDeployment = async <
       configPath: resolvedConfigPath,
       configId,
       postgresImage,
+      projectRole,
+      separateProjectCluster,
       startupTimeoutMs,
       logPath: `${resolvedLogPath}.postgres.log`,
     },
@@ -312,6 +321,7 @@ export const createTestDeployment = async <
     [envNames.adminPassword]: randomBytes(32).toString("base64url"),
     [envNames.adminUsername]: `prostgles_test_bootstrap_${randomBytes(4).toString("hex")}`,
     [envNames.pgServerUrl]: databases.state.url,
+    [envNames.appPgServerUrl]: databases.project.url,
     [envNames.stateDbName]: databases.state.name,
     [envNames.appDbName]: databases.project.name,
     [envNames.instanceId]: instanceId,

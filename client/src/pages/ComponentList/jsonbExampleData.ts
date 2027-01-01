@@ -253,6 +253,11 @@ export const getJSONBExamples = (
     {
       label: "RowLookup · title",
       schema: { type: "RowLookup", title: "User", table: "users" },
+      value: user && pickKeys(user, ["id"]),
+    },
+    {
+      label: "RowLookup · incomplete key",
+      schema: { type: "RowLookup", title: "User", table: "users" },
       value: user && pickKeys(user, ["username"]),
     },
     {

@@ -353,6 +353,8 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
         .href,
     });
     deployment = await createTestDeployment({
+      projectRole: "owner",
+      separateProjectCluster: true,
       configId: config.id,
       configPath,
       users: [
@@ -411,16 +413,16 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
       { ...chatOptions, connection_id: connection.id },
       { returning: "*" },
     );
-    const requestSqlTools = async (client: typeof reader) => {
-      const tool = [
-        makeToolUse("db", "execute_sql", {
+    const requestSqlTools = async (
+      client: typeof reader,
+      toolNames = sqlToolNames,
+    ) => {
+      const tool = toolNames.map((toolName) =>
+        makeToolUse("db", toolName, {
           sql: "SELECT $1::int AS value",
           query_params: [42],
         }),
-        makeToolUse("db", "execute_readonly_sql", {
-          sql: "SHOW transaction_read_only",
-        }),
-      ];
+      );
       responses.push({ tool });
       await client.methods!.askLLM!({
         chatId: chat.id,
@@ -431,22 +433,22 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
       });
       return tool;
     };
-    /* Read only the latest pair so earlier successes cannot mask a denial. */
-    const runSqlTools = async (client: typeof reader) => {
-      await requestSqlTools(client);
+    const runSqlTools = async (
+      client: typeof reader,
+      toolNames: typeof sqlToolNames,
+    ) => {
+      await requestSqlTools(client, toolNames);
       const calls = await client.db.mcp_server_tool_calls!.find(
         { chat_id: chat.id },
-        { orderBy: { id: -1 }, limit: 2 },
+        { orderBy: { id: -1 }, limit: toolNames.length },
       );
       return Object.fromEntries(
         calls.map((call) => [call.mcp_tool_name, call.output]),
       );
     };
-    expect(await runSqlTools(reader)).toMatchObject({
+    /* The project owner cannot create the read-only role. Both tools must check access before execution. */
+    expect(await runSqlTools(reader, ["execute_sql"])).toMatchObject({
       execute_sql: { structuredContent: [{ value: 42 }] },
-      execute_readonly_sql: {
-        structuredContent: [{ transaction_read_only: "on" }],
-      },
     });
     await Promise.all([
       new Promise<void>((resolve) =>
@@ -464,7 +466,7 @@ test("assistant SQL tools recheck Run SQL permission on the chat connection", as
       },
     };
     const reconnected = await deployment.connectStateAs("reader");
-    expect(await runSqlTools(reconnected)).toMatchObject({
+    expect(await runSqlTools(reconnected, sqlToolNames)).toMatchObject({
       execute_sql: denied,
       execute_readonly_sql: denied,
     });

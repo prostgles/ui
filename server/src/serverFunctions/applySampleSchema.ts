@@ -79,9 +79,6 @@ export const getSampleSchema = (configPath: string) => {
       connection: getEvaledExports<{
         default: SampleSchemaDir["connection"];
       }>(getFileIfExists(`${configPath}/connection.ts`))?.default,
-      databaseConfig: getEvaledExports<{
-        default: SampleSchemaDir["databaseConfig"];
-      }>(getFileIfExists(`${configPath}/databaseConfig.ts`) ?? "")?.default,
       workspaceConfig: getEvaledExports<SampleSchemaDir>(
         getFileIfExists(`${configPath}/workspaceConfig.ts`),
       )?.workspaceConfig,

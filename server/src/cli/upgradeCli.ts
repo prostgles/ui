@@ -12,7 +12,6 @@ import {
 import { tmpdir } from "node:os";
 import { createInterface } from "node:readline/promises";
 import { dirname, join } from "node:path";
-import { parse } from "dotenv";
 import { saveCliTemplateFiles } from "./cliTemplateFiles";
 import { WORKFLOW_TYPES_FILE_NAME } from "../McpHub/ProstglesMcpHub/ProstglesMCPServers/Prostgles/agenticWorkflow/runtimeSdk/workflowConstants";
 import { cliFileNames } from "./cliFileNames";
@@ -214,14 +213,6 @@ export const upgradeCli = async (configId: string, targetPath: string) => {
     output: process.stdout,
   });
   try {
-    const environmentExample = join(
-      targetPath,
-      cliFileNames.environmentExample,
-    );
-    const environmentDefaults =
-      existsSync(environmentExample) ?
-        parse(readFileSync(environmentExample))
-      : undefined;
     const targetPackage = JSON.parse(
       readFileSync(join(targetPath, cliFileNames.packageJson), "utf8"),
     ) as {
@@ -232,7 +223,6 @@ export const upgradeCli = async (configId: string, targetPath: string) => {
     await saveCliTemplateFiles({
       configId,
       targetPath: incomingPath,
-      environmentDefaults,
       formatConfigPath: targetPath,
       appLicense:
         typeof targetPackage.license === "string" ?

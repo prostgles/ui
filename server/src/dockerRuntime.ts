@@ -3,6 +3,7 @@ const DEFAULT_INSTANCE_ID = "prostgles";
 
 export const DEFAULT_DOCKER_NETWORK_NAME = "prostgles-bridge-net";
 export const COMPOSE_APP_SERVICE_NAME = "app";
+export const COMPOSE_DB_SERVICE_NAME = "db";
 export const NOBODY_UID_AND_GID = 65534;
 
 const toDockerName = (value: string) =>

@@ -36,10 +36,12 @@ export const useSchemaShapes = (
   } = props;
   const shapesRef = useRef<SchemaShape[]>([]);
   const [shapesVersion, setShapesVersion] = useState(0);
-  const { schemaInfo, dbConfId, dbConf } = useFetchSchemaForDiagram(props);
+  const schemaInfo = useFetchSchemaForDiagram(props);
 
   useEffect(() => {
-    if (!schemaInfo || !dbConf) return;
+    if (!schemaInfo) {
+      return;
+    }
     const { fkeys, tablesWithPositions } = schemaInfo;
     const ctx = canvasRef.current?.getContext("2d");
     if (!ctx) {
@@ -188,7 +190,8 @@ export const useSchemaShapes = (
         );
 
         /* Measure once against the original table width so zoom never changes layout. */
-        const availableWidth = rectangleContentWidth + PADDING - header.coords[0];
+        const availableWidth =
+          rectangleContentWidth + PADDING - header.coords[0];
         const { data: overview } = getMeasuredChartedText({
           ...header,
           font: getOverviewFont(COL_SPACING),
@@ -309,7 +312,6 @@ export const useSchemaShapes = (
     displayMode,
     columnDisplayMode,
     columnColorMode,
-    dbConf,
     selectedTables,
   ]);
 
@@ -317,9 +319,8 @@ export const useSchemaShapes = (
     shapesRef,
     schemaInfo,
     shapesVersion,
-    dbConfId,
-    dbConf,
-    canAutoPosition: dbConf && isEmpty(dbConf.table_schema_positions),
+    transform: schemaInfo?.diagram?.transform,
+    canAutoPosition: isEmpty(schemaInfo?.diagram?.positions),
   };
 };
 

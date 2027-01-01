@@ -2,7 +2,11 @@ import { getFunctionActionValue } from "@common/functionOptions";
 import { jobTargetColumns } from "@common/managedTableSchema";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import { ROW_ACTIONS_COLUMN, useFetch } from "prostgles-client";
-import { getRowActions, type JobRecord } from "prostgles-types";
+import {
+  getPrimaryKeyFilter,
+  getRowActions,
+  type JobRecord,
+} from "prostgles-types";
 import { useCallback } from "react";
 import { useSubscribeOrFind } from "../../hooks/useSubscribeOrFind";
 import type { getFunctionOutput } from "./getFunctionOutput";
@@ -53,21 +57,22 @@ export const useReturnedJobControl = (
   const binding = method?.jobControl;
   const table = run && tables.find(({ name }) => name === run.target_table);
   const rowKey = run?.target_row_pkey;
+  const rowFilter = table && getPrimaryKeyFilter(rowKey, table.columns);
   const jobIdColumn = binding?.sourceRow?.jobIdColumn;
   const handler = table && db[table.name];
   const canRead =
     handler?.find &&
-    rowKey &&
+    rowFilter &&
     jobIdColumn &&
-    table?.columns.some(
+    table.columns.some(
       ({ name, select, filter }) => name === jobIdColumn && select && filter,
     );
   const target = useSubscribeOrFind(
     handler,
-    rowKey ?? {},
+    rowFilter ?? {},
     {
       select:
-        canRead && table ?
+        canRead ?
           {
             [jobIdColumn]: 1,
             [ROW_ACTIONS_COLUMN]: 1,
@@ -84,7 +89,7 @@ export const useReturnedJobControl = (
   if (!binding.sourceRow) {
     return { control: { method, manualControls: controls } };
   }
-  if (!canRead || !table) {
+  if (!canRead) {
     return { error: "Job controls require access to the linked row." };
   }
   if (target.error || target.isLoading) {

@@ -8,21 +8,23 @@ import type {
   PublishObject,
 } from "prostgles-server/dist/PublishParser/publishTypesAndUtils";
 import { fromEntries, isDefined } from "prostgles-types";
+import type { DB } from "prostgles-server";
 import type { DBS } from "..";
+import { canGrantSQL, grantsSQL } from "./canGrantSQL";
 import type { SUser } from "../authConfig/sessionUtils";
-import {
-  getAccessRule,
-  getAccessRules,
-} from "../ConnectionManager/startConnection";
+import { getAccessRules } from "../ConnectionManager/startConnection";
+import { SQL_GRANT } from "../publish/getAllowedConnectionsFilter";
 import { publish } from "../publish/publish";
 
 type Args = {
+  db: DB;
   dbs: DBS;
   dbConf: DBSSchema["database_configs"];
   connection: Pick<DBSSchema["connections"], "id" | "is_state_db">;
 };
 
 export const getConnectionPublish = async ({
+  db,
   dbs,
   dbConf,
   connection,
@@ -33,11 +35,24 @@ export const getConnectionPublish = async ({
   const connectionId = connection.id;
   const rules = await getAccessRules(dbs, dbConf.id, connectionId);
 
+  /* Older SQL rules also grant full table access. Exclude unsafe grants on reload. */
+  const hasSQLGrant = rules.some((rule) => grantsSQL(rule.dbPermissions));
+  const allowSQL = hasSQLGrant && (await canGrantSQL(db));
+  if (hasSQLGrant && !allowSQL) {
+    console.warn(
+      `Ignoring unsafe Run SQL access on connection ${connectionId} to protect the state database.`,
+    );
+  }
   const configuredRules = rules
     .map(({ dbPermissions, userTypes }) => {
-      const publish = getPublishObjectFromDbPermissions(dbPermissions);
       const userTypesList = userTypes.map(({ user_type }) => user_type);
-      if (!userTypesList.length) return undefined;
+      const publish = getPublishObjectFromDbPermissions(
+        dbPermissions,
+        allowSQL,
+      );
+      if (!userTypesList.length || !publish) {
+        return undefined;
+      }
       return {
         name:
           userTypesList
@@ -47,8 +62,7 @@ export const getConnectionPublish = async ({
         publish,
       };
     })
-    .filter(isDefined)
-    .filter((r) => r.publish);
+    .filter(isDefined);
 
   const adminRule = {
     name: "AdminSchema",
@@ -60,17 +74,11 @@ export const getConnectionPublish = async ({
 };
 
 const getPublishObjectFromDbPermissions = (
-  dbPermissions:
-    | undefined
-    | NonNullable<Awaited<ReturnType<typeof getAccessRule>>>["dbPermissions"],
+  dbPermissions: DBSSchema["access_control"]["dbPermissions"],
+  allowSQL: boolean,
 ): PublishObject | "*" | null | PublishAllTables => {
-  if (!dbPermissions) return null;
-
-  if (dbPermissions.type === "Run SQL") {
-    if (!dbPermissions.allowSQL) {
-      return null;
-    }
-    return "*";
+  if (dbPermissions.type === SQL_GRANT.type) {
+    return allowSQL && grantsSQL(dbPermissions) ? "*" : null;
   }
 
   if (dbPermissions.type === "All views/tables") {

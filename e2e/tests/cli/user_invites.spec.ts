@@ -131,6 +131,8 @@ test("CLI auth providers enable connection-scoped invitations for synced users",
     } satisfies SchemaConfig;
     const configPath = createConfigTestProject(config);
     deployment = await createTestDeployment({
+      projectRole: "owner",
+      separateProjectCluster: true,
       configPath,
       configId: config.id,
       users: [
@@ -398,6 +400,8 @@ test("user invitations confirm email, enforce roles independently of connection 
     `,
     );
     deployment = await createTestDeployment({
+      projectRole: "owner",
+      separateProjectCluster: true,
       configPath,
       configId: config.id,
       users: [

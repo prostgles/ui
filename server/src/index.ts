@@ -84,7 +84,7 @@ export const waitForInitialisation =
 app.get(API_ENDPOINTS.DBS, (req, res) => {
   const prostglesState = getProstglesState();
   const { initState } = prostglesState;
-  const nonSerialiseableOrNotNeededKeys = getKeys({
+  const nonSerialisableOrNotNeededKeys = getKeys({
     dbs: 1,
   } satisfies Record<keyof InitExtra, 1>);
   const serverState: ProstglesState = {
@@ -111,7 +111,7 @@ app.get(API_ENDPOINTS.DBS, (req, res) => {
             "Failed to start Prostgles",
         }
       : initState.state === "ok" ?
-        omitKeys(initState, nonSerialiseableOrNotNeededKeys)
+        omitKeys(initState, nonSerialisableOrNotNeededKeys)
       : initState,
   };
 

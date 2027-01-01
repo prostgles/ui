@@ -1,6 +1,7 @@
 import * as assert from "node:assert/strict";
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { ROW_ACTIONS_COLUMN } from "../../../server/node_modules/prostgles-client";
+import { pickKeys } from "prostgles-types";
 import { createActionColumn } from "../../../server/dist/server/src/schemaConfig";
 import type { ColumnConfig } from "../../../common/ColumnConfig/ColumnConfig";
 import type { FunctionOptions } from "../../../common/functionOptions";
@@ -432,6 +433,10 @@ let configPath: string;
 let deployment: TestDeployment;
 let disposeDeployment: TestDeployment["dispose"] | undefined;
 let sessionId: string;
+let aliceLookup: { id: number };
+
+const aliceActionResult = (note?: string) =>
+  JSON.stringify({ received: aliceLookup, note }, null, 2);
 
 test.beforeAll(async () => {
   test.setTimeout(120_000);
@@ -467,9 +472,12 @@ test.beforeAll(async () => {
         styledUser: defineFunction({
           display: ${JSON.stringify(styledUserDisplay)},
           inputSchema: { user: { type: "RowLookup", table: "users" }, note: "string", amount: "number", enabled: "boolean" },
-          run: async ({ user, note, amount, enabled }) => {
-            if (note !== "Shared note" || amount !== 0 || enabled !== false) throw new Error("Function defaults missing");
-            return { received: user, markdownContent: "**Reviewed** " + user.name };
+          run: async ({ user, note, amount, enabled }, { dbo }) => {
+            if (note !== "Shared note" || amount !== 0 || enabled !== false) {
+              throw new Error("Function defaults missing");
+            }
+            const { name } = await dbo.users.findOne({ id: user.id });
+            return { received: user, markdownContent: "**Reviewed** " + name };
           },
         }),
         styledEmail: defineFunction({
@@ -535,9 +543,10 @@ test.beforeAll(async () => {
           display: { action: { runImmediately: true } },
           inputSchema: { user: { type: "RowLookup", table: "users" } },
           run: async ({ user }, { dbo }) => {
+            const { email } = await dbo.users.findOne({ id: user.id });
             await dbo.users.update({ id: user.id }, { action: {
               text: "Stop", methodName: "stopUserAction", isLoading: true,
-              details: "**Processing** " + user.email,
+              details: "**Processing** " + email,
             } });
           },
         }),
@@ -656,7 +665,6 @@ test.beforeAll(async () => {
         INSERT INTO users (name, email) VALUES
           ('Bob', 'bob@example.com'),
           ('Alice', 'alice@example.com');
-        UPDATE users SET manager_id = 1, capacity_bytes = ${capacityBytes} WHERE name = 'Alice';
         INSERT INTO tasks (user_id, title, status) VALUES
           (2, 'Open one', 'open'),
           (2, 'Open two', 'open'),
@@ -666,6 +674,14 @@ test.beforeAll(async () => {
         UPDATE tasks SET due = DATE '2026-01-01' + id WHERE status = 'open';
         INSERT INTO computed_events VALUES (1, 2, 'alpha', 10), (2, 2, 'beta', 20), (3, 1, 'bob', 30);
       `);
+      const {
+        rows: [alice],
+      } = await projectDatabase.query<{ id: number }>(
+        `UPDATE users SET manager_id = 1, capacity_bytes = ${capacityBytes}
+         WHERE name = 'Alice' RETURNING id`,
+      );
+      assert.ok(alice);
+      aliceLookup = alice;
     },
   });
   disposeDeployment = deployment.dispose;
@@ -753,7 +769,8 @@ test("related row actions share target job progress, filters and permissions in 
       previewTarget: defineFunction({
         inputSchema: { row: { type: "RowLookup", table: "job_targets", filter: { title: "Shared target" } } },
         display: { showOnRelatedRows: [{ table: "job_sources", via: "target_id" }] },
-        run: async ({ row }) => row.title,
+        run: async ({ row }, { dbo }) =>
+          (await dbo.job_targets.findOne({ id: row.id })).title,
       }),
       inspectSource: {
         inputSchema: { row: { type: "RowLookup", table: "job_sources" } },
@@ -1694,6 +1711,10 @@ test("computed linked columns discover parameters, persist edits and drill into 
   }
 });
 
+/* Newer Chromium versions report flex-start and flex-end as flow-start and flow-end. */
+const flexStart = /^(flex|flow)-start$/;
+const flexEnd = /^(flex|flow)-end$/;
+
 test("cards align header controls and wrap content-sized actions only when space is limited", async ({
   page,
 }) => {
@@ -2035,7 +2056,7 @@ test("cards align header controls and wrap content-sized actions only when space
     );
     await expect(details.locator(".RecordSummary_subHeader")).toHaveCSS(
       "justify-content",
-      "flex-start",
+      flexStart,
     );
     await expect(details.getByText(longName, { exact: true })).toHaveCSS(
       "font-weight",
@@ -2052,7 +2073,7 @@ test("cards align header controls and wrap content-sized actions only when space
     await expect(
       detailActions.getByRole("button", recipientButton),
     ).toHaveCount(0);
-    await expect(detailActions).toHaveCSS("justify-content", "flex-end");
+    await expect(detailActions).toHaveCSS("justify-content", flexEnd);
     await expect(detailActions.locator(".CardAction")).toHaveCount(4);
     await expect(detailActions).toBeInViewport({ ratio: 1 });
     await expect(detailActions.locator("label")).toHaveCount(0);
@@ -2365,7 +2386,7 @@ test("sectioned cards order fields independently of table visibility and reveal 
     const footerActions = details.locator(".SmartCardFooter");
     await expect(footerActions.getByRole("group")).toHaveCSS(
       "justify-content",
-      "flex-end",
+      flexEnd,
     );
     await expect(
       footerActions.getByRole("button", { name: "inspectUser", exact: true }),
@@ -7265,7 +7286,7 @@ test("jobs batch mapped target references and open the linked record from the li
   const project = await deployment.connectProjectAs("admin");
   const original = await state.db.windows!.findOne(usersWindowFilter);
   assert.ok(original);
-  const targets = await project.db.job_targets!.insertMany!(
+  const targets: { id: number }[] = await project.db.job_targets!.insertMany!(
     [
       { title: "First target", label: null, blocked: false },
       { title: "Second target", label: "", blocked: false },
@@ -7297,7 +7318,7 @@ test("jobs batch mapped target references and open the linked record from the li
     const first = references.filter({ hasText: "Mapped target" });
     await expect(first).toBeVisible();
     expect(targetRequests.map(({ param1 }) => param1?.$or)).toContainEqual(
-      expect.arrayContaining(targets),
+      expect.arrayContaining(targets.map(({ id }) => ({ id: { $eq: id } }))),
     );
     expect(jobRequests.map(({ param2 }) => param2?.select)).toContainEqual(
       expect.objectContaining({
@@ -9298,11 +9319,8 @@ test("action popups validate inputs, keep the selected record fixed and show exe
     await expect(popup.getByRole("status")).toHaveCount(0);
     await runWithNote("Review note");
     await expect(popup.getByRole("status")).toHaveText("Action completed");
-    await expect(popup.getByLabel("Action result")).toContainText(
-      '"note": "Review note"',
-    );
-    await expect(popup.getByLabel("Action result")).toContainText(
-      "alice@example.com",
+    await expect(popup.getByLabel("Action result")).toHaveText(
+      aliceActionResult("Review note"),
     );
     await runWithNote("error");
     await expect(popup.getByTestId("ErrorComponent")).toContainText(
@@ -9817,11 +9835,9 @@ test("stored action columns run, stop, retry and show live Markdown details and 
       }
       await run.click();
       await expect(form.getByRole("status")).toHaveText("Action completed");
-      await expect(form.getByLabel("Action result")).toContainText(
-        "alice@example.com",
+      await expect(form.getByLabel("Action result")).toHaveText(
+        aliceActionResult(note),
       );
-      if (note)
-        await expect(form.getByLabel("Action result")).toContainText(note);
       await form.getByTestId("Popup.close").click();
     }
     await project.db.users!.update!({ name: "Alice" }, { review_action: null });
@@ -10032,21 +10048,20 @@ test("action columns hide functions whose lookup filters do not match the row", 
     const actionRows = await project.db.users!.find!(
       {},
       {
-        select: { name: 1, [ROW_ACTIONS_COLUMN]: 1 },
+        select: { id: 1, name: 1, [ROW_ACTIONS_COLUMN]: 1 },
       },
     );
     expect(
       actionRows.find((row) => row.name === "Alice")?.[ROW_ACTIONS_COLUMN],
     ).toContain("filteredUser");
-    expect(
-      actionRows.find((row) => row.name === "Bob")?.[ROW_ACTIONS_COLUMN],
-    ).not.toContain("filteredUser");
-    const aliceLookup = { name: "Alice" };
+    const bobRecord = actionRows.find((row) => row.name === "Bob");
+    assert.ok(bobRecord);
+    expect(bobRecord[ROW_ACTIONS_COLUMN]).not.toContain("filteredUser");
     await expect(
       project.methods!.filteredUser!({ user: aliceLookup }),
     ).resolves.toEqual({ received: aliceLookup });
     await expect(
-      project.methods!.filteredUser!({ user: { name: "Bob" } }),
+      project.methods!.filteredUser!({ user: pickKeys(bobRecord, ["id"]) }),
     ).rejects.toBeDefined();
     await project.db.users!.update!(
       {},
@@ -10363,12 +10378,11 @@ test("action columns configure and open row and value lookup functions", async (
       const form = page.getByTestId("ActionPopup");
       await expect(form).toBeVisible();
       await form.getByRole("button", { name: buttonText, exact: true }).click();
-      await expect(form.getByLabel("Action result")).toContainText(
-        "alice@example.com",
+      await expect(form.getByLabel("Action result")).toHaveText(
+        argName === "user" ? aliceActionResult() : (
+          JSON.stringify({ received: "alice@example.com" }, null, 2)
+        ),
       );
-      if (argName === "user") {
-        await expect(form.getByLabel("Action result")).toContainText("Alice");
-      }
       await page.getByTestId("Popup.close").last().click();
     }
 
@@ -10773,7 +10787,7 @@ test("action columns compute button properties with CASE and linked conditions",
   } satisfies ColumnConfig;
   const columns = [...originalColumns.filter((c) => !c.nested), action];
   try {
-    // Stored JSONB state must not be sent through RowLookup.
+    /* RowLookup must send only the key, even with stored JSONB state. */
     await project.db.users!.update!(
       { name: "Alice" },
       { action: { text: "Ready" } },
@@ -10841,7 +10855,7 @@ test("action columns compute button properties with CASE and linked conditions",
       .click();
     await expect(
       page.getByTestId("ActionPopup").getByLabel("Action result"),
-    ).toContainText("alice@example.com");
+    ).toHaveText(aliceActionResult());
     await page.getByTestId("Popup.close").last().click();
 
     // Editing preserves the join and condition configuration.
@@ -10939,7 +10953,7 @@ test("action columns compute button properties with CASE and linked conditions",
       .click();
     await expect(
       page.getByTestId("ActionPopup").getByLabel("Action result"),
-    ).toContainText("alice@example.com");
+    ).toHaveText(aliceActionResult());
     await page.getByTestId("Popup.close").last().click();
     await state.db.windows!.update(usersWindowFilter, {
       columns: [

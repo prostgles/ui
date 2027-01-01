@@ -5,18 +5,13 @@ import {
   PASSWORDLESS_ADMIN_USERNAME,
 } from "@common/OAuthUtils";
 import { YEAR } from "@common/utils";
-import type { DB } from "prostgles-server/dist/initProstgles";
-import type { DBS, Users } from "..";
+import type { DBS } from "..";
 import { makeSession } from "../authConfig/sessionUtils";
 import { getElectronConfig } from "../electronConfig";
 import { adminPassword, adminUsername } from "../envVars";
 import { getPasswordHash } from "@src/authConfig/authUtils";
 
-const EMPTY_PASSWORD = "";
-
-const NoInitialAdminPasswordProvided = Boolean(
-  !adminUsername || !adminPassword,
-);
+export const passwordlessAdminEnabled = !adminUsername || !adminPassword;
 export const activePasswordlessAdminFilter = {
   username: PASSWORDLESS_ADMIN_USERNAME,
   status: "active",
@@ -26,71 +21,27 @@ export const activePasswordlessAdminFilter = {
 export const getPasswordlessAdmin = async (
   db: DBS | Omit<DBS, "tx" | "sql">,
 ) => {
-  if (NoInitialAdminPasswordProvided) {
+  if (passwordlessAdminEnabled) {
     return await db.users.findOne(activePasswordlessAdminFilter);
   }
   return undefined;
 };
 
-/**
- * If PRGL_USERNAME and PRGL_PASSWORD are specified then create an admin user with these credentials AND allow any IP to connect
- * Otherwise:
- * Create a passwordless admin (PASSWORDLESS_ADMIN_USERNAME, EMPTY_PASSWORD) and allow the first IP to connect
- *  then, the first user to connect must select between these options:
- *    1) Add an account with password (recommended)
- *    2) Continue to allow only the current IP
- *    3) Allow any IP to connect (not recommended)
- *
- */
-export const initUsers = async (db: DBS, _db: DB) => {
-  let username = adminUsername,
-    password = adminPassword;
-
-  if (NoInitialAdminPasswordProvided) {
-    username = PASSWORDLESS_ADMIN_USERNAME;
-    password = EMPTY_PASSWORD;
-  }
-
-  /**
-   * No initial admin user setup. Create a passwordless admin user is required
-   */
-  if (!(await db.users.count({ username }))) {
-    if (NoInitialAdminPasswordProvided) {
+export const initUsers = async (db: DBS) => {
+  if (passwordlessAdminEnabled) {
+    /* Only a fresh installation can bootstrap a passwordless admin. */
+    if (!(await db.users.count({ type: USER_TYPES.ADMIN }))) {
       console.warn(
-        `${envNames.adminUsername} or ${envNames.adminPassword} missing. Creating a passwordless admin user: ${username}`,
+        `${envNames.adminUsername} or ${envNames.adminPassword} missing. Creating a passwordless admin user: ${PASSWORDLESS_ADMIN_USERNAME}`,
       );
+      await db.users.insert({
+        ...activePasswordlessAdminFilter,
+        password: "",
+        type: USER_TYPES.ADMIN,
+      });
     }
-
-    try {
-      const initialAdmin = (await db.users.insert(
-        {
-          username,
-          password,
-          type: USER_TYPES.ADMIN,
-          passwordless_admin: Boolean(NoInitialAdminPasswordProvided),
-        },
-        { returning: "*" },
-      )) as Users | undefined;
-      if (!initialAdmin) throw "User not inserted";
-      await db.users.update(
-        {
-          id: initialAdmin.id,
-        },
-        {
-          password: getPasswordHash(initialAdmin, password),
-          status: "active",
-        },
-      );
-    } catch (e) {
-      console.error(e);
-    }
-
-    const addedUser = await db.users.find({ username });
-
-    console.log(
-      "Added admin users: ",
-      addedUser.map((u) => u.username),
-    );
+  } else {
+    await initConfiguredAdmin(db);
   }
 
   const electron = getElectronConfig();
@@ -112,4 +63,40 @@ export const initUsers = async (db: DBS, _db: DB) => {
       Date.now() + 10 * YEAR,
     );
   }
+};
+
+const initConfiguredAdmin = async (db: DBS) => {
+  const existing = await db.users.findOne({ username: adminUsername });
+  const passwordless = await db.users.findOne(activePasswordlessAdminFilter);
+  if (!passwordless) {
+    if (!existing) {
+      await db.users.insert({
+        username: adminUsername,
+        password: adminPassword,
+        type: USER_TYPES.ADMIN,
+        passwordless_admin: false,
+      });
+    }
+    return;
+  }
+
+  /* Preserve ownership when upgrading the legacy admin. Never overwrite an existing account. */
+  await db.tx(async (tx) => {
+    const filter = { id: passwordless.id };
+    await tx.sessions.delete({ user_id: passwordless.id });
+    if (existing && existing.id !== passwordless.id) {
+      if (existing.type !== USER_TYPES.ADMIN || existing.status !== "active") {
+        throw new Error(
+          `${envNames.adminUsername} must identify an active admin`,
+        );
+      }
+      await tx.users.update(filter, { status: "disabled" });
+      return;
+    }
+    await tx.users.update(filter, {
+      username: adminUsername,
+      password: getPasswordHash(passwordless, adminPassword),
+      passwordless_admin: false,
+    });
+  });
 };

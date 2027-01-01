@@ -13,7 +13,8 @@ const nonStateDbConnectionsFilter = {
 
 export const getAllowedConnectionsFilter = (
   userType: string,
-  connectionPath: [] | ["connections"] | ["workspaces", "connections"],
+  connectionPath:
+    [] | ["connections"] | ["workspaces" | "database_configs", "connections"],
 ) => ({
   $and: [
     {
@@ -77,13 +78,20 @@ export const nonStateDbNonRunSqlAccessRuleFilter = {
   ],
 } as const satisfies FullFilter<DBSSchema["access_control"], DBGeneratedSchema>;
 
-// Protect SQL grants through user-type assignment as well as rule editing.
+export const SQL_GRANT = {
+  type: "Run SQL",
+  allowSQL: true,
+} as const satisfies DBSSchema["access_control"]["dbPermissions"];
+
+export const sqlGrantFilter = {
+  dbPermissions: { "@>": SQL_GRANT },
+} as const satisfies FullFilter<DBSSchema["access_control"], DBGeneratedSchema>;
+
+/* Protect SQL grants through user-type assignment as well as rule editing. */
 export const getUserTypeWithoutSQLFilter = (userTypePath: string[]) =>
   ({
     $notExistsJoined: {
       path: [...userTypePath, "access_control_user_types", "access_control"],
-      filter: {
-        dbPermissions: { "@>": { type: "Run SQL", allowSQL: true } },
-      },
+      filter: sqlGrantFilter,
     },
   }) as const;

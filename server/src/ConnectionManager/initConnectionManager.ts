@@ -9,7 +9,8 @@ import {
   pickKeys,
 } from "prostgles-types";
 import type { DatabaseConfigs, DBS } from "../index";
-import { type ConnectionManager } from "./ConnectionManager";
+import { getPostgresClusterId } from "../connectionPublish/canGrantSQL";
+import type { ConnectionManager } from "./ConnectionManager";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
 import { resolveDatabaseConfig } from "./getSchemaConfig";
 import { saveCertificates } from "./saveCertificates";
@@ -45,6 +46,7 @@ export async function initConnectionManager(
   await this.stopUserSyncSubscriptions();
   this.dbs = dbs;
   this.db = db;
+  this.stateClusterId = await getPostgresClusterId(db);
   await this.sessionAccessSub?.unsubscribe();
   this.sessionAccessSub = await subscribeToSessionAccessChanges(dbs);
 
@@ -80,11 +82,6 @@ export async function initConnectionManager(
   startupConfigApplied = true;
   if (this.connections) onConnections(this.connections);
 
-  const dbConfColumnListSelect = fromEntries(
-    (await this.dbs.database_configs.getColumns())
-      .filter((c) => !c.name.includes("table_schema_"))
-      .map((c) => [c.name as keyof DBSSchema["database_configs"], 1] as const),
-  );
   const onDatabaseConfigs = async (dbConfigs: typeof this.dbConfigs) => {
     this.dbConfigs = dbConfigs;
     const stateDatabaseConfig = dbConfigs.find((dc) =>
@@ -133,10 +130,10 @@ export async function initConnectionManager(
             _dbs: db,
           });
           await activeConnection.prgl.update(config);
-          activeConnection.dbConf = {
-            ...activeConnection.dbConf,
-            ...pickKeys(databaseConfig, getKeys(dbConfColumnListSelect)),
-          };
+          activeConnection.dbConf = pickKeys(
+            databaseConfig,
+            getKeys(activeConnection.dbConf),
+          );
         },
       );
       await this.setSyncUserSub();
@@ -155,17 +152,15 @@ export async function initConnectionManager(
     {},
     {
       select: {
-        ...dbConfColumnListSelect,
-        connections: CONNECTION_HOT_RELOAD_COLUMNS.reduce(
-          (a, name) => ({ ...a, [name]: 1 }),
-          {},
-        ), //{ id: 1, is_state_db: 1, port: 1 },
+        "*": 1,
+        connections: fromEntries(
+          CONNECTION_HOT_RELOAD_COLUMNS.map((name) => [name, 1] as const),
+        ),
         access_control_user_types: "*",
         published_methods: "*",
       },
     },
-    //@ts-ignore
-    (dbConfigs: typeof this.dbConfigs, error?: unknown) => {
+    (dbConfigs, error) => {
       if (error) {
         rejectInitialConfig(error);
         console.error("Error reading connection config", error);

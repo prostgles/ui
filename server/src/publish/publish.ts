@@ -6,7 +6,6 @@ import {
 import type { DBGeneratedSchema } from "@common/DBGeneratedSchema";
 import { isDefined } from "@common/filterUtils";
 import type { DBSSchema } from "@common/publishUtils";
-import { SCHEMA_DIAGRAM_LAYOUT_FIELDS } from "../tableConfig/tableConfigDatabaseConfig";
 import { isPortFree } from "@src/utils/isPortFree";
 import type { SessionUser } from "prostgles-server/dist/Auth/AuthTypes";
 import type { PublishFullyTyped } from "prostgles-server/dist/DBSchemaBuilder/DBSchemaBuilder";
@@ -224,12 +223,24 @@ export const publish: Publish<
         }
       : {
           select: {
-            fields: ["id", ...SCHEMA_DIAGRAM_LAYOUT_FIELDS],
+            fields: ["id"],
             forcedFilter: getAllowedConnectionsFilter(user.type, [
               "connections",
             ]),
           },
         },
+    schema_diagrams:
+      isAdmin ? "*" : (
+        {
+          select: {
+            fields: "*",
+            forcedFilter: getAllowedConnectionsFilter(user.type, [
+              "database_configs",
+              "connections",
+            ]),
+          },
+        }
+      ),
     connections: {
       select: {
         fields:

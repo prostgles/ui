@@ -1744,10 +1744,11 @@ test.describe("Main test", () => {
     await expect(page.getByTestId("DatabaseAccessEditor.Mode")).toContainText(
       "None",
     );
+    /* The read-only tool must still reject writes when the chat allows them. */
     await page.getByTestId("DatabaseAccessEditor.Mode").click();
     await page
       .getByTestId("DatabaseAccessEditor.Mode")
-      .locator(getDataLabel("Run readonly SQL"))
+      .locator(getDataKey("execute_sql"))
       .click();
 
     /** Auto approve to ensure the container can run the query */

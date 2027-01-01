@@ -248,12 +248,6 @@ export type SampleSchemaDir = {
         "db_schema_filter" | "info" | "table_options"
       >
     | undefined;
-  databaseConfig:
-    | Pick<
-        DBSSchema["database_configs"],
-        "table_schema_positions" | "table_schema_transform"
-      >
-    | undefined;
 };
 
 export type ProcStats = {

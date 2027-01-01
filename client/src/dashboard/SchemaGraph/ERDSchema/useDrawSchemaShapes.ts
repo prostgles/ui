@@ -20,7 +20,7 @@ const maxPan = 2000;
 export const useDrawSchemaShapes = (
   props: Pick<
     ReturnType<typeof useSchemaShapes>,
-    "shapesRef" | "shapesVersion" | "canAutoPosition" | "dbConf"
+    "shapesRef" | "shapesVersion" | "canAutoPosition" | "transform"
   > & {
     canvasRef: React.RefObject<HTMLCanvasElement>;
     svgRef: React.RefObject<SVGSVGElement>;
@@ -33,7 +33,7 @@ export const useDrawSchemaShapes = (
     shapesVersion,
     columnColorMode,
     canAutoPosition,
-    dbConf,
+    transform,
     svgRef,
   } = props;
   const positionRef = useRef({ x: 0, y: 0 });
@@ -175,17 +175,13 @@ export const useDrawSchemaShapes = (
     [canvasRef, getShapes, columnColorMode, drawShapesOnHiddenSvg],
   );
 
-  const previousDatabaseConfig = useRef(dbConf);
   useEffect(() => {
-    if (dbConf && !previousDatabaseConfig.current) {
-      const { table_schema_transform } = dbConf;
-      if (table_schema_transform) {
-        positionRef.current = table_schema_transform.translate;
-        scaleRef.current = table_schema_transform.scale;
-        onRenderShapes();
-      }
+    if (transform) {
+      positionRef.current = transform.translate;
+      scaleRef.current = transform.scale;
+      onRenderShapes();
     }
-  }, [dbConf, onRenderShapes]);
+  }, [transform, onRenderShapes]);
 
   useEffect(() => {
     if (canAutoPosition) {

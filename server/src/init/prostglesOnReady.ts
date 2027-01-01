@@ -61,7 +61,7 @@ export const prostglesOnReady = async (
     const finishStateSetup = logTimedStep(
       "Initializing state database users and settings",
     );
-    await initUsers(db, _db);
+    await initUsers(db);
 
     await insertStateDatabase(db, _db, con, port, {
       isElectron: getProstglesState().isElectron,

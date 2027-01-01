@@ -18,12 +18,16 @@ export type ActionColumnValue = JSONB.GetObjectType<
 >;
 
 /**
- * Use in tableConfig.columns. The method receives primitive row fields through its sole
- * matching RowLookup/ValueLookup argument (or argName when explicitly set).
+ * Use in tableConfig.columns. The matching argument (or argName when specified)
+ * receives the complete primary key for RowLookup or the column value for
+ * ValueLookup.
  * The optional methodName is the fallback for subsequent stored states.
  * initialState supplies the initial button label, icon and other stored properties.
  */
-export const createActionColumn = (methodName?: string, initialState: Omit<ActionColumnValue, "methodName"> = {}) => {
+export const createActionColumn = (
+  methodName?: string,
+  initialState: Omit<ActionColumnValue, "methodName"> = {},
+) => {
   const defaultValue = { ...(methodName && { methodName }), ...initialState };
   return {
     nullable: true,

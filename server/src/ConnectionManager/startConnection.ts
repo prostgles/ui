@@ -27,6 +27,7 @@ import type {
 } from "../schemaConfig";
 import type { ConnectionManager, User } from "./ConnectionManager";
 import { getConnectionOnReady } from "./connectionOnReady";
+import { canGrantSQL, grantsSQL } from "../connectionPublish/canGrantSQL";
 import { getConnectionPublish } from "../connectionPublish/getConnectionPublish";
 import { getConnectionSocketPath } from "./getConnectionSocketPath";
 import { getHotReloadConfigs } from "./getHotReloadConfigs";
@@ -162,7 +163,7 @@ export const startConnection = async function (
             return initial;
           }
           const latest = this.dbConfigs.find(({ id }) => id === initial.id);
-          /* The subscription omits layout fields and includes joined rows. */
+          /* Keep only database columns from the joined subscription. */
           return latest ?
               { ...initial, ...pickKeys(latest, getKeys(initial)) }
             : initial;
@@ -189,6 +190,7 @@ export const startConnection = async function (
           id: _id,
           connection: _connectionConfig,
           databaseConfig: _databaseConfig,
+          schemaDiagram: _schemaDiagram,
           onInitSQL: _onInitSQL,
           onMount: _onMount,
           services: _services,
@@ -246,9 +248,14 @@ export const startConnection = async function (
           disableRealtime: disable_realtime ?? undefined,
           transactions: true,
           joins: schemaProstglesOptions.joins ?? "inferred",
-          createContext: async ({ getExecution, tables, dbo, reason }) => {
+          createContext: async ({ getExecution, tables, dbo, db, reason }) => {
             if (reason.type === "init") {
               if (schemaConfig) {
+                /* Rule hooks can reuse this connection while its initial config is being synced. */
+                const starting = this.prglConnections.get(connectionId);
+                if (starting?.state === "initializing") {
+                  starting.db = db;
+                }
                 await validateSchemaConfigActions({
                   config: schemaConfig,
                   functions: hotReloadConfig.functions,
@@ -269,6 +276,7 @@ export const startConnection = async function (
                 });
               }
               const publish = await getConnectionPublish({
+                db,
                 dbs,
                 dbConf: databaseConfig,
                 connection,
@@ -310,15 +318,14 @@ export const startConnection = async function (
               void this.disconnect(connection.id);
             }
           },
-          publishRawSQL: async ({ user }) => {
-            if (user?.type === USER_TYPES.ADMIN) return true;
+          publishRawSQL: async ({ user, db }) => {
+            if (user?.type === USER_TYPES.ADMIN) {
+              return true;
+            }
             const dbPermissions = (
               await getAccessRule(dbs, user, databaseConfig.id, connection.id)
             )?.dbPermissions;
-            if (dbPermissions?.type === "Run SQL" && dbPermissions.allowSQL) {
-              return true;
-            }
-            return false;
+            return grantsSQL(dbPermissions) && canGrantSQL(db);
           },
           onLog: (event) => {
             addLog(event, connectionId);
@@ -412,6 +419,7 @@ export const startConnection = async function (
   this.prglConnections.set(connection.id, {
     state: "initializing",
     con: connection,
+    db: undefined,
     initPromise: (async () => {
       try {
         await result;

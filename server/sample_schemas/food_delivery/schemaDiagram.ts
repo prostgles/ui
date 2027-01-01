@@ -1,4 +1,6 @@
-const table_schema_positions = {
+import type { SchemaConfig } from "@prostgles/app";
+
+const positions = {
   users: {
     x: -1184,
     y: -638,
@@ -105,12 +107,12 @@ const table_schema_positions = {
   },
 };
 
-const table_schema_transform = {
+const transform = {
   scale: 0.541,
   translate: { x: 685.5, y: 664.5 },
 };
 
 export default {
-  table_schema_positions,
-  table_schema_transform,
-};
+  positions,
+  transform,
+} satisfies SchemaConfig["schemaDiagram"];

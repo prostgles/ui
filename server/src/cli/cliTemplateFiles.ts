@@ -7,6 +7,7 @@ import { randomBytes } from "crypto";
 import type { SchemaConfig, SchemaConfigConnection } from "../schemaConfig";
 import {
   COMPOSE_APP_SERVICE_NAME,
+  COMPOSE_DB_SERVICE_NAME,
   getInstanceDockerNetworks,
 } from "../dockerRuntime";
 import packageJson from "../../package.json";
@@ -21,6 +22,10 @@ import {
   cliFileNames,
   cliServicesBuildDir,
   cliServicesSourceDir,
+  glitchTipConfigDir,
+  glitchTipContainerPort,
+  glitchTipInitServiceName,
+  glitchTipServiceName,
   type CliFileName,
 } from "./cliFileNames";
 import {
@@ -36,12 +41,6 @@ type CliTemplateOptions = {
   configId: string;
   runtimeDependency?: string;
   appLicense?: string;
-  environmentDefaults?: {
-    [envNames.adminPassword]?: string;
-    [envNames.dockerDbPassword]?: string;
-    [envNames.glitchTipSecretKey]?: string;
-    [envNames.glitchTipDbPassword]?: string;
-  };
 };
 
 export const saveCliTemplateFiles = async ({
@@ -81,7 +80,6 @@ export const saveCliComposeFiles = async ({
 export const srcFolderName = "src";
 export const generatedFolderName = "generated";
 const testsFolderName = "tests";
-const glitchTipContainerPort = 8000;
 const defaultGlitchTipRetentionDays = 90;
 
 const servicesFolderName = "services";
@@ -136,7 +134,6 @@ const getFormatOptions = async (targetPath: string): Promise<Options> =>
 
 const getCliTemplateFiles = ({
   configId,
-  environmentDefaults,
   ...packageOptions
 }: CliTemplateOptions) =>
   ({
@@ -146,7 +143,7 @@ const getCliTemplateFiles = ({
 
       ## Development
 
-      Copy \`.env.example\` to \`.env\`, configure both database URLs, then run:
+      Configure \`${envNames.pgServerUrl}\` in the generated private \`.env\` file, then run:
 
       \`\`\`sh
       npm install
@@ -168,7 +165,7 @@ const getCliTemplateFiles = ({
 
       ## Deployment
 
-      Set strong \`${envNames.adminPassword}\` and \`${envNames.dockerDbPassword}\` values in \`.env\`, then use Docker Compose directly:
+      Keep the generated \`.env\` private and use unique credentials per deployment. Use Docker Compose directly:
 
       \`\`\`sh
       docker compose up -d --build
@@ -350,48 +347,15 @@ const getCliTemplateFiles = ({
       node_modules/
       build/
       .env
+      .env.*
+      !.env.example
       .prostgles/test-logs/
       .prostgles/data/
       *.log`,
-    [cliFileNames.environmentExample]: `
-      # Fixed admin credentials for CLI development.
-      ${envNames.adminUsername}=admin
-      ${envNames.adminPassword}=${environmentDefaults?.[envNames.adminPassword] ?? randomBytes(24).toString("base64url")}
-
-      # PostgreSQL server URL, optionally including an existing maintenance database.
-      ${envNames.pgServerUrl}=postgres://user:password@localhost:5432
-      # State and app databases are created automatically when missing.
-      ${envNames.stateDbName}=prostgles_state_database
-      ${envNames.appDbName}=${configId}
-
-      # Optional: recreate these test databases on your server and retain them after tests.
-      # ${envNames.e2ePgServerUrl}=postgres://user:password@localhost:5432
-      # ${envNames.e2eDbNamesPrefix}=${configId}_e2e
-      # This recreates ${configId}_e2e_state_db and ${configId}_e2e_app_db before each test.
-      # Leave both unset to use disposable Docker databases.
-
-      # Used by compose.yaml for its private PostgreSQL instance.
-      ${envNames.dockerDbPassword}=${environmentDefaults?.[envNames.dockerDbPassword] ?? randomBytes(24).toString("base64url")}
-
-      # Optional per-app error tracker. Set unique secrets in .env before deployment.
-      # Uncomment COMPOSE_PROFILES, then run docker compose up -d glitchtip.
-      # Keep the dashboard private until the first admin and project are created.
-      # COMPOSE_PROFILES=glitchtip
-      ${envNames.glitchTipSecretKey}=${environmentDefaults?.[envNames.glitchTipSecretKey] ?? randomBytes(48).toString("base64url")}
-      ${envNames.glitchTipDbPassword}=${environmentDefaults?.[envNames.glitchTipDbPassword] ?? randomBytes(24).toString("base64url")}
-      # GlitchTip cleans up old events daily. Database size remains uncapped.
-      # ${envNames.glitchTipRetentionDays}=${defaultGlitchTipRetentionDays}
-      # For a proxy on another host, bind the dashboard to the VM's private IP.
-      # ${envNames.glitchTipIp}=127.0.0.1
-      # ${envNames.glitchTipPort}=${glitchTipContainerPort}
-      # ${envNames.glitchTipUrl}=https://errors.example.com
-      # Copy only the public key and project ID from the DSN into the example below.
-      # Compose uses HTTP internally even when the dashboard uses HTTPS.
-      # Set this to enable reporting, then run docker compose up -d.
-      # ${envNames.sentryDsn}=http://PUBLIC_KEY@glitchtip:${glitchTipContainerPort}/PROJECT_ID
-
-      # Optional test-only override. By default npm test builds DB.Dockerfile.
-      # ${envNames.testPostgresImage}=postgis/postgis:17-3.6-alpine`,
+    [cliFileNames.environmentExample]: getEnvironmentFile({
+      configId,
+      privateFile: false,
+    }),
   }) as const satisfies FolderFiles &
     Record<
       Exclude<CliFileName, typeof cliFileNames.dbGeneratedSchema>,
@@ -402,6 +366,61 @@ const getCliTemplateFiles = ({
         string
       >;
     };
+
+export const getEnvironmentFile = ({
+  configId,
+  privateFile,
+}: {
+  configId: string;
+  privateFile: boolean;
+}) => {
+  const secret = (bytes: number) =>
+    privateFile ? randomBytes(bytes).toString("base64url") : "";
+  return fixIndent(`
+      # Initial admin credentials. Changing these does not reset an existing password.
+      ${envNames.adminUsername}=admin
+      ${envNames.adminPassword}=${secret(24)}
+
+      # PostgreSQL server URL, optionally including an existing maintenance database.
+      ${envNames.pgServerUrl}=postgres://user:password@localhost:5432
+      # External servers default to sslmode=verify-full.
+      # Optional separate role or cluster for an existing app database outside Compose.
+      # ${envNames.appPgServerUrl}=postgres://app:password@localhost:5432
+      # The CLI creates missing databases on the primary server.
+      ${envNames.stateDbName}=${configId}_state
+      ${envNames.appDbName}=${configId}
+
+      # Optional: recreate these test databases on your server and retain them after tests.
+      # ${envNames.e2ePgServerUrl}=postgres://user:password@localhost:5432
+      # ${envNames.e2eDbNamesPrefix}=${configId}_e2e
+      # This recreates ${configId}_e2e_state_db and ${configId}_e2e_app_db before each test.
+      # Leave both unset to use disposable Docker databases.
+
+      # Used by compose.yaml for its private PostgreSQL instance.
+      ${envNames.dockerDbPassword}=${secret(24)}
+
+      # Uncomment to create a private GlitchTip project on docker compose up -d --wait.
+      # ${envNames.composeProfiles}=${glitchTipServiceName}
+      # GlitchTip creates the admin and API token on first database initialization.
+      ${envNames.glitchTipAdminEmail}=admin@${configId}.example.com
+      ${envNames.glitchTipAdminPassword}=${secret(24)}
+      ${envNames.glitchTipAuthToken}=${secret(48)}
+      ${envNames.glitchTipSecretKey}=${secret(48)}
+      ${envNames.glitchTipDbPassword}=${secret(24)}
+      # GlitchTip cleans up old events daily. Database size remains uncapped.
+      # ${envNames.glitchTipRetentionDays}=${defaultGlitchTipRetentionDays}
+      # For a proxy on another host, bind the dashboard to the VM's private IP.
+      # ${envNames.glitchTipIp}=127.0.0.1
+      # ${envNames.glitchTipPort}=${glitchTipContainerPort}
+      # ${envNames.glitchTipUrl}=https://errors.example.com
+      # Optional DSN for local development or an external tracker.
+      # ${envNames.sentryDsn}=http://PUBLIC_KEY@127.0.0.1:${glitchTipContainerPort}/PROJECT_ID
+      # Optional Docker override. Managed GlitchTip supplies its own DSN.
+      # ${envNames.dockerSentryDsn}=http://PUBLIC_KEY@${glitchTipServiceName}:${glitchTipContainerPort}/PROJECT_ID
+
+      # Optional test-only override. By default npm test builds DB.Dockerfile.
+      # ${envNames.testPostgresImage}=postgis/postgis:17-3.6-alpine`);
+};
 
 const readCliAsset = (filename: (typeof cliAssetFileNames)[number]) => {
   const filePath = join(__dirname, filename);
@@ -419,6 +438,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
   const dockerDbPassword = `\${${envNames.dockerDbPassword}:?Set ${envNames.dockerDbPassword} in .env}`;
   const glitchTipPort = `\${${envNames.glitchTipPort}:-${glitchTipContainerPort}}`;
   const glitchTipPassword = `\${${envNames.glitchTipDbPassword}:-}`;
+  const glitchTipToken = `\${${envNames.glitchTipAuthToken}:-}`;
   const DATA_DIR = "/var/lib/prostgles";
   return {
     [cliFileNames.dbDockerfile]: readCliAsset(cliFileNames.dbDockerfile),
@@ -462,14 +482,20 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           depends_on:
             broker:
               condition: service_healthy
-            db:
+            ${COMPOSE_DB_SERVICE_NAME}:
               condition: service_healthy
+            ${glitchTipInitServiceName}:
+              condition: service_completed_successfully
+              required: false
           env_file:
             - path: .env
               required: false
           environment:
             ${envNames.isDocker}: "yes"
-            ${envNames.sentryDsn}: "\${${envNames.sentryDsn}:-}"
+            ${envNames.composeProfiles}: "\${${envNames.composeProfiles}:-}"
+            ${envNames.sentryDsn}: "\${${envNames.dockerSentryDsn}:-\${${envNames.sentryDsn}:-}}"
+            ${envNames.glitchTipAdminPassword}: ""
+            ${envNames.glitchTipAuthToken}: ""
             ${envNames.glitchTipSecretKey}: ""
             ${envNames.glitchTipDbPassword}: ""
             ${envNames.brokerSocket}: /run/prostgles-broker/control.sock
@@ -480,8 +506,10 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             ${envNames.uiHost}: "0.0.0.0"
             ${envNames.uiPort}: "${containerPort}"
             ${envNames.dataDir}: ${DATA_DIR}
-            ${envNames.pgServerUrl}: postgres://postgres:${dockerDbPassword}@db:5432
+            ${envNames.pgServerUrl}: postgres://postgres:${dockerDbPassword}@${COMPOSE_DB_SERVICE_NAME}:5432?sslmode=disable
             ${envNames.stateDbName}: prostgles_state
+            # For an existing application database, set both values in compose.override.yaml.
+            ${envNames.appPgServerUrl}: ""
             ${envNames.appDbName}: ${configId}
             ${envNames.instanceId}: ${instanceId}
           ports:
@@ -490,21 +518,54 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             - prostgles-data:${DATA_DIR}
             - broker-control:/run/prostgles-broker:ro
             - workflow-inputs:/workflow-inputs:ro
+            - glitchtip-config:${glitchTipConfigDir}:ro
           networks:
             - runtime
             - internal
             - errors
 
-        glitchtip:
-          profiles: [glitchtip]
+        ${glitchTipInitServiceName}:
+          profiles: [${glitchTipServiceName}]
+          build: .
+          command: ["node", "node_modules/@prostgles/app/dist/server/src/cli/provisionGlitchTip.js"]
+          depends_on:
+            ${glitchTipServiceName}:
+              condition: service_healthy
+          environment:
+            ${envNames.instanceId}: ${instanceId}
+            ${envNames.glitchTipAuthToken}: "${glitchTipToken}"
+          volumes:
+            - glitchtip-config:${glitchTipConfigDir}
+          networks: [errors]
+
+        ${glitchTipServiceName}:
+          profiles: [${glitchTipServiceName}]
           image: glitchtip/glitchtip:7.0.1
+          # Check before first migration, which seeds the admin and token only once.
+          command:
+            - sh
+            - -ec
+            - |
+              : "$\${INITIAL_USER_EMAIL:?Set ${envNames.glitchTipAdminEmail}}"
+              : "$\${INITIAL_USER_PASSWORD:?Set ${envNames.glitchTipAdminPassword}}"
+              : "$\${INITIAL_USER_AUTH_TOKEN:?Set ${envNames.glitchTipAuthToken}}"
+              : "$\${SECRET_KEY:?Set ${envNames.glitchTipSecretKey}}"
+              exec ./bin/start.sh
           restart: unless-stopped
           logging:
             driver: local
           depends_on:
             glitchtip-db:
               condition: service_healthy
+          healthcheck:
+            test: ["CMD", "python", "healthcheck.py"]
+            interval: 2s
+            timeout: 6s
+            retries: 60
           environment:
+            INITIAL_USER_EMAIL: "\${${envNames.glitchTipAdminEmail}:-}"
+            INITIAL_USER_PASSWORD: "\${${envNames.glitchTipAdminPassword}:-}"
+            INITIAL_USER_AUTH_TOKEN: "${glitchTipToken}"
             GLITCHTIP_URL: \${${envNames.glitchTipUrl}:-http://localhost:${glitchTipPort}}
             GLITCHTIP_RETENTION_DAYS: \${${envNames.glitchTipRetentionDays}:-${defaultGlitchTipRetentionDays}}
             SECRET_KEY: "\${${envNames.glitchTipSecretKey}:-}"
@@ -518,7 +579,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
           networks: [errors, errors-db]
 
         glitchtip-db:
-          profiles: [glitchtip]
+          profiles: [${glitchTipServiceName}]
           image: postgres:17-alpine
           command: postgres -c max_locks_per_transaction=512
           restart: unless-stopped
@@ -536,7 +597,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             - glitchtip-database:/var/lib/postgresql/data
           networks: [errors-db]
 
-        db:
+        ${COMPOSE_DB_SERVICE_NAME}:
           build:
             context: .
             dockerfile: ${cliFileNames.dbDockerfile}
@@ -565,6 +626,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
             o: "\${${envNames.workflowInputRoot}:+bind}"
             device: "\${${envNames.workflowInputRoot}:-}"
         database:
+        glitchtip-config:
         glitchtip-database:
         prostgles-data:
 
@@ -583,6 +645,7 @@ export const getCliComposeFiles = ({ configId }: { configId: string }) => {
     ),
     [cliFileNames.dockerIgnore]: `
       .env
+      .env.*
       .git
       .prostgles
       build
@@ -759,6 +822,8 @@ const schemaConfigGuidance = {
     "Keep non-secret connection presentation settings in `connection`; database URLs belong in `.env`.",
   databaseConfig:
     "Use `databaseConfig` for host-managed database features such as file storage and REST access.",
+  schemaDiagram:
+    "Use `schemaDiagram` to seed shared table positions and the viewport. Later syncs preserve edits and resets.",
   functions:
     "Use top-level `functions` for explicit workflow actions, privileged operations, and server-only business logic. Prefer built-in table insert/edit forms for ordinary CRUD instead of wrapping each insert or update in a function.",
   id: "Keep `id` stable because it identifies the deployed configuration.",
@@ -824,6 +889,7 @@ const getCliAgentsFile = () => `
   - ${schemaConfigGuidance.id}
   - ${schemaConfigGuidance.connection} ${connectionGuidance.db_schema_filter} ${connectionGuidance.display_options}
   - ${schemaConfigGuidance.databaseConfig}
+  - ${schemaConfigGuidance.schemaDiagram}
   - ${schemaConfigGuidance.audit}
   - ${schemaConfigGuidance.accessControl}
   - ${schemaConfigGuidance.watchSchemaType}
@@ -1086,7 +1152,7 @@ const getCliAgentsFile = () => `
   - Set shared styling in \`display: { action: { defaultValue: { text: "Start", icon: "Play" }, conditions: [] } }\`. Function metadata supplies these defaults to table, linked-table, and row-card actions; workspace styling and stored row values override them. Shared conditions filter the function's lookup table; workspace conditions use their own \`joinPath\`. Set \`defaultArgs\` here for function forms, including popups.
   - For stored workflow state, import \`createActionColumn\` from \`@prostgles/app\` and use \`tableConfig.orders.columns.action = createActionColumn("startOrder", { text: "Start", icon: "Play" })\`. The optional second argument sets the initial button state. The typed JSONB column automatically renders as ActionColumns; no workspace format is needed. Null renders nothing.
   - Store plain values such as \`{ text: "Start", icon: "Play", details: "Ready to **start**" }\`. Fields are optional: \`text\`, \`icon\`, \`variant\`, \`color\`, \`disabledInfo\`, \`isLoading\`, \`details\`, \`methodName\`, \`argName\`. Non-job stored actions also have a separate details button for Markdown and related agent chats, usable while execution is disabled. Job details appear in the job popup.
-  - Execution binds the sole matching RowLookup or ValueLookup argument for this table. RowLookup receives readable, filterable primitive row fields, including hidden IDs. Job controls use the primary key. ValueLookup receives its column value. Set \`argName\` if multiple lookups match. The helper's methodName is the fallback; stored methodName overrides it. Stored actions inherit \`runImmediately\` from the selected function's metadata. Popups collect additional inputs and show results; immediate execution does not display a return value, so persist progress and results in the row or its \`details\`.
+  - Execution binds the sole matching RowLookup or ValueLookup argument for this table. RowLookup actions send only the complete primary key, including hidden key columns. All key columns must be readable and filterable. Fetch other fields with \`dbo\` using the key. Extra fields supplied by callers are unchecked. ValueLookup receives its column value. Set \`argName\` if multiple lookups match. The helper's methodName is the fallback; stored methodName overrides it. Stored actions inherit \`runImmediately\` from the selected function's metadata. Popups collect additional inputs and show results; immediate execution does not display a return value, so persist progress and results in the row or its \`details\`.
   - Hooks and functions can update the same action column. For Stop, store \`{ text: "Stop", methodName: "stopOrder", isLoading: true }\`; for Retry, replace the value with \`{ text: "Retry" }\` to use the helper's fallback method again. For stored actions, \`isLoading: true\` shows a spinner and still allows clicking; set a nonempty \`disabledInfo\` to block clicks. Functions should enqueue work and return promptly; the application owns cancellation, concurrency and permission checks. Use realtime refresh below for progress updates.
 
   - Group stored actions and function buttons in one section with \`format: { type: "ActionColumns", params: { actions: [{ columnName: "action" }, { methodName: "inspectOrder", argName: "order", conditions: [], defaultValue: { text: "Inspect" } }] } }\`. Grouping preserves each action's execution settings. Set \`runImmediately\` on a function entry to override its shared default. Hide the original stored columns to avoid duplicate buttons.

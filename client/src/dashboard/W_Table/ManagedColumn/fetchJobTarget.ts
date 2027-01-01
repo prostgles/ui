@@ -1,5 +1,10 @@
 import type { jobTargetColumns } from "@common/managedTableSchema";
-import { pickKeys, stableStringify, type JobRecord } from "prostgles-types";
+import {
+  getPrimaryKeyFilter,
+  pickKeys,
+  stableStringify,
+  type JobRecord,
+} from "prostgles-types";
 import type { Prgl } from "src/App";
 import type { DBSchemaTableWithRenderInfo } from "../../Dashboard/getTables";
 import { getColumnsWithInfo } from "../tableUtils/getColumnsWithInfo";
@@ -8,7 +13,7 @@ import { getTableSelect } from "../tableUtils/getTableSelect";
 
 type TargetKey = JobRecord[typeof jobTargetColumns.key];
 type Batch = {
-  keys: Map<string, TargetKey>;
+  filters: Map<string, NonNullable<ReturnType<typeof getPrimaryKeyFilter>>>;
   display: ReturnType<typeof getJobTargetDisplay>;
   rows: Promise<Map<string, Record<string, unknown>>>;
 };
@@ -21,27 +26,20 @@ export const fetchJobTarget = async (
   { tables, db, methods }: Pick<Prgl, "tables" | "db" | "methods">,
 ) => {
   const find = db[table.name]?.find;
-  const primaryKey = table.columns.filter((column) => column.is_pkey);
-  if (
-    !find ||
-    !primaryKey.length ||
-    primaryKey.length !== Object.keys(key).length ||
-    primaryKey.some(
-      ({ name, select, filter }) => !select || !filter || key[name] == null,
-    )
-  ) {
+  const keyFilter = getPrimaryKeyFilter(key, table.columns);
+  if (!find || !keyFilter) {
     return;
   }
+  const names = Object.keys(keyFilter);
 
   /* Collect the cells mounted together before querying this target table. */
   let batch = pending.get(table);
   if (!batch) {
-    const keys = new Map<string, TargetKey>();
+    const filters: Batch["filters"] = new Map();
     const display = getJobTargetDisplay(table, tables);
     const rows = Promise.resolve().then(async () => {
       pending.delete(table);
-      const filter = { $or: Array.from(keys.values()) };
-      const names = primaryKey.map(({ name }) => name);
+      const filter = { $or: Array.from(filters.values()) };
       const select = Object.fromEntries(
         names.map((name) => [name, 1 as const]),
       );
@@ -57,16 +55,16 @@ export const fetchJobTarget = async (
         );
         Object.assign(select, query.select);
       }
-      const targets = await find(filter, { select, limit: keys.size });
+      const targets = await find(filter, { select, limit: filters.size });
       return new Map(
         targets.map((row) => [stableStringify(pickKeys(row, names)), row]),
       );
     });
-    batch = { keys, display, rows };
+    batch = { filters, display, rows };
     pending.set(table, batch);
   }
-  const id = stableStringify(key);
-  batch.keys.set(id, key);
+  const id = stableStringify(pickKeys(key, names));
+  batch.filters.set(id, keyFilter);
   const row = (await batch.rows).get(id);
   return row && { row, display: batch.display };
 };

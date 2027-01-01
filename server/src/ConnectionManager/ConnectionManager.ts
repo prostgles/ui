@@ -73,6 +73,7 @@ type PRGLInstance =
       state: "initializing";
       initPromise: Promise<PRGLInstanceError | PRGLInstanceStarted>;
       con: Connections;
+      db: DB | undefined;
     }
   | PRGLInstanceStarted
   | PRGLInstanceError;
@@ -121,6 +122,7 @@ export class ConnectionManager {
   };
   dbs?: DBS;
   db?: DB;
+  stateClusterId: string | null = null;
   connections?: Connections[];
 
   constructor(
@@ -321,6 +323,7 @@ export class ConnectionManager {
           connection: connection.con,
         }),
         getConnectionPublish({
+          db: connection.prgl._db,
           dbConf: connection.dbConf,
           dbs: this.dbs,
           connection: connection.con,
@@ -555,6 +558,7 @@ export class ConnectionManager {
       ...this.connectionOperations.keys(),
     ]);
     await Promise.all(Array.from(connectionIds).map(this.disconnect));
+    this.stateClusterId = null;
   };
 }
 

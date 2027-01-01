@@ -18,6 +18,11 @@ export const cliFileNames = {
 export type CliFileName = (typeof cliFileNames)[keyof typeof cliFileNames];
 
 export const brokerComposeFileName = "broker.compose.yml";
+export const glitchTipServiceName = "glitchtip";
+export const glitchTipInitServiceName = `${glitchTipServiceName}-init`;
+export const glitchTipContainerPort = 8000;
+export const glitchTipConfigDir = "/run/glitchtip";
+export const glitchTipDsnPath = `${glitchTipConfigDir}/dsn`;
 export const browserSourceMapsFile = "browserSourceMaps.json";
 export const cliServicesSourceDir = "src/services";
 export const cliServicesBuildDir = `build/${cliServicesSourceDir}`;

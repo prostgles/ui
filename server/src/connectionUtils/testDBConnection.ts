@@ -9,7 +9,7 @@ export type Connections = Required<DBGeneratedSchema["connections"]["columns"]>;
 
 import pgPromise from "pg-promise";
 import type pg from "pg-promise/typescript/pg-subset";
-import { getIsSuperUser, type DBorTx } from "prostgles-server/dist/Prostgles";
+import { getIsSuperUser } from "prostgles-server/dist/Prostgles";
 import { getSerialisableError, isObject, tryCatchV2 } from "prostgles-types";
 const pgpNoWarnings = pgPromise({ noWarnings: true });
 const pgp = pgPromise();
@@ -31,7 +31,7 @@ const NO_SSL_SUPPORT_ERROR = "The server does not support SSL connections";
 export const testDBConnection = (
   connectionInfo: ConnectionInfo,
   expectSuperUser = false,
-  check?: (c: pgPromise.IConnected<{}, pg.IClient>) => any,
+  check?: (c: pgPromise.ITask<{}>) => Promise<void>,
 ): Promise<{
   prostglesSchemaVersion: string | undefined;
   connectionInfo: ConnectionDetails;
@@ -57,10 +57,9 @@ export const testDBConnection = (
     const connOpts = getConnectionDetails(validatedConnection as Connections);
     const db = pgpNoWarnings({ ...connOpts });
     return db
-      .connect()
-      .then(async function (c) {
+      .task(async (c) => {
         if (expectSuperUser) {
-          const usessuper = await getIsSuperUser(c as unknown as DBorTx);
+          const usessuper = await getIsSuperUser(c);
           if (!usessuper) {
             reject(new Error("Provided user must be a superuser"));
             return;
@@ -88,8 +87,6 @@ export const testDBConnection = (
           prostglesSchemaVersion,
           canCreateDb,
         });
-
-        await c.done();
       })
       .catch((err) => {
         const errRes = err instanceof Error ? err.message : JSON.stringify(err);
@@ -107,7 +104,7 @@ export const testDBConnection = (
                 db_ssl: "disable",
                 type: "Standard",
               },
-              (expectSuperUser = false),
+              expectSuperUser,
               check,
             ).then((res) => ({ ...res, isSSLModeFallBack: true })),
           );

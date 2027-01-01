@@ -8,10 +8,12 @@ import {
   omitKeys,
 } from "prostgles-types";
 import { useState } from "react";
+import type { Prgl } from "../../App";
 
 export const useFunctionExecution = (
   method: ClientServerFunction,
   fixedArgs: AnyObject,
+  tables: Prgl["tables"],
   onExecuted?: (result: unknown) => void,
 ) => {
   const [args, setArgs] = useState<AnyObject>(() =>
@@ -31,6 +33,7 @@ export const useFunctionExecution = (
   const hasErrors = !isCompleteJSONB(
     params,
     getFunctionInputSchema(inputSchema),
+    tables,
   );
   const setResult = (result: unknown) => {
     setExecution({ status: "success", result });

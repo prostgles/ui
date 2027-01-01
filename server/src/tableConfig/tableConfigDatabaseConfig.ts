@@ -1,5 +1,5 @@
 import type { TableConfig } from "prostgles-server";
-import type { JSONB } from "prostgles-types";
+import { getKeys, type JSONB } from "prostgles-types";
 import { documentsServiceInputSchemaMcpOptions } from "@common/mcp/documentsServiceInputSchema";
 import { DUMP_OPTIONS_SCHEMA } from "./tableConfigBackups";
 import { OAuthProviderOptions } from "@common/OAuthUtils";
@@ -9,16 +9,12 @@ import type { DBSSchema } from "@common/publishUtils";
 export const UNIQUE_DB_COLS = ["db_name", "db_host", "db_port"] as const;
 const UNIQUE_DB_FIELDLIST = UNIQUE_DB_COLS.join(", ");
 
-export const SHARED_LOGIN_FIELDS = [
-  "auth_providers",
-  "login_rate_limit",
-  "login_rate_limit_enabled",
-] as const satisfies readonly (keyof DBSSchema["database_configs"])[];
-
-export const SCHEMA_DIAGRAM_LAYOUT_FIELDS = [
-  "table_schema_positions",
-  "table_schema_transform",
-] as const satisfies readonly (keyof DBSSchema["database_configs"])[];
+export const SHARED_LOGIN_DEFAULTS = {
+  auth_providers: null,
+  login_rate_limit: { maxAttemptsPerHour: 5, groupBy: "ip" },
+  login_rate_limit_enabled: true,
+} satisfies Partial<DBSSchema["database_configs"]>;
+export const SHARED_LOGIN_FIELDS = getKeys(SHARED_LOGIN_DEFAULTS);
 
 const commonAuthSchema = {
   enabled: { type: "boolean", optional: true },
@@ -224,32 +220,6 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         sqlDefinition: "BOOLEAN",
         info: {
           hint: `If true then Table configurations will not be executed`,
-        },
-      },
-      table_schema_positions: {
-        nullable: true,
-        jsonbSchema: {
-          record: {
-            partial: true,
-            values: {
-              type: {
-                x: "number",
-                y: "number",
-              },
-            },
-          },
-        },
-      },
-      table_schema_transform: {
-        nullable: true,
-        jsonbSchemaType: {
-          translate: {
-            type: {
-              x: "number",
-              y: "number",
-            },
-          },
-          scale: "number",
         },
       },
       file_table_config: {
@@ -525,17 +495,14 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         },
       },
       login_rate_limit_enabled: {
-        sqlDefinition: `BOOLEAN NOT NULL DEFAULT TRUE`,
+        sqlDefinition: `BOOLEAN NOT NULL DEFAULT ${SHARED_LOGIN_DEFAULTS.login_rate_limit_enabled}`,
         info: {
           hint: "If enabled then each client defined by <groupBy> that fails <maxAttemptsPerHour> in an hour will not be able to login for the rest of the hour",
         },
         label: "Enable failed login rate limit",
       },
       login_rate_limit: {
-        defaultValue: {
-          maxAttemptsPerHour: 5,
-          groupBy: "ip",
-        },
+        defaultValue: SHARED_LOGIN_DEFAULTS.login_rate_limit,
         jsonbSchemaType: {
           maxAttemptsPerHour: {
             type: "integer",
@@ -733,6 +700,11 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
         jsonbSchemaType: {
           configPath: "string",
           type: { enum: ["sample-schema", "cli"] },
+          managedLoginFields: {
+            type: "string[]",
+            allowedValues: SHARED_LOGIN_FIELDS,
+            optional: true,
+          },
           toggleableProperties: {
             record: {
               partial: true,
@@ -741,6 +713,37 @@ export const tableConfigDatabaseConfig: TableConfig<{ en: 1 }> = {
             },
           },
           lastSynced: "Date",
+        },
+      },
+    },
+  },
+  schema_diagrams: {
+    columns: {
+      database_id: `INTEGER PRIMARY KEY REFERENCES database_configs(id) ON DELETE CASCADE`,
+      positions: {
+        nullable: true,
+        jsonbSchema: {
+          record: {
+            partial: true,
+            values: {
+              type: {
+                x: "number",
+                y: "number",
+              },
+            },
+          },
+        },
+      },
+      transform: {
+        nullable: true,
+        jsonbSchemaType: {
+          translate: {
+            type: {
+              x: "number",
+              y: "number",
+            },
+          },
+          scale: "number",
         },
       },
     },

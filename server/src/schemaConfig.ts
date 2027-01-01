@@ -24,10 +24,7 @@ export type {
 } from "@common/functionOptions";
 import type { WorkspaceInsertModel } from "@common/DashboardTypes";
 import type { DBSSchema, DBSSchemaForInsert } from "@common/publishUtils";
-import type {
-  SCHEMA_DIAGRAM_LAYOUT_FIELDS,
-  SHARED_LOGIN_FIELDS,
-} from "./tableConfig/tableConfigDatabaseConfig";
+import type { SHARED_LOGIN_FIELDS } from "./tableConfig/tableConfigDatabaseConfig";
 import type {
   OnReadyParams,
   SchemaConfigAudit,
@@ -149,7 +146,6 @@ export type SchemaConfigDatabase = Partial<
     | "csp"
     | "trust_proxy"
     | (typeof SHARED_LOGIN_FIELDS)[number]
-    | (typeof SCHEMA_DIAGRAM_LAYOUT_FIELDS)[number]
   >
 >;
 
@@ -223,6 +219,8 @@ export type SchemaConfig<
   /** Non-credential connection display options. Database URLs belong in .env. */
   connection?: SchemaConfigConnection;
   databaseConfig?: SchemaConfigDatabase;
+  /** Initial shared layout. Later syncs preserve edits and resets. */
+  schemaDiagram?: Omit<DBSSchemaForInsert["schema_diagrams"], "database_id">;
   /** Upserts each credential by name, preserving credentials omitted from the config. */
   llmCredentials?: readonly [LLMCred, ...LLMCred[]];
   /** Audits inserts, updates and deletes and shows the history in row cards. Requires databaseConfig.sync_users to be enabled. */
@@ -247,11 +245,15 @@ export type SchemaConfig<
 };
 
 type KnownKeys<T, Shape> = Record<Exclude<keyof T, keyof Shape>, never>;
-type ConfigWithKnownKeys<T extends Pick<SchemaConfig, "connection">> = T &
+type ConfigSections = Pick<
+  SchemaConfig,
+  "connection" | "databaseConfig" | "schemaDiagram"
+>;
+type ConfigWithKnownKeys<T extends ConfigSections> = T &
   KnownKeys<T, SchemaConfig> & {
-    connection?: KnownKeys<
-      NonNullable<T["connection"]>,
-      SchemaConfigConnection
+    [K in keyof ConfigSections]?: KnownKeys<
+      NonNullable<T[K]>,
+      NonNullable<ConfigSections[K]>
     >;
   };
 

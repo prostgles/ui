@@ -1,6 +1,6 @@
-import type { JSONB } from "prostgles-types";
-import { isLookupPrimitive, isNotEmpty, isObject } from "prostgles-types";
+import { getPrimaryKeyFilter, isObject, type JSONB } from "prostgles-types";
 import { getEntries } from "@common/utils";
+import type { Prgl } from "../../App";
 
 export const getSchemaFromField = (s: JSONB.FieldType): JSONB.FieldTypeObj =>
   typeof s === "string" ? { type: s } : s;
@@ -22,6 +22,7 @@ export const getJSONBError = (
 export const isCompleteJSONB = (
   v: any,
   ss: JSONB.JSONBSchema | JSONB.OneOf | JSONB.FieldType,
+  tables: Prgl["tables"],
 ) => {
   const s = typeof ss === "string" ? getSchemaFromField(ss) : ss;
   if ("optional" in s && s.optional && v === undefined) {
@@ -46,12 +47,10 @@ export const isCompleteJSONB = (
           typeof value.column === "string",
       );
     }
-    if (s.type.startsWith("RowLookup")) {
+    if (s.type === "RowLookup" || s.type === "RowLookup[]") {
+      const table = tables.find(({ name }) => name === s.table);
       return values.every(
-        (item) =>
-          isObject(item) &&
-          isNotEmpty(item) &&
-          Object.values(item).every(isLookupPrimitive),
+        (item) => table && getPrimaryKeyFilter(item, table.columns),
       );
     }
     return values.every((value) => value !== undefined && value !== null);
@@ -61,17 +60,18 @@ export const isCompleteJSONB = (
     return true;
   } else if (isObject(s.type) && isObject(v)) {
     return getEntries(s.type).every(([propName, propSchema]) =>
-      isCompleteJSONB(v[propName], propSchema),
+      isCompleteJSONB(v[propName], propSchema, tables),
     );
   } else if (s.arrayOf || s.arrayOfType) {
     const arrSchema = s.arrayOf ? s.arrayOf : { type: s.arrayOfType };
     return (
-      Array.isArray(v) && v.every((elem) => isCompleteJSONB(elem, arrSchema))
+      Array.isArray(v) &&
+      v.every((elem) => isCompleteJSONB(elem, arrSchema, tables))
     );
   } else if (s.oneOf) {
-    return s.oneOf.some((field) => isCompleteJSONB(v, field));
+    return s.oneOf.some((field) => isCompleteJSONB(v, field, tables));
   } else if (s.oneOfType) {
-    return s.oneOfType.some((type) => isCompleteJSONB(v, { type }));
+    return s.oneOfType.some((type) => isCompleteJSONB(v, { type }, tables));
   }
   return false;
 };

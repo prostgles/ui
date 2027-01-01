@@ -3,10 +3,7 @@ import type { Rectangle } from "../../../client/src/dashboard/Charts/CanvasChart
 import type { ShapeV2 } from "../../../client/src/dashboard/Charts/drawShapes/drawShapes";
 import { getLinkLines } from "../../../client/src/dashboard/Charts/drawShapes/getLinkLinePoints";
 import { USER_TYPES } from "../../../common/authTypesAndConstants";
-import type {
-  SchemaConfig,
-  SchemaConfigDatabase,
-} from "../../../server/dist/server/src/schemaConfig";
+import type { SchemaConfig } from "../../../server/dist/server/src/schemaConfig";
 import {
   createTestDeployment,
   type TestDeployment,
@@ -24,19 +21,19 @@ test.describe("Schema graph", () => {
   const childLabel = "Submissions";
   const eventsLabel = "Events";
   const longLabel = "customer_subscription_payments_processing_history";
-  const diagramLayout = {
-    table_schema_positions: {
+  const schemaDiagram = {
+    positions: {
       parent: { x: 100, y: 100 },
       child: { x: 600, y: 100 },
       nodes: { x: 100, y: 400 },
       accounts: { x: 100, y: -40 },
       events: { x: 600, y: -40 },
     },
-    table_schema_transform: { scale: 1, translate: { x: 20, y: 30 } },
-  } satisfies SchemaConfigDatabase;
+    transform: { scale: 1, translate: { x: 20, y: 30 } },
+  } satisfies SchemaConfig["schemaDiagram"];
   const config = {
     id: "schema-graph-e2e",
-    databaseConfig: diagramLayout,
+    schemaDiagram,
     accessControl: [
       {
         userTypes: [USER_TYPES.DEFAULT],
@@ -117,11 +114,55 @@ test.describe("Schema graph", () => {
     return { canvas, getShapes };
   };
 
+  test("Dragging saves the first layout and reset keeps the diagram auto-arranged", async ({
+    page,
+  }) => {
+    const admin = await deployment.connectStateAs("admin");
+    const diagrams = admin.db.schema_diagrams!;
+    const seeded = await diagrams.findOne({});
+    if (!seeded) {
+      throw new Error("Expected the configured diagram");
+    }
+    const filter = { database_id: seeded.database_id };
+    try {
+      await diagrams.delete(filter);
+      const { canvas } = await openDiagram(page);
+      await canvas.dragTo(canvas, {
+        targetPosition: { x: 100, y: 100 },
+        steps: 5,
+      });
+      await expect
+        .poll(() => diagrams.findOne(filter))
+        .toMatchObject({
+          positions: {
+            parent: { x: expect.any(Number), y: expect.any(Number) },
+          },
+          transform: { scale: 1 },
+        });
+
+      await page.getByTestId("SchemaGraph.TopControls.resetLayout").click();
+      await page.getByTestId("Btn.ClickConfirmation.Confirm").click();
+      await expect
+        .poll(() => diagrams.findOne(filter))
+        .toEqual({
+          ...filter,
+          positions: null,
+          transform: null,
+        });
+    } finally {
+      await diagrams.upsert(filter, schemaDiagram);
+      admin.disconnect();
+    }
+  });
+
   for (const { key } of users) {
     test(`Filtering columns preserves composite keys, distinct branches and self-links for ${key}`, async ({
       page,
     }) => {
       const { getShapes } = await openDiagram(page, key);
+      await expect(
+        page.getByTestId("SchemaGraph.TopControls.resetLayout"),
+      ).toHaveCount(key === "admin" ? 1 : 0);
       const hasNotes = async () =>
         (await getShapes()).some(
           (s) =>
@@ -248,7 +289,7 @@ test.describe("Schema graph", () => {
     const readDiagram = () => canvas.evaluate(readTableHeader, parentLabel);
 
     /* Wait for the opening animation to reach the saved positions. */
-    const positions = diagramLayout.table_schema_positions;
+    const { positions } = schemaDiagram;
     await expect
       .poll(async () => (await readDiagram()).spacing)
       .toBe(positions.child.x - positions.parent.x);
@@ -307,11 +348,15 @@ test.describe("Schema graph", () => {
     expect((await readLongTitle()).insideCanvas).toBe(true);
 
     const { db } = await deployment.connectStateAs("admin");
-    const saved = await db.database_configs!.findOne(
-      { db_name: deployment.projectDatabaseName },
-      { select: getKeys(diagramLayout) },
+    const saved = await db.schema_diagrams!.findOne(
+      {
+        $existsJoined: {
+          database_configs: { db_name: deployment.projectDatabaseName },
+        },
+      },
+      { select: getKeys(schemaDiagram) },
     );
-    expect(saved).toEqual(diagramLayout);
+    expect(saved).toEqual(schemaDiagram);
   });
 });
 

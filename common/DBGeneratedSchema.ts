@@ -2,6 +2,7 @@
 
 export type DBGeneratedSchema = {
   access_control: {
+    primaryKey: ["id"];
     columns: {
       created?: null | string;
       database_id: number;
@@ -17,6 +18,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_connections":["access_control_id"],"access_control_llm_credentials":["access_control_id"],"access_control_llm_prompts":["access_control_id"],"access_control_mcp_tools":["access_control_id"],"access_control_methods":["access_control_id"],"access_control_user_types":["access_control_id"]};
   };
   access_control_connections: {
+    primaryKey: [];
     columns: {
       access_control_id: number;
       connection_id: string;
@@ -24,6 +26,7 @@ export type DBGeneratedSchema = {
     
   };
   access_control_llm_credentials: {
+    primaryKey: ["access_control_id","credential_id"];
     columns: {
       access_control_id: number;
       credential_id: number;
@@ -31,6 +34,7 @@ export type DBGeneratedSchema = {
     
   };
   access_control_llm_prompts: {
+    primaryKey: ["access_control_id","prompt_id"];
     columns: {
       access_control_id: number;
       prompt_id: number;
@@ -38,6 +42,7 @@ export type DBGeneratedSchema = {
     
   };
   access_control_mcp_tools: {
+    primaryKey: [];
     columns: {
       access_control_id: number;
       server_config_id?: null | number;
@@ -47,6 +52,7 @@ export type DBGeneratedSchema = {
     
   };
   access_control_methods: {
+    primaryKey: ["published_method_id","access_control_id"];
     columns: {
       access_control_id: number;
       published_method_id: number;
@@ -54,6 +60,7 @@ export type DBGeneratedSchema = {
     
   };
   access_control_user_types: {
+    primaryKey: [];
     columns: {
       access_control_id: number;
       user_type: "admin" | "public" | "default" | "connection_admin"
@@ -61,6 +68,7 @@ export type DBGeneratedSchema = {
     
   };
   agentic_workflow_runs: {
+    primaryKey: ["id"];
     columns: {
       created?: string;
       definition?: null | string;
@@ -79,6 +87,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"llm_chats":["parent_agentic_workflow_run_id"]};
   };
   agentic_workflows: {
+    primaryKey: ["id"];
     columns: {
       connection_id?: null | string;
       created?: string;
@@ -117,6 +126,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"agentic_workflow_runs":["workflow_id"]};
   };
   alert_viewed_by: {
+    primaryKey: ["id"];
     columns: {
       alert_id?: null | number | string;
       id?: number | string;
@@ -126,6 +136,7 @@ export type DBGeneratedSchema = {
     
   };
   alerts: {
+    primaryKey: ["id"];
     columns: {
       connection_id?: null | string;
       created?: null | string;
@@ -145,6 +156,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"alert_viewed_by":["alert_id"]};
   };
   backups: {
+    primaryKey: ["id"];
     columns: {
       connection_details?: string;
       connection_id?: null | string;
@@ -184,6 +196,7 @@ export type DBGeneratedSchema = {
     
   };
   connections: {
+    primaryKey: ["id"];
     columns: {
       config?: null | {    enabled: boolean;   path: string;  };
       created?: null | string;
@@ -226,6 +239,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_connections":["connection_id"],"agentic_workflows":["connection_id"],"alerts":["connection_id"],"backups":["connection_id"],"llm_chats":["connection_id"],"mcp_tool_approval_requests":["connection_id"],"published_methods":["connection_id"],"services":["connection_id"],"workspaces":["connection_id"]};
   };
   credential_types: {
+    primaryKey: ["id"];
     columns: {
       description?: null | string;
       id: "AWS" | "Cloudflare"
@@ -233,6 +247,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"credentials":["type"]};
   };
   credentials: {
+    primaryKey: ["id"];
     columns: {
       bucket?: null | string;
       endpoint_url?: string;
@@ -247,6 +262,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"backups":["credential_id"]};
   };
   database_config_logs: {
+    primaryKey: ["id"];
     columns: {
       id?: number;
       on_mount_logs?: null | string;
@@ -256,6 +272,7 @@ export type DBGeneratedSchema = {
     
   };
   database_configs: {
+    primaryKey: ["id"];
     columns: {
       allowed_ips?: string[];
       allowed_ips_enabled?: boolean;
@@ -264,7 +281,7 @@ export type DBGeneratedSchema = {
  |  {  emailLoginType: "withPassword";  enabled?: boolean;  allowInvites?: boolean;  minPasswordLength?: number;  smtp: |  {  type: "smtp";  host: string;  port: number;  secure?: boolean;  rejectUnauthorized?: boolean;  user: string;  pass: string; } |  {  type: "aws-ses";  region: string;  accessKeyId: string;  secretAccessKey: string;  sendingRate?: number; };  emailTemplate: {  from: string;  subject: string;  body: string; };  emailConfirmationEnabled?: boolean; };   google?: {  enabled?: boolean;  clientID: string;  clientSecret: string;  authOpts?: {  scope: ("profile" | "email" | "calendar" | "calendar.readonly" | "calendar.events" | "calendar.events.readonly")[]; }; };   github?: {  enabled?: boolean;  clientID: string;  clientSecret: string;  authOpts?: {  scope: ("read:user" | "user:email")[]; }; };   microsoft?: {  enabled?: boolean;  clientID: string;  clientSecret: string;  authOpts?: {  prompt: "login" | "none" | "consent" | "select_account" | "create";  scope: ("openid" | "profile" | "email" | "offline_access" | "User.Read" | "User.ReadBasic.All" | "User.Read.All")[]; }; };   facebook?: {  enabled?: boolean;  clientID: string;  clientSecret: string;  authOpts?: {  scope: ("email" | "public_profile" | "user_birthday" | "user_friends" | "user_gender" | "user_hometown")[]; }; };   customOAuth?: {  enabled?: boolean;  clientID: string;  clientSecret: string;  displayName: string;  displayIconPath?: string;  authorizationURL: string;  tokenURL: string;  authOpts?: {  scope: string[]; }; };  };
       backups_config?: null | {    enabled?: boolean;   cloudConfig: null |  {  credential_id?: null | number; };   frequency: "daily" | "monthly" | "weekly" | "hourly";   hour?: number;   dayOfWeek?: number;   dayOfMonth?: number;   keepLast?: number;   err?: null | string;   dump_options: |  {  command: "pg_dumpall";  clean: boolean;  dataOnly?: boolean;  globalsOnly?: boolean;  rolesOnly?: boolean;  schemaOnly?: boolean;  ifExists?: boolean;  encoding?: string;  keepLogs?: boolean; }
  |  {  command: "pg_dump";  format: "p" | "t" | "c";  dataOnly?: boolean;  clean?: boolean;  create?: boolean;  encoding?: string;  numberOfJobs?: number;  noOwner?: boolean;  compressionLevel?: number;  ifExists?: boolean;  keepLogs?: boolean;  excludeSchema?: string;  schemaOnly?: boolean; };  };
-      config_sync?: null | {    configPath: string;   type: "sample-schema" | "cli";   toggleableProperties: Partial<Record<"tableConfig" | "functions" | "onMount", 1>>;   lastSynced: string;  };
+      config_sync?: null | {    configPath: string;   type: "sample-schema" | "cli";   managedLoginFields?: ("auth_providers" | "login_rate_limit" | "login_rate_limit_enabled")[];   toggleableProperties: Partial<Record<"tableConfig" | "functions" | "onMount", 1>>;   lastSynced: string;  };
       cookie_options?: null | {    secure?: boolean;   sameSite?: "lax" | "strict" | "none";  };
       cors?: null | {    allowedOrigins: string[];   credentialsAllowed?: boolean;   methods?: ("GET" | "POST" | "PUT" | "DELETE" | "PATCH" | "OPTIONS" | "HEAD")[];   allowedHeaders?: ("Content-Type" | "Authorization" | "X-Requested-With" | "Accept" | "Origin" | "Access-Control-Allow-Origin")[];  };
       cors_csp_devmode_enabled?: boolean;
@@ -289,14 +306,13 @@ export type DBGeneratedSchema = {
  |  {  columns: Record<string,  | string |  {  hint?: string;  nullable?: boolean;  isText?: boolean;  trimmed?: boolean;  defaultValue?: any; } |  {  jsonbSchema: |  {  type: "string" | "number" | "boolean" | "Date" | "time" | "timestamp" | "string[]" | "number[]" | "boolean[]" | "Date[]" | "time[]" | "timestamp[]";  optional?: boolean;  description?: string; } |  {  type: "RowLookup" | "RowLookup[]" | "ValueLookup" | "ValueLookup[]" | "TableLookup" | "TableLookup[]" | "ColumnLookup" | "ColumnLookup[]";  optional?: boolean;  description?: string; } |  {  type: "object";  optional?: boolean;  description?: string; }; }>; }>
       table_config_ts?: null | string;
       table_config_ts_disabled?: null | boolean;
-      table_schema_positions?: null | Partial<Record<string,  {  x: number;  y: number; }>>
-      table_schema_transform?: null | {    translate: {  x: number;  y: number; };   scale: number;  };
       tableConfig?: null | any;
       trust_proxy?: boolean;
     };
-    referencedBy: {"access_control":["database_id"],"alerts":["database_config_id"],"connections":["db_name","db_host","db_port"],"database_config_logs":["id"],"stats":["database_id"]};
+    referencedBy: {"access_control":["database_id"],"alerts":["database_config_id"],"connections":["db_name","db_host","db_port"],"database_config_logs":["id"],"schema_diagrams":["database_id"],"stats":["database_id"]};
   };
   docker_containers: {
+    primaryKey: ["id"];
     columns: {
       chat_id: number;
       configuration: {    reason?: string;   files: Partial<Record<string, string>>;   userInputValue?: Record<string, unknown>;   timeout?: number;   networkMode?: "none" | "bridge" | "bridge-internal" | "host";   environment?: Partial<Record<string, string>>;   memory?: string;   cpus?: string;   readOnly?: boolean;   userInput?: Record<string, 
@@ -330,6 +346,7 @@ export type DBGeneratedSchema = {
     
   };
   global_settings: {
+    primaryKey: ["id"];
     columns: {
       id?: number;
       mcp_servers_disabled?: boolean;
@@ -340,6 +357,7 @@ export type DBGeneratedSchema = {
     
   };
   links: {
+    primaryKey: ["id"];
     columns: {
       closed?: null | boolean;
       created?: null | string;
@@ -360,6 +378,7 @@ export type DBGeneratedSchema = {
     
   };
   llm_chats: {
+    primaryKey: ["id"];
     columns: {
       agent_info?: 
        | null
@@ -404,6 +423,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"docker_containers":["chat_id"],"llm_chats":["parent_chat_id"],"llm_chats_allowed_functions":["chat_id","connection_id"],"llm_chats_allowed_mcp_tools":["chat_id"],"llm_messages":["chat_id"],"mcp_server_tool_calls":["chat_id"],"mcp_tool_approval_requests":["chat_id"]};
   };
   llm_chats_allowed_functions: {
+    primaryKey: [];
     columns: {
       auto_approve?: null | boolean;
       chat_id: number;
@@ -413,6 +433,7 @@ export type DBGeneratedSchema = {
     
   };
   llm_chats_allowed_mcp_tools: {
+    primaryKey: [];
     columns: {
       auto_approve?: null | boolean;
       chat_id: number;
@@ -423,6 +444,7 @@ export type DBGeneratedSchema = {
     
   };
   llm_credentials: {
+    primaryKey: ["id"];
     columns: {
       api_key?: string;
       created?: null | string;
@@ -438,6 +460,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_llm_credentials":["credential_id"]};
   };
   llm_messages: {
+    primaryKey: ["id"];
     columns: {
       chat_id: number;
       cost?: number | string;
@@ -457,6 +480,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"mcp_tool_approval_requests":["message_id"]};
   };
   llm_models: {
+    primaryKey: ["id"];
     columns: {
       agent_suitability_rank?: null | number;
       architecture?: null | {    modality?: string;   input_modalities: string[];   output_modalities: string[];   tokenizer: string;   instruct_type: | null
@@ -479,6 +503,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"llm_chats":["model"],"llm_messages":["llm_model_id"]};
   };
   llm_prompts: {
+    primaryKey: ["id"];
     columns: {
       created?: null | string;
       description?: null | string;
@@ -492,6 +517,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_llm_prompts":["prompt_id"],"llm_chats":["llm_prompt_id"]};
   };
   llm_providers: {
+    primaryKey: ["id"];
     columns: {
       api_docs_url?: null | string;
       api_pricing_url?: null | string;
@@ -505,6 +531,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"llm_credentials":["provider_id"],"llm_models":["provider_id"]};
   };
   llm_usage: {
+    primaryKey: ["message_id"];
     columns: {
       charged_at?: string;
       cost_usd?: null | number | string;
@@ -515,6 +542,7 @@ export type DBGeneratedSchema = {
     
   };
   login_attempts: {
+    primaryKey: ["id"];
     columns: {
       auth_provider?: null | string;
       auth_type: "session-id" | "registration" | "email-confirmation" | "magic-link-registration" | "magic-link" | "otp-code" | "login" | "oauth"
@@ -534,6 +562,7 @@ export type DBGeneratedSchema = {
     
   };
   logs: {
+    primaryKey: ["id"];
     columns: {
       command?: null | string;
       connection_id?: null | string;
@@ -552,6 +581,7 @@ export type DBGeneratedSchema = {
     
   };
   magic_links: {
+    primaryKey: ["id"];
     columns: {
       expires: number | string;
       id?: string;
@@ -563,6 +593,7 @@ export type DBGeneratedSchema = {
     
   };
   mcp_server_configs: {
+    primaryKey: ["id"];
     columns: {
       config: 
        |  {  type: "OAuth";  scopes: string[];  savePngIcon: boolean;  auth: |  {  mode: "none" | "dcr"; } |  {  mode: "cimd";  clientMetadataUrl: string; } |  {  mode: "bearer";  bearerToken: string; } |  {  mode: "authorization_code";  clientId: string;  clientSecret: string; } |  {  mode: "client_credentials";  clientId: string;  clientSecret: string;  tokenEndpoint: string; }; }
@@ -586,6 +617,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_mcp_tools":["server_name","server_config_id"],"llm_chats_allowed_mcp_tools":["server_name","server_config_id"],"mcp_server_tool_calls":["mcp_server_name","mcp_server_config_id"],"mcp_tool_approval_requests":["server_config_id"]};
   };
   mcp_server_logs: {
+    primaryKey: ["id"];
     columns: {
       error?: null | string;
       id?: number;
@@ -598,6 +630,7 @@ export type DBGeneratedSchema = {
     
   };
   mcp_server_tool_calls: {
+    primaryKey: ["id"];
     columns: {
       called_at?: string;
       chat_id?: null | number;
@@ -617,6 +650,7 @@ export type DBGeneratedSchema = {
     
   };
   mcp_server_tools: {
+    primaryKey: ["name","server_name"];
     columns: {
       annotations?: null | {    title?: string;   readOnlyHint?: boolean;   openWorldHint?: boolean;   idempotentHint?: boolean;   destructiveHint?: boolean;  };
       description: string;
@@ -631,6 +665,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_mcp_tools":["server_name","tool_name"],"llm_chats_allowed_mcp_tools":["server_name","tool_name"],"mcp_server_tool_calls":["mcp_server_name","mcp_tool_name"],"mcp_tool_approval_requests":["server_name","tool_name"]};
   };
   mcp_servers: {
+    primaryKey: ["name"];
     columns: {
       args?: null | string[];
       capabilities?: null | {    experimental?: Record<string, any>;   logging?: Record<string, any>;   completions?: Record<string, any>;   prompts?: {  listChanged?: boolean; };   resources?: {  subscribe?: boolean;  listChanged?: boolean; };   tools?: {  listChanged?: boolean; };   tasks?: {  list?: Record<string, any>;  cancel?: Record<string, any>;  requests?: {  tools?: {  call?: Record<string, any>; }; }; };   extensions?: Record<string,  Record<string, any>>;  };
@@ -661,6 +696,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"llm_chats_allowed_mcp_tools":["server_name"],"mcp_server_configs":["server_name"],"mcp_server_logs":["server_name"],"mcp_server_tool_calls":["mcp_server_name"],"mcp_server_tools":["server_name"]};
   };
   mcp_tool_approval_requests: {
+    primaryKey: ["id"];
     columns: {
       chat_id: number;
       connection_id?: null | string;
@@ -682,6 +718,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"mcp_server_tool_calls":["mcp_tool_approval_requests_id"]};
   };
   published_methods: {
+    primaryKey: ["id"];
     columns: {
       arguments?:  ( 
  |  {  name: string;  type: "any" | "string" | "number" | "boolean" | "Date" | "time" | "timestamp" | "string[]" | "number[]" | "boolean[]" | "Date[]" | "time[]" | "timestamp[]";  defaultValue?: string;  optional?: boolean;  allowedValues?: string[]; }
@@ -698,7 +735,17 @@ export type DBGeneratedSchema = {
     };
     referencedBy: {"access_control_methods":["published_method_id"],"llm_chats_allowed_functions":["server_function_id","connection_id"]};
   };
+  schema_diagrams: {
+    primaryKey: ["database_id"];
+    columns: {
+      database_id: number;
+      positions?: null | Partial<Record<string,  {  x: number;  y: number; }>>
+      transform?: null | {    translate: {  x: number;  y: number; };   scale: number;  };
+    };
+
+  };
   schema_version: {
+    primaryKey: ["id"];
     columns: {
       id: number | string;
       table_config: any;
@@ -706,6 +753,7 @@ export type DBGeneratedSchema = {
     
   };
   services: {
+    primaryKey: ["name"];
     columns: {
       build_hash?: null | string;
       configs?: null | Record<string,  {  label: string;  description: string;  defaultOption: string;  options: Record<string,  {  label?: string;  env: Record<string, string>; }>; }>
@@ -723,12 +771,14 @@ export type DBGeneratedSchema = {
     
   };
   session_types: {
+    primaryKey: ["id"];
     columns: {
       id: "web" | "api_token" | "mobile"
     };
     referencedBy: {"sessions":["type"]};
   };
   sessions: {
+    primaryKey: ["id_num"];
     columns: {
       active?: null | boolean;
       created?: null | string;
@@ -750,6 +800,7 @@ export type DBGeneratedSchema = {
     
   };
   stats: {
+    primaryKey: ["database_id","pid"];
     columns: {
       application_name?: null | string;
       backend_start?: null | string;
@@ -785,12 +836,14 @@ export type DBGeneratedSchema = {
     
   };
   user_statuses: {
+    primaryKey: ["id"];
     columns: {
       id: "active" | "disabled" | "public" | "pending"
     };
     referencedBy: {"users":["status"]};
   };
   user_types: {
+    primaryKey: ["id"];
     columns: {
       description?: null | string;
       id: "admin" | "public" | "default" | "connection_admin"
@@ -798,6 +851,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"access_control_user_types":["user_type"],"database_configs":["auth_created_user_type"],"users":["type"]};
   };
   users: {
+    primaryKey: ["id"];
     columns: {
       "2fa"?: null | {    secret: string;   recoveryCode: string;   enabled: boolean;  };
       auth_provider?: null | string;
@@ -825,6 +879,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"agentic_workflow_runs":["user_id"],"agentic_workflows":["user_id"],"alert_viewed_by":["user_id"],"alerts":["user_id"],"connections":["user_id"],"credentials":["user_id"],"docker_containers":["user_id"],"links":["user_id"],"llm_chats":["user_id"],"llm_credentials":["user_id"],"llm_messages":["user_id"],"llm_prompts":["user_id"],"llm_usage":["user_id"],"magic_links":["user_id"],"mcp_server_tool_calls":["user_id"],"mcp_tool_approval_requests":["user_id"],"sessions":["user_id"],"windows":["user_id"],"workspaces":["user_id"]};
   };
   windows: {
+    primaryKey: ["id"];
     columns: {
       closed?: null | boolean;
       columns?: null | any;
@@ -858,6 +913,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"links":["w1_id","w2_id"],"windows":["parent_window_id"]};
   };
   workspace_layout_modes: {
+    primaryKey: ["id"];
     columns: {
       description?: null | string;
       en?: null | string;
@@ -866,6 +922,7 @@ export type DBGeneratedSchema = {
     referencedBy: {"workspaces":["layout_mode"]};
   };
   workspaces: {
+    primaryKey: ["id"];
     columns: {
       active_row?: null | any;
       connection_id: string;
@@ -918,7 +975,7 @@ export type DBSchemaForInsert = {
 
 
 
-export type GeneratedFunctionSchema = { 
+export type GeneratedFunctionSchema = {
   "approveToolUse": (args: {    id: number;   response: "approve" | "deny" | "auto-approve";   schema: string;  }) => Promise<void>;
   "askLLM": (args: {    connectionId: string;   schema: string;   chatId: number;   type: "new-message" | "tool-use-result" | "tool-use-result-confirmation";   userMessage: ( 
  |  {  type: "text";  text: string;  reasoning?: string; } & { "fileName"?: never; "mimeType"?: never; "source"?: never; "id"?: never; "name"?: never; "input"?: never; "tool_use_id"?: never; "tool_name"?: never; "content"?: never; "is_error"?: never }
@@ -951,7 +1008,7 @@ export type GeneratedFunctionSchema = {
   "glob": (args: {    pattern?: string;   cwd?: string;   timeout?: number;  }) => Promise<{ pattern: string; path: string; result: Array<{ path: string; name: string; type: string; size: (undefined | number); lastModified: (undefined | number); created: (undefined | number) }>; timedOut: boolean }>;
   "disablePasswordless": (args: {    username: string;   password: string;   origin: string;  }) => Promise<void>;
   "getConnectionDBTypes": (args: {    conId?: string;  }) => Promise<string>;
-  "runSql": (args: {    connectionId: string;   query: string;   mode?: "default" | "readOnly";   args?: any;  }) => Promise<{ command: string; fields: Array<{ tsDataType: ("string" | "number" | "boolean" | "any" | "string[]" | "number[]" | "boolean[]" | "Uint8Array" | "any[]"); dataType: ("name" | "timestamp" | "json" | "text" | "time" | "date" | "path" | "line" | "bpchar" | "char" | "varchar" | "citext" | "uuid" | "timetz" | "interval" | "cidr" | "inet" | "macaddr" | "macaddr8" | "int4range" | "int8range" | "numrange" | "tsvector" | "int2" | "int4" | "float4" | "float8" | "oid" | "int8" | "numeric" | "money" | "point" | "lseg" | "box" | "polygon" | "circle" | "jsonb" | "bool" | "timestamptz" | "geometry" | "geography" | "bytea"); udt_name: ("name" | "timestamp" | "json" | "text" | "time" | "date" | "path" | "line" | "bpchar" | "char" | "varchar" | "citext" | "uuid" | "timetz" | "interval" | "cidr" | "inet" | "macaddr" | "macaddr8" | "int4range" | "int8range" | "numrange" | "tsvector" | "int2" | "int4" | "float4" | "float8" | "oid" | "int8" | "numeric" | "money" | "point" | "lseg" | "box" | "polygon" | "circle" | "jsonb" | "bool" | "timestamptz" | "geometry" | "geography" | "bytea"); tableName: (undefined | string); tableSchema: (undefined | string); columnName: (undefined | string); name: string; oid: number; dataTypeID: number; tableID: number; columnID: number; dataTypeSize: number; dataTypeModifier: number; format: string }>; rowCount: number; rows: Array<unknown>; duration: (undefined | number) }>;
+  "runSql": (args: {    connectionId: string;   query: string;   mode?: "default" | "readOnly";   args?: any;  }) => Promise<{ command: string; fields: Array<{ tsDataType: ("string" | "number" | "boolean" | "any" | "string[]" | "number[]" | "boolean[]" | "Uint8Array" | "any[]"); dataType: ("name" | "timestamp" | "json" | "text" | "time" | "date" | "path" | "line" | "bpchar" | "char" | "varchar" | "citext" | "uuid" | "timetz" | "interval" | "cidr" | "inet" | "macaddr" | "macaddr8" | "int4range" | "int8range" | "numrange" | "tsvector" | "int8" | "numeric" | "money" | "timestamptz" | "point" | "lseg" | "box" | "polygon" | "circle" | "geometry" | "geography" | "int2" | "int4" | "float4" | "float8" | "oid" | "bool" | "jsonb" | "_name" | "_text" | "_time" | "_timestamp" | "_path" | "_bpchar" | "_char" | "_varchar" | "_citext" | "_uuid" | "_timetz" | "_interval" | "_cidr" | "_inet" | "_macaddr" | "_macaddr8" | "_int4range" | "_int8range" | "_numrange" | "_tsvector" | "_int8" | "_numeric" | "_money" | "_date" | "_timestamptz" | "_point" | "_line" | "_lseg" | "_box" | "_polygon" | "_circle" | "_geometry" | "_geography" | "_int2" | "_int4" | "_float4" | "_float8" | "_oid" | "_bool" | "bytea" | "_jsonb" | "_json"); udt_name: ("name" | "timestamp" | "json" | "text" | "time" | "date" | "path" | "line" | "bpchar" | "char" | "varchar" | "citext" | "uuid" | "timetz" | "interval" | "cidr" | "inet" | "macaddr" | "macaddr8" | "int4range" | "int8range" | "numrange" | "tsvector" | "int8" | "numeric" | "money" | "timestamptz" | "point" | "lseg" | "box" | "polygon" | "circle" | "geometry" | "geography" | "int2" | "int4" | "float4" | "float8" | "oid" | "bool" | "jsonb" | "_name" | "_text" | "_time" | "_timestamp" | "_path" | "_bpchar" | "_char" | "_varchar" | "_citext" | "_uuid" | "_timetz" | "_interval" | "_cidr" | "_inet" | "_macaddr" | "_macaddr8" | "_int4range" | "_int8range" | "_numrange" | "_tsvector" | "_int8" | "_numeric" | "_money" | "_date" | "_timestamptz" | "_point" | "_line" | "_lseg" | "_box" | "_polygon" | "_circle" | "_geometry" | "_geography" | "_int2" | "_int4" | "_float4" | "_float8" | "_oid" | "_bool" | "bytea" | "_jsonb" | "_json"); tableName: (undefined | string); tableSchema: (undefined | string); columnName: (undefined | string); name: string; oid: number; dataTypeID: number; tableID: number; columnID: number; dataTypeSize: number; dataTypeModifier: number; format: string }>; rowCount: number; rows: Array<unknown>; duration: (undefined | number) }>;
   "runConnectionQuery": (args: {    conId: string;   query: string;   args?: any;  }) => Promise<Array<{ [key: string]: any }>>;
   "getMyIP": () => Promise<{ isAllowed: (undefined | null | false | true); ip: (undefined | string); ip_address: string; ip_address_remote: (undefined | string); x_real_ip: (undefined | string) }>;
   "getConnectedIds": () => Promise<Array<string>>;
@@ -963,7 +1020,7 @@ export type GeneratedFunctionSchema = {
   "testDBConnection": (args: {    connection: Record<string, unknown>;  }) => Promise<{ prostglesSchemaVersion: (undefined | string); connectionInfo: { ssl: (false | true | { rejectUnauthorized?: (undefined | false | true); key?: (undefined | string | ArrayBuffer | Uint8Array | Array<(object | ArrayBuffer | Uint8Array)>); ca?: (undefined | string | ArrayBuffer | Uint8Array | Array<(string | ArrayBuffer | Uint8Array)>); pfx?: (undefined | string | ArrayBuffer | Uint8Array | Array<(string | object | ArrayBuffer | Uint8Array)>); cert?: (undefined | string | ArrayBuffer | Uint8Array | Array<(string | ArrayBuffer | Uint8Array)>); passphrase?: (undefined | string); secureOptions?: (undefined | number); NPNProtocols?: (undefined | Array<string> | Uint8Array<(ArrayBuffer | SharedArrayBuffer)> | ArrayBuffer | Uint8Array | Array<ArrayBuffer | Uint8Array> | Array<Uint8Array<(ArrayBuffer | SharedArrayBuffer)>>) }); application_name: string; host: string; port: number; user: string; database: string; password: string; connectionTimeoutMillis?: (undefined | number) }; canCreateDb: (undefined | false | true); isSSLModeFallBack?: (undefined | false | true) }>;
   "validateConnection": (args: {    connection: any;  }) => Promise<{ validatedConnection: any }>;
   "getInstalledPsqlVersions": () => Promise<(undefined | ({ os: ("" | "Windows" | "Linux" | "Mac"); filePath: string } & { pg_dump: (undefined | string); pg_restore: (undefined | string); psql: (undefined | string); docker: (undefined | string) }))>;
-  "createConnection": (args: {    connection: Record<string, any>;   origin: string;   sampleSchemaName?: string;  }) => Promise<{ connection: Required<DBSchemaForInsert["connections"]>; database_config: { allowed_ips: Array<string>; allowed_ips_enabled: boolean; auth_created_user_type: (null | "admin" | "public" | "default" | "connection_admin"); auth_providers: DBSchema["database_configs"]["auth_providers"]; backups_config: DBSchema["database_configs"]["backups_config"]; config_sync: DBSchema["database_configs"]["config_sync"]; cookie_options: DBSchema["database_configs"]["cookie_options"]; cors: DBSchema["database_configs"]["cors"]; cors_csp_devmode_enabled: boolean; csp: DBSchema["database_configs"]["csp"]; csp_add_defaults_enabled: boolean; db_host: string; db_name: string; db_port: number; enable_logs: boolean; file_table_config: DBSchema["database_configs"]["file_table_config"]; id: number; login_rate_limit: DBSchema["database_configs"]["login_rate_limit"]; login_rate_limit_enabled: boolean; magic_link_validity_days: number; pass_process_env_vars_to_server_side_functions: boolean; rest_api_enabled: (null | false | true); session_max_age_days: number; sync_users: (null | false | true); table_config: DBSchema["database_configs"]["table_config"]; table_config_ts: (null | string); table_config_ts_disabled: (null | false | true); table_schema_positions: DBSchema["database_configs"]["table_schema_positions"]; table_schema_transform: DBSchema["database_configs"]["table_schema_transform"]; tableConfig: any; trust_proxy: boolean } }>;
+  "createConnection": (args: {    connection: Record<string, any>;   origin: string;   sampleSchemaName?: string;  }) => Promise<{ connection: Required<DBSchemaForInsert["connections"]>; database_config: { allowed_ips: Array<string>; allowed_ips_enabled: boolean; auth_created_user_type: (null | "admin" | "public" | "default" | "connection_admin"); auth_providers: DBSchema["database_configs"]["auth_providers"]; backups_config: DBSchema["database_configs"]["backups_config"]; config_sync: DBSchema["database_configs"]["config_sync"]; cookie_options: DBSchema["database_configs"]["cookie_options"]; cors: DBSchema["database_configs"]["cors"]; cors_csp_devmode_enabled: boolean; csp: DBSchema["database_configs"]["csp"]; csp_add_defaults_enabled: boolean; db_host: string; db_name: string; db_port: number; enable_logs: boolean; file_table_config: DBSchema["database_configs"]["file_table_config"]; id: number; login_rate_limit: DBSchema["database_configs"]["login_rate_limit"]; login_rate_limit_enabled: boolean; magic_link_validity_days: number; pass_process_env_vars_to_server_side_functions: boolean; rest_api_enabled: (null | false | true); session_max_age_days: number; sync_users: (null | false | true); table_config: DBSchema["database_configs"]["table_config"]; table_config_ts: (null | string); table_config_ts_disabled: (null | false | true); tableConfig: any; trust_proxy: boolean } }>;
   "syncSchema": (args: {    connectionId: string;   configPath: string;   setupTemplate?: boolean;  }) => Promise<void>;
   "findSchemaConfigSource": (args: {    connectionId: string;   tableNames: string[];   functionNames: string[];  }) => Promise<Array<{ fileName: string; startLineNumber: number; endLineNumber: number; type: ("function" | "tableConfig" | "tableHooks" | "tableOptions"); name: string }>>;
   "fetchModels": () => Promise<void>;
@@ -981,7 +1038,7 @@ export type GeneratedFunctionSchema = {
  |  {  type: "end";  streamId: string; } & { "fileName"?: never; "connectionId"?: never; "sizeBytes"?: never; "restoreOptions"?: never; "chunk"?: never };  }) => Promise<(undefined | string)>;
   "setFileStorage": (args: {    connId: string;   tableConfig?: {  fileTable?: string;  storageType: |  {  type: "local"; } & { "credential_id"?: never } |  {  type: "S3";  credential_id: number; };  referencedTables?: Record<string, any>;  delayedDelete?: {  deleteAfterNDays: number;  checkIntervalHours?: number; };  annotationsTable?: string;  extractText?: boolean;  extractTextOptions?: {  from_formats?: ("docx" | "pptx" | "html" | "image" | "pdf" | "asciidoc" | "md" | "csv" | "xlsx" | "xml_uspto" | "xml_jats" | "xml_xbrl" | "mets_gbs" | "json_docling" | "audio" | "vtt" | "latex")[];  image_export_mode?: "placeholder" | "embedded" | "referenced";  page_range?: [number, number];  do_ocr?: boolean;  force_ocr?: boolean;  ocr_engine?: "auto" | "easyocr" | "ocrmac" | "rapidocr" | "tesserocr" | "tesseract";  ocr_lang?: string[];  document_timeout?: number;  pdf_backend?: "pypdfium2" | "docling_parse" | "dlparse_v1" | "dlparse_v2" | "dlparse_v4";  table_mode?: "fast" | "accurate";  do_table_structure?: boolean;  include_images?: boolean;  md_page_break_placeholder?: string;  images_scale?: number; };  versioning?: {  tableName?: string;  maxVersions?: number; }; };   opts?: {  keepS3Data?: boolean;  keepFileTable?: boolean; };  }) => Promise<void>;
   "getStatus": (args: {    connId: string;  }) => Promise<{ queries: Array<{ datid: (null | number); datname: (null | string); pid: number; usesysid: (null | number); usename: (null | string); application_name: string; client_addr: (null | string); client_hostname: (null | string); client_port: (null | number); backend_start: string; xact_start: (null | string); query_start: (null | string); state_change: (null | string); wait_event_type: (null | string); wait_event: (null | string); state: (null | string); backend_xid: any; backend_xmin: any; query: string; backend_type: string; blocked_by: Array<number>; running_time: { [key: string]: any } }>; topQueries: Array<{ [key: string]: any }>; blockedQueries: Array<{ [key: string]: any }>; connections: Array<{ datid: number; datname: string; numbackends: number; xact_commit: number; xact_rollback: number; blks_read: number; blks_hit: number; tup_returned: number; tup_fetched: number; tup_inserted: number; tup_updated: number; tup_deleted: number; conflicts: number; temp_files: number; temp_bytes: number; deadlocks: number; checksum_failures: (null | number); checksum_last_failure: (null | string); blk_read_time: number; blk_write_time: number; stats_reset: string }>; maxConnections: number; noBash: boolean; getPidStatsErrors: { [key: string]: any }; serverStatus?: (undefined | { clock_ticks: number; total_memoryKb: number; free_memoryKb: number; uptimeSeconds: number; cpu_model: string; cpu_cores_mhz: string; cpu_mhz: string; disk_space: string; memAvailable: number; ioInfo?: (undefined | Array<{ majorNumber: number; minorNumber: number; deviceName: string; readsCompletedSuccessfully: number; readsMerged: number; sectorsRead: number; timeSpentReadingMs: number; writesCompleted: number; writesMerged: number; sectorsWritten: number; timeSpentWritingMs: number; IOsCurrentlyInProgress: number; timeSpentDoingIOms: number; weightedTimeSpentDoingIOms: number }>) }) }>;
-  "getSampleSchemas": () => Promise<Array<(({ name: string; path: string } & { type: "sql"; file: string }) | ({ name: string; path: string } & { type: "dir"; tableConfigTs: string; onMountTs: string; onInitSQL: string; workspaceConfig: (undefined | { workspaces: Array<DBSchemaForInsert["workspaces"]> }); connection: (undefined | Pick<DBSchema["connections"], ("info" | "db_schema_filter" | "table_options")>); databaseConfig: (undefined | Pick<DBSchema["database_configs"], ("table_schema_positions" | "table_schema_transform")>) }))>>;
+  "getSampleSchemas": () => Promise<Array<(({ name: string; path: string } & { type: "sql"; file: string }) | ({ name: string; path: string } & { type: "dir"; tableConfigTs: string; onMountTs: string; onInitSQL: string; workspaceConfig: (undefined | { workspaces: Array<DBSchemaForInsert["workspaces"]> }); connection: (undefined | Pick<DBSchema["connections"], ("info" | "db_schema_filter" | "table_options")>) }))>>;
   "getCompiledTS": (args: {    ts: string;  }) => Promise<string>;
   "killPID": (args: {    connId: string;   id_query_hash: string;   type?: "cancel" | "terminate";  }) => Promise<Array<any>>;
   "setOnMount": (args: {    connId: string;   changes: {  on_mount_ts_disabled?: boolean; };  }) => Promise<void>;

@@ -2,18 +2,26 @@ import { envNames } from "@common/envNames";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Client, escapeIdentifier } from "pg";
+import { createProjectDatabase } from "../cli/createProjectDatabase";
 import { getCliDatabaseConfig } from "../cli/getCliDatabaseConfig";
 import { startTemporaryDatabases } from "../cli/startTemporaryDatabases";
 
+type TestDatabaseOptions = Parameters<typeof startTemporaryDatabases>[0] & {
+  separateProjectCluster: boolean;
+};
+
 export const startTestDatabases = async (
-  options: Parameters<typeof startTemporaryDatabases>[0],
+  options: TestDatabaseOptions,
   environment: NodeJS.ProcessEnv,
 ) => {
+  const projectRole = options.projectRole ?? "superuser";
   const serverUrl = environment[envNames.e2ePgServerUrl]?.trim();
   const prefix = environment[envNames.e2eDbNamesPrefix]?.trim();
-  if (!serverUrl && !prefix) {
+  /* Keep Run SQL tests off the developer's configured PostgreSQL server. */
+  if (options.separateProjectCluster || (!serverUrl && !prefix)) {
     return startTemporaryDatabases({
       ...options,
+      projectRole,
       postgresImage:
         options.postgresImage ?? environment[envNames.testPostgresImage],
     });
@@ -64,12 +72,35 @@ export const startTestDatabases = async (
       await maintenance.query(
         `DROP DATABASE IF EXISTS ${identifier} WITH (FORCE)`,
       );
-      await maintenance.query(`CREATE DATABASE ${identifier}`);
     }
+    await maintenance.query(
+      `CREATE DATABASE ${escapeIdentifier(databases.state.name)}`,
+    );
+    const project = await createProjectDatabase({
+      maintenance,
+      name: databases.project.name,
+      serverUrl: databases.serverUrl,
+      projectRole,
+    });
     return {
       state: databases.state,
-      project: databases.project,
-      dispose: () => maintenance.end(),
+      project,
+      dispose: async () => {
+        if (!project.owner) {
+          return maintenance.end();
+        }
+        /* Keep the seeded database and remove the temporary login. */
+        const admin = new Client({ connectionString: databases.project.url });
+        try {
+          await admin.connect();
+          await admin.query(
+            `REASSIGN OWNED BY ${project.owner} TO CURRENT_USER`,
+          );
+          await admin.query(`DROP ROLE ${project.owner}`);
+        } finally {
+          await Promise.all([admin.end(), maintenance.end()]);
+        }
+      },
     };
   } catch (error) {
     await maintenance.end();

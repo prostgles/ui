@@ -7,6 +7,7 @@ import type {
 } from "prostgles-server/dist/Auth/AuthTypes";
 import { omitKeys } from "prostgles-types";
 import type { DBS } from "..";
+import { passwordlessAdminEnabled } from "../init/initUsers";
 import { createPasswordlessAdminSessionIfNeeded } from "./createPasswordlessAdminSessionIfNeeded";
 import { createPublicUserSessionIfAllowed } from "./createPublicUserSessionIfAllowed";
 import { getActiveSession } from "./getActiveSession";
@@ -38,7 +39,12 @@ export const getGetUser = (
       if (failedTooManyTimes) return "rate-limit-exceeded";
       if (validSession) {
         const user = await dbs.users.findOne({ id: validSession.user_id });
-        if (user?.status !== "active") return undefined;
+        if (
+          user?.status !== "active" ||
+          (!passwordlessAdminEnabled && user.passwordless_admin)
+        ) {
+          return undefined;
+        }
 
         const suser: SUser = {
           sid: validSession.id,
@@ -69,35 +75,25 @@ export const getGetUser = (
       }
     }
 
-    if (authSetupData.passwordlessAdmin?.activeSessions.length) {
-      return {
-        success: false,
-        code: "something-went-wrong",
-        message: PASSWORDLESS_ADMIN_ALREADY_EXISTS_ERROR,
-      };
-    }
-    /**
-     * This is to prevent a fresh setup (passwordless admin has not been assigned yet) redirecting users with existing session cookies to login
-     * */
-    const passwordlessAdminSession =
-      await createPasswordlessAdminSessionIfNeeded(
+    if (passwordlessAdminEnabled && authSetupData.passwordlessAdmin) {
+      if (authSetupData.passwordlessAdmin.activeSessions.length) {
+        return {
+          success: false,
+          code: "something-went-wrong",
+          message: PASSWORDLESS_ADMIN_ALREADY_EXISTS_ERROR,
+        };
+      }
+      const session = await createPasswordlessAdminSessionIfNeeded(
         authSetupData,
         dbs,
         client,
         req,
       );
-
-    if (!passwordlessAdminSession) {
-      const newPublicUserSession = await createPublicUserSessionIfAllowed(
-        authSetupData,
-        dbs,
-        client,
-        req,
-      );
-      return newPublicUserSession;
+      if (session) {
+        return session;
+      }
     }
-
-    return passwordlessAdminSession;
+    return createPublicUserSessionIfAllowed(authSetupData, dbs, client, req);
   };
 
   return getUser;

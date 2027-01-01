@@ -48,10 +48,7 @@ import { AskLLMAccessControl } from "../AskLLM/Setup/AskLLMAccessControl";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 
 const ACCESS_TYPES = ["Custom", "All views/tables", "Run SQL"] as const;
-export type PermissionEditProps = Pick<
-  AccessControlRuleEditorProps,
-  "prgl" | "dbsConnection"
-> & {
+export type PermissionEditProps = Pick<AccessControlRuleEditorProps, "prgl"> & {
   action: AccessControlAction;
   contextData: ContextDataObject | undefined;
   userTypes: string[];
@@ -65,7 +62,6 @@ type AccessControlRuleEditorProps = Pick<CommonWindowProps, "prgl"> & {
   assignedUserTypes: ReadonlySet<string>;
   workspaces: PublishedWorkspace[];
   database_config: DBSSchema["database_configs"];
-  dbsConnection: DBSSchema["connections"] | undefined;
   onCancel: VoidFunction;
 };
 
@@ -75,7 +71,6 @@ export const AccessControlRuleEditor = ({
   workspaces,
   database_config,
   prgl,
-  dbsConnection,
   onCancel,
 }: AccessControlRuleEditorProps) => {
   const {
@@ -152,7 +147,6 @@ export const AccessControlRuleEditor = ({
     prgl,
     tablesWithRules,
     contextData: editedRule.contextData,
-    dbsConnection,
     connection,
     userTypes,
     onChange: (newDBPerm: AccessRule["dbPermissions"]) =>

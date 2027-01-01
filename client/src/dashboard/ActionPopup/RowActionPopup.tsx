@@ -1,4 +1,8 @@
-import type { DBSchemaTable, AnyObject } from "prostgles-types";
+import {
+  getPrimaryKeyFilter,
+  type AnyObject,
+  type DBSchemaTable,
+} from "prostgles-types";
 import ErrorComponent from "@components/ErrorComponent";
 import { MarkdownWithPlugins } from "@components/MarkdownWithPlugins/MarkdownWithPlugins";
 import Popup from "@components/Popup/Popup";
@@ -20,13 +24,15 @@ export const RowActionPopup = ({
   const { db, methods, tables } = usePrgl();
   const tableInfo = tables.find(({ name }) => name === table.name);
   const sourceRow = popup.type === "details" ? popup.row : popup.state.row;
-  const identityColumns =
-    tableInfo && sourceRow ?
-      getTableRowIdentityColumns(tableInfo, undefined, sourceRow)
-    : [];
-  const filter = Object.fromEntries(
-    identityColumns.map(({ name }) => [name, sourceRow?.[name]]),
-  );
+  const filter =
+    getPrimaryKeyFilter(sourceRow, table.columns) ??
+    (tableInfo && sourceRow ?
+      Object.fromEntries(
+        getTableRowIdentityColumns(tableInfo, undefined, sourceRow).map(
+          ({ name }) => [name, sourceRow[name]],
+        ),
+      )
+    : {});
   const { data, error } = useSubscribeOrFind(
     db[table.name],
     filter,
@@ -46,7 +52,7 @@ export const RowActionPopup = ({
         : {},
       limit: 1,
     },
-    { skip: !identityColumns.length },
+    { skip: !Object.keys(filter).length },
   );
   const [selectedQueryRow] = data ?? [];
   if (popup.type === "details") {

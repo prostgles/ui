@@ -11,10 +11,12 @@ import { llmChatsAllowedMcpToolsTableHooks } from "./llm_chats_allowed_mcp_tools
 import { llmChatsTableHooks } from "./llm_chats.tableHook";
 import { mcpServerConfigsTableHooks } from "./mcp_server_configs.tableHooks";
 import { llmCredentialsTableHooks } from "./llm_credentials.tableHooks";
+import { accessControlTableHooks } from "./access_control.tableHooks";
 import { accessControlUserTypesTableHooks } from "./access_control_user_types.tableHooks";
 import { serverWithoutConfiguration } from "@src/McpHub/getMcpToolGrantFilter";
 
 export const tableHooks = {
+  ...accessControlTableHooks,
   ...accessControlUserTypesTableHooks,
   ...usersTableHooks,
   ...connectionsTableHooks,

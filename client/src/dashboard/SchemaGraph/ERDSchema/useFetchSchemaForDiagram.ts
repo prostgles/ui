@@ -16,21 +16,24 @@ export const useFetchSchemaForDiagram = (
   },
 ) => {
   const { columnColorMode, columnDisplayMode, displayMode } = props;
-  const { connectionId, dbs, sql, tables: dbTables } = usePrgl();
-  const { data: dbConf } = dbs.database_configs.useFindOne(
-    {
-      $existsJoined: {
-        connections: {
-          id: connectionId,
-        },
-      },
-    },
+  const { databaseId, dbs, sql, tables: dbTables } = usePrgl();
+  const {
+    data: diagram,
+    isLoading,
+    error,
+  } = dbs.schema_diagrams.useFindOne(
+    { database_id: databaseId },
     {},
     { deps: [columnDisplayMode, displayMode, columnColorMode] },
   );
 
-  const schemaInfo = usePromise(async () => {
-    if (!dbConf) return;
+  return usePromise(async () => {
+    if (isLoading) {
+      return;
+    }
+    if (error) {
+      throw error;
+    }
     const tables = dbTables;
     type FkeyConstraint = Pick<
       PGConstraint,
@@ -143,7 +146,7 @@ export const useFetchSchemaForDiagram = (
       allTablesWithRootColor.map(async (t) => {
         return {
           ...t,
-          position: dbConf.table_schema_positions?.[t.name],
+          position: diagram?.positions?.[t.name],
           iconImage:
             !t.icon ? undefined : (
               await fetchSVGImage(
@@ -158,14 +161,13 @@ export const useFetchSchemaForDiagram = (
     );
 
     return {
+      diagram,
       tablesWithPositions,
       fkeys,
       columnConstraintIcons,
       schemaColorMap,
     };
-  }, [columnColorMode, dbConf, dbTables, sql]);
-
-  return { schemaInfo, dbConfId: dbConf?.id, dbConf };
+  }, [columnColorMode, diagram, isLoading, error, dbTables, sql]);
 };
 
 const fetchSVGImage = (iconName: string, currentFillColor: string) => {

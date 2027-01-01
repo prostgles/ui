@@ -29,6 +29,7 @@ export const JSONBSchemaPrimitiveMatch = (
 export const JSONBSchemaPrimitive = ({
   value,
   schema,
+  tables,
   onChange,
   showErrors,
   noLabels,
@@ -67,7 +68,9 @@ export const JSONBSchemaPrimitive = ({
   });
 
   const error =
-    showErrors && !isCompleteJSONB(value, schema) ? "Required" : undefined;
+    showErrors && !isCompleteJSONB(value, schema, tables) ?
+      "Required"
+    : undefined;
 
   return (
     <Field

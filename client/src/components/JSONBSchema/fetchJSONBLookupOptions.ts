@@ -1,8 +1,8 @@
 import {
+  getPrimaryKeyFilter,
   getRowLookupValue,
   isDefined,
   isObject,
-  pickKeys,
   stableStringify,
   type AnyObject,
   type JSONB,
@@ -15,7 +15,6 @@ import {
   getLookupSearchFilter,
   OPTIONS_LIMIT,
 } from "../../dashboard/SmartForm/SmartFormField/fetchForeignKeyOptions";
-import { getTableRowIdentityColumns } from "../../dashboard/W_Table/ColumnMenu/ColumnDisplayFormat/getTableIdentityColumns";
 import type { FullOption, OptionKey } from "../Select/Select";
 import type { LookupOptions } from "../Select/LookupSelect";
 
@@ -63,17 +62,20 @@ export const fetchJSONBLookupOptions = async ({
   const getRowOption = (
     row: AnyObject,
     fallbackLabel?: string,
-  ): LookupOption => {
+  ): LookupOption | undefined => {
+    const lookupRow = getLookupRow(row, table);
+    if (!lookupRow) {
+      return;
+    }
     const getColumnText = (columns: readonly string[]) =>
       columns
         .map((column) => row[column])
         .filter(isDefined)
         .join(", ") || undefined;
-    const lookupRow = getRowLookupValue(row, table.columns);
     const label = getColumnText(displayColumns);
     const subLabel = getColumnText(subLabelColumns);
     return {
-      key: getKey(lookupRow),
+      key: stableStringify(lookupRow),
       label:
         label ||
         subLabel ||
@@ -117,7 +119,7 @@ export const fetchJSONBLookupOptions = async ({
       getLookupSearchFilter(term, termColumns, filter),
       { limit },
     );
-    return rows.map((row) => getRowOption(row));
+    return rows.map((row) => getRowOption(row)).filter(isDefined);
   };
   const searchOptions = await fetchOptions(term, schema.filter, OPTIONS_LIMIT);
   const optionsByKey = new Map(
@@ -126,31 +128,37 @@ export const fetchJSONBLookupOptions = async ({
   const missingSelectedValues = selectedValues.filter(
     (selectedValue) => !optionsByKey.has(getKey(selectedValue)),
   );
-  if (missingSelectedValues.length) {
+  const missingLookups =
+    valueColumn ?
+      missingSelectedValues
+    : missingSelectedValues
+        .map((row) => getPrimaryKeyFilter(row, table.columns))
+        .filter(isDefined);
+  if (missingLookups.length) {
     const selectedFilter =
       valueColumn ?
-        { [valueColumn]: { $in: missingSelectedValues } }
-      : {
-          $or: missingSelectedValues
-            .filter(isObject)
-            .map((row) => getLookupRowIdentity(row, table)),
-        };
+        { [valueColumn]: { $in: missingLookups } }
+      : { $or: missingLookups };
     const selectedOptions = await fetchOptions(
       "",
       { $and: [schema.filter, selectedFilter].filter(isDefined) },
-      missingSelectedValues.length,
+      missingLookups.length,
     );
     selectedOptions.forEach((option) => optionsByKey.set(option.key, option));
   }
   missingSelectedValues.forEach((selectedValue) => {
     const key = getKey(selectedValue);
-    if (optionsByKey.has(key)) return;
+    if (optionsByKey.has(key)) {
+      return;
+    }
     const fallbackLabel = key?.toString();
-    optionsByKey.set(
-      key,
+    const rowOption =
       isObject(selectedValue) ?
         getRowOption(selectedValue, fallbackLabel)
-      : { key, label: fallbackLabel, row: undefined },
+      : undefined;
+    optionsByKey.set(
+      key,
+      rowOption ?? { key, label: fallbackLabel, row: undefined },
     );
   });
   return {
@@ -166,12 +174,10 @@ export const getJSONBLookupKey = (
   if (!isObject(value)) {
     return value as OptionKey;
   }
-  return stableStringify(table ? getLookupRowIdentity(value, table) : value);
+  return stableStringify((table && getLookupRow(value, table)) ?? value);
 };
 
-const getLookupRowIdentity = (row: AnyObject, table: DBSchemaTableWJoins) => {
-  const names = getTableRowIdentityColumns(table, undefined, row).map(
-    ({ name }) => name,
-  );
-  return names.length ? pickKeys(row, names) : row;
-};
+const getLookupRow = (row: AnyObject, table: DBSchemaTableWJoins) =>
+  getPrimaryKeyFilter(row, table.columns) ?
+    getRowLookupValue(row, table.columns)
+  : undefined;

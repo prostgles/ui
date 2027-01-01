@@ -24,7 +24,6 @@ import {
 } from "node:http";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { parse } from "../../../server/node_modules/dotenv";
 import {
   createConfigTestProject,
   redirectConfigTestFetch,
@@ -40,6 +39,18 @@ import {
   DEFAULT_AGENT_MODEL,
 } from "../../../server/dist/server/src/serverFunctions/askLLM/fetchModels";
 import { parseOpenAIResponse } from "../../../server/dist/server/src/serverFunctions/askLLM/openAIResponses";
+import {
+  cliFileNames,
+  glitchTipContainerPort,
+  glitchTipDsnPath,
+  glitchTipInitServiceName,
+  glitchTipServiceName,
+} from "../../../server/dist/server/src/cli/cliFileNames";
+import { getConfigEnvironment } from "../../../server/dist/server/src/cli/getConfigEnvironment";
+import {
+  startTemporaryDatabases,
+  TEST_DATABASE_NAMESPACE,
+} from "../../../server/dist/server/src/cli/startTemporaryDatabases";
 import {
   COMPOSE_APP_SERVICE_NAME,
   getDockerRuntime,
@@ -210,8 +221,6 @@ test("CLI leaves app licensing to the owner across create, compose init and upgr
     await import("../../../server/dist/server/src/cli/cliTemplateFiles");
   const { applyCliUpgradeFiles } =
     await import("../../../server/dist/server/src/cli/upgradeCli");
-  const { cliFileNames } =
-    await import("../../../server/dist/server/src/cli/cliFileNames");
   const appRoot = test.info().outputPath("app");
   const incomingPath = test.info().outputPath("incoming");
   const created = spawnSync(
@@ -221,6 +230,19 @@ test("CLI leaves app licensing to the owner across create, compose init and upgr
   );
   expect(created.stderr).toBe("");
   expect(created.status).toBe(0);
+  for (const missing of [envNames.adminUsername, envNames.adminPassword]) {
+    const startup = spawnSync(
+      process.execPath,
+      [join(cliRoot, "cli.js"), "start"],
+      {
+        cwd: appRoot,
+        encoding: "utf8",
+        env: { [missing]: " " },
+      },
+    );
+    expect(startup.status).toBe(1);
+    expect(startup.stderr).toContain(`${missing} is required`);
+  }
   const packagePath = join(appRoot, cliFileNames.packageJson);
   const appPackage: Record<string, unknown> = JSON.parse(
     readFileSync(packagePath, "utf8"),
@@ -276,9 +298,6 @@ test("CLI leaves app licensing to the owner across create, compose init and upgr
     "export type DBGeneratedSchema = { existing_table: unknown };\n";
   writeFileSync(schemaPath, schema);
 
-  const environmentDefaults = parse(
-    readFileSync(join(appRoot, cliFileNames.environmentExample)),
-  );
   for (const customConfig of [false, true]) {
     if (customConfig) {
       writeFileSync(
@@ -300,7 +319,6 @@ test("CLI leaves app licensing to the owner across create, compose init and upgr
     await saveCliTemplateFiles({
       configId: "app",
       targetPath: incomingPath,
-      environmentDefaults,
       formatConfigPath: appRoot,
       appLicense,
     });
@@ -1146,43 +1164,53 @@ test("CLI numbered migrations baseline fresh databases, apply upgrades once in n
   }
 });
 
-test("temporary databases remove Docker volumes after disposal and failed setup", async () => {
+test("isolated clusters create one test database each and remove Docker volumes after disposal and failed setup", async () => {
   const configId = "volume-cleanup-e2e";
   const configPath = createConfigTestProject(
     { id: configId },
     test.info().outputPath("config"),
   );
   for (const failSetup of [false, true]) {
-    let volumeNames: string[] = [];
+    const volumeNames: string[] = [];
     const setupError = new Error("Test seed failure");
     let deployment: TestDeployment | undefined;
     try {
       const starting = createTestDeployment({
         configPath,
         configId,
+        separateProjectCluster: true,
         logPath: test.info().outputPath(`${failSetup}.log`),
-        seed: async ({ stateDatabase }) => {
-          const { rows } = await stateDatabase.query<{ name: string }>(
-            "SELECT current_database() AS name",
-          );
-          const containerName = rows[0]!.name
-            .slice(0, -"_state".length)
-            .replaceAll("_", "-");
-          const inspection = spawnSync(
-            "docker",
-            ["inspect", "--format", "{{json .Mounts}}", containerName],
-            { encoding: "utf8" },
-          );
-          expect(inspection.status, inspection.stderr).toBe(0);
-          const mounts = JSON.parse(inspection.stdout) as {
-            Type: string;
-            Name: string;
-          }[];
-          volumeNames = mounts
-            .filter((mount) => mount.Type === "volume")
-            .map((mount) => mount.Name);
-          expect(volumeNames.length).toBeGreaterThan(0);
-          if (failSetup) throw setupError;
+        seed: async ({ stateDatabase, projectDatabase }) => {
+          for (const client of [stateDatabase, projectDatabase]) {
+            const { database } = client;
+            if (!database) {
+              throw new Error("Missing test database name");
+            }
+            const { rows } = await client.query(
+              "SELECT datname FROM pg_database WHERE starts_with(datname, $1)",
+              [TEST_DATABASE_NAMESPACE],
+            );
+            expect(rows).toEqual([{ datname: database }]);
+            const containerName = database
+              .slice(0, database.lastIndexOf("_"))
+              .replaceAll("_", "-");
+            const inspection = spawnSync(
+              "docker",
+              ["inspect", "--format", "{{json .Mounts}}", containerName],
+              { encoding: "utf8" },
+            );
+            expect(inspection.status, inspection.stderr).toBe(0);
+            const mounts = JSON.parse(inspection.stdout) as {
+              Type: string;
+              Name: string;
+            }[];
+            const volumes = mounts.filter((mount) => mount.Type === "volume");
+            expect(volumes.length).toBeGreaterThan(0);
+            volumeNames.push(...volumes.map((mount) => mount.Name));
+          }
+          if (failSetup) {
+            throw setupError;
+          }
         },
       });
       if (failSetup) {
@@ -1223,8 +1251,6 @@ test("configured test databases are recreated and retained after success and fai
     },
     test.info().outputPath("config"),
   );
-  const { startTemporaryDatabases } =
-    await import("../../../server/dist/server/src/cli/startTemporaryDatabases");
   const server = await startTemporaryDatabases({
     configId,
     configPath,
@@ -1255,6 +1281,7 @@ test("configured test databases are recreated and retained after success and fai
       const starting = createTestDeployment({
         configId,
         configPath,
+        projectRole: index ? "owner" : "superuser",
         logPath: test.info().outputPath(`${index}.log`),
         seed: async ({ stateDatabase, projectDatabase }) => {
           for (const [client, name] of [
@@ -2390,7 +2417,7 @@ test("Compose and the app derive both Docker networks from the instance ID", asy
   }
 });
 
-test("runs a generated config project with temporary databases and Docker Compose", async () => {
+test("runs a generated config project with temporary databases and Docker Compose with GlitchTip", async () => {
   test.setTimeout(900_000);
 
   const serverRoot = resolve(__dirname, "../../../server");
@@ -2428,6 +2455,11 @@ test("runs a generated config project with temporary databases and Docker Compos
     [envNames.dockerPort]: String(freePort),
     [envNames.workflowInputRoot]: workflowInputRoot,
     [envNames.instanceId]: configId,
+    [envNames.composeProfiles]: glitchTipServiceName,
+    [envNames.glitchTipPort]: "0",
+    [envNames.glitchTipUrl]: "https://reports.example.com/errors",
+    [envNames.sentryDsn]: "",
+    [envNames.dockerSentryDsn]: "",
   };
   const run = (command: string, args: string[], options: RunOptions = {}) =>
     new Promise<{ stderr: string; stdout: string }>(
@@ -2536,7 +2568,6 @@ test("runs a generated config project with temporary databases and Docker Compos
     /* Reproduce deployments that stage project files as owner-readable only. */
     chmodSync(join(appRoot, "src/services/myService/src/Dockerfile"), 0o600);
     copyFileSync(packageArchive, join(appRoot, "prostgles.tgz"));
-    copyFileSync(join(appRoot, ".env.example"), join(appRoot, ".env"));
     const packageFile = join(appRoot, "package.json");
     const packageConfig = JSON.parse(readFileSync(packageFile, "utf8")) as {
       dependencies: Record<string, string>;
@@ -2769,12 +2800,13 @@ test("runs a generated config project with temporary databases and Docker Compos
           which "$program"
           "$program" --version
         done
-        psql "$PROSTGLES_PG_SERVER_URL/$PROSTGLES_APP_DB_NAME" -v ON_ERROR_STOP=1 -c "CREATE TABLE backup_restore_check (value text); INSERT INTO backup_restore_check VALUES ('backup-restored');"
-        pg_dump "$PROSTGLES_PG_SERVER_URL/$PROSTGLES_APP_DB_NAME" --format=c --table=backup_restore_check --file=/tmp/backup-check.dump
-        psql "$PROSTGLES_PG_SERVER_URL/$PROSTGLES_APP_DB_NAME" -v ON_ERROR_STOP=1 -c "DROP TABLE backup_restore_check;"
-        pg_restore --dbname="$PROSTGLES_PG_SERVER_URL/$PROSTGLES_APP_DB_NAME" --exit-on-error /tmp/backup-check.dump
-        psql "$PROSTGLES_PG_SERVER_URL/$PROSTGLES_APP_DB_NAME" -At -v ON_ERROR_STOP=1 -c "SELECT value FROM backup_restore_check;"
-        psql "$PROSTGLES_PG_SERVER_URL/$PROSTGLES_APP_DB_NAME" -v ON_ERROR_STOP=1 -c "DROP TABLE backup_restore_check;"
+        app_url=$(node -p 'const url = new URL(process.env.${envNames.pgServerUrl}); url.pathname = process.env.${envNames.appDbName}; url.href')
+        psql "$app_url" -v ON_ERROR_STOP=1 -c "CREATE TABLE backup_restore_check (value text); INSERT INTO backup_restore_check VALUES ('backup-restored');"
+        pg_dump "$app_url" --format=c --table=backup_restore_check --file=/tmp/backup-check.dump
+        psql "$app_url" -v ON_ERROR_STOP=1 -c "DROP TABLE backup_restore_check;"
+        pg_restore --dbname="$app_url" --exit-on-error /tmp/backup-check.dump
+        psql "$app_url" -At -v ON_ERROR_STOP=1 -c "SELECT value FROM backup_restore_check;"
+        psql "$app_url" -v ON_ERROR_STOP=1 -c "DROP TABLE backup_restore_check;"
         rm /tmp/backup-check.dump
       `,
       ],
@@ -2802,6 +2834,77 @@ test("runs a generated config project with temporary databases and Docker Compos
     );
     expect(monitoring.stdout).toContain("pg_stat_statements");
     expect(monitoring.stdout.split("\n")).toContain("200");
+
+    await test.step("GlitchTip preserves the tenant DSN across redeploys and records CLI startup errors", async () => {
+      const compose = async (...args: string[]) => {
+        const { stdout } = await run("docker", ["compose", ...args], {
+          capture: true,
+        });
+        return stdout.trim();
+      };
+      const readDsn = () =>
+        compose(
+          "exec",
+          "-T",
+          COMPOSE_APP_SERVICE_NAME,
+          "cat",
+          glitchTipDsnPath,
+        );
+      const dsn = await readDsn();
+      const port = String(glitchTipContainerPort);
+      expect(new URL(dsn).host).toBe(`${glitchTipServiceName}:${port}`);
+
+      await compose(
+        "rm",
+        "-sf",
+        COMPOSE_APP_SERVICE_NAME,
+        glitchTipInitServiceName,
+      );
+      await compose("up", "--wait", "--no-build", COMPOSE_APP_SERVICE_NAME);
+      expect(await readDsn()).toBe(dsn);
+
+      /* Fail a second CLI process without changing the running app's database. */
+      await expect(
+        compose(
+          "exec",
+          "-T",
+          "-e",
+          `${envNames.pgServerUrl}=`,
+          COMPOSE_APP_SERVICE_NAME,
+          "npm",
+          "start",
+        ),
+      ).rejects.toThrow(`${envNames.pgServerUrl} is required`);
+
+      const token = getConfigEnvironment(appRoot)[envNames.glitchTipAuthToken];
+      if (!token) {
+        throw new Error(`Missing ${envNames.glitchTipAuthToken}`);
+      }
+      const host = await compose("port", glitchTipServiceName, port);
+      const issuesUrl = new URL(
+        `http://${host}/api/0/projects/${configId}/${configId}/issues/`,
+      );
+      expect(issuesUrl.hostname).toBe("127.0.0.1");
+      await expect
+        .poll(
+          async (): Promise<unknown> => {
+            const response = await fetch(issuesUrl, {
+              headers: { Authorization: `Bearer ${token}` },
+            });
+            expect(
+              response.ok,
+              `Issue search failed with ${response.status}`,
+            ).toBe(true);
+            return response.json();
+          },
+          { timeout: 120_000 },
+        )
+        .toContainEqual(
+          expect.objectContaining({
+            title: expect.stringContaining("startup"),
+          }),
+        );
+    });
   } catch (error) {
     if (composeStarted) {
       await run("docker", ["compose", "logs", "--no-color"]).catch(
@@ -2879,6 +2982,7 @@ const checkTemporaryDatabases = async (
           ...process.env,
           [envNames.uiPort]: String(port),
           [envNames.pgServerUrl]: "invalid",
+          [envNames.appPgServerUrl]: "invalid",
           [envNames.stateDbName]: "invalid",
           [envNames.appDbName]: "invalid",
         },

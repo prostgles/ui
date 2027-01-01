@@ -1,14 +1,25 @@
 #!/usr/bin/env node
 
 import { envNames } from "@common/envNames";
-import { cliFileNames } from "./cliFileNames";
+import {
+  cliFileNames,
+  glitchTipDsnPath,
+  glitchTipServiceName,
+} from "./cliFileNames";
 import { spawn, spawnSync, type ChildProcess } from "child_process";
 import { randomBytes } from "node:crypto";
-import { startTemporaryDatabases } from "./startTemporaryDatabases";
-import { existsSync, mkdirSync, readdirSync, readFileSync, watch } from "fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  watch,
+  writeFileSync,
+} from "fs";
 import path from "path";
 import {
   generatedFolderName,
+  getEnvironmentFile,
   saveCliComposeFiles,
   saveCliTemplateFiles,
   srcFolderName,
@@ -56,17 +67,17 @@ const createConfig = async (targetPath: string, skipInstall: boolean) => {
 
   const configId = getConfigId(path.basename(targetPath));
   await saveCliTemplateFiles({ configId, targetPath });
+  writeFileSync(
+    path.join(targetPath, ".env"),
+    getEnvironmentFile({ configId, privateFile: true }),
+    { mode: 0o600, flag: "wx" },
+  );
 
-  if (skipInstall) {
-    console.log(
-      `Created config project in ${targetPath}. Run npm install, copy .env.example to .env, then see README.md for development and Docker deployment commands.`,
-    );
-    return;
+  if (!skipInstall) {
+    installConfigDependencies(targetPath);
   }
-
-  installConfigDependencies(targetPath);
   console.log(
-    `Created config project and installed dependencies in ${targetPath}. Copy .env.example to .env, then see README.md for development and Docker deployment commands.`,
+    `Created config project in ${targetPath}. ${skipInstall ? "Run npm install. " : ""}Configure ${envNames.pgServerUrl} in the generated private .env file. See README.md for development and Docker deployment commands.`,
   );
 };
 
@@ -100,12 +111,17 @@ const validateEnvironmentSetup = async (
   const environmentFile = path.join(configPath, ".env");
   if (!existsSync(environmentFile)) {
     console.warn(
-      `Warning: No .env file found at ${environmentFile}. Copy .env.example to .env and configure the PostgreSQL server URL and database names.`,
+      `Warning: No .env file found at ${environmentFile}. Set the admin credentials and PostgreSQL settings in the environment or a private .env file.`,
     );
   }
 
   const { getCliDatabaseConfig } = await import("./getCliDatabaseConfig.js");
   getCliDatabaseConfig(environment);
+  for (const name of [envNames.adminUsername, envNames.adminPassword]) {
+    if (!environment[name]?.trim()) {
+      throw new Error(`${name} is required. Set it in .env or use --temp-db.`);
+    }
+  }
 };
 
 const serverEntryPath = path.join(__dirname, "..", "cliServer.js");
@@ -157,20 +173,23 @@ const run = async (
   const finishDatabaseSetup = logTimedStep(
     temporary ? "Creating temporary databases" : "Checking CLI databases",
   );
-  const databases =
-    temporary ?
-      await startTemporaryDatabases({
+  let disposeTemporaryDatabases: (() => Promise<void>) | undefined;
+  if (temporary) {
+    /* A static import would load getCliDatabaseConfig before source maps are enabled. */
+    const { startTemporaryDatabases } =
+      await import("./startTemporaryDatabases.js");
+    const databases = await startTemporaryDatabases({
+      configPath,
+      configId: getExistingConfigId(configPath),
+      logPath: path.join(
         configPath,
-        configId: getExistingConfigId(configPath),
-        logPath: path.join(
-          configPath,
-          ".prostgles/test-logs",
-          `${Date.now()}-${randomBytes(4).toString("hex")}.postgres.log`,
-        ),
-      })
-    : undefined;
-  if (databases) {
+        ".prostgles/test-logs",
+        `${Date.now()}-${randomBytes(4).toString("hex")}.postgres.log`,
+      ),
+    });
+    disposeTemporaryDatabases = databases.dispose;
     environment[envNames.pgServerUrl] = databases.state.url;
+    environment[envNames.appPgServerUrl] = databases.project.url;
     environment[envNames.stateDbName] = databases.state.name;
     environment[envNames.appDbName] = databases.project.name;
     environment[envNames.uiHost] = "127.0.0.1";
@@ -186,8 +205,9 @@ const run = async (
       "Using temporary databases. Data is deleted when this command stops.",
     );
   } else {
-    const { ensureCliDatabases } = await import("./ensureCliDatabases.js");
-    await ensureCliDatabases(environment);
+    const { createMissingCliDatabases } =
+      await import("./createMissingCliDatabases.js");
+    await createMissingCliDatabases(environment);
   }
   finishDatabaseSetup();
   let server: ChildProcess | undefined;
@@ -232,7 +252,7 @@ const run = async (
       await stop();
     } finally {
       try {
-        await databases?.dispose();
+        await disposeTemporaryDatabases?.();
       } catch (error) {
         console.error(error);
         exitCode = 1;
@@ -300,6 +320,14 @@ const main = async () => {
     const environment = getConfigEnvironment(configPath);
     if (temporary) {
       environment[envNames.sentryDsn] = "";
+    } else if (
+      environment[envNames.isDocker] &&
+      environment[envNames.composeProfiles]
+        ?.split(",")
+        .some((profile) => profile.trim() === glitchTipServiceName)
+    ) {
+      /* Ignore any DSN left on the volume when the profile is disabled. */
+      environment[envNames.sentryDsn] = readFileSync(glitchTipDsnPath, "utf8");
     }
     const dsn = environment[envNames.sentryDsn];
     if (dsn) {

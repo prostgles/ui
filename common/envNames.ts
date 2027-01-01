@@ -40,6 +40,8 @@ export const envNames = {
 
   /** PostgreSQL server URL used to connect to the CLI app's state and application databases. */
   pgServerUrl: "PROSTGLES_PG_SERVER_URL",
+  /** Optional alternate server or role for an existing application database. */
+  appPgServerUrl: "PROSTGLES_APP_PG_SERVER_URL",
   /** Database names for CLI-managed state and application data. */
   stateDbName: "PROSTGLES_STATE_DB_NAME",
   appDbName: "PROSTGLES_APP_DB_NAME",
@@ -60,6 +62,12 @@ export const envNames = {
   dockerDbPassword: "PROSTGLES_DOCKER_DB_PASSWORD",
   /** Optional error reporting for CLI apps. */
   sentryDsn: "PROSTGLES_SENTRY_DSN",
+  /** Overrides the app's DSN in Docker Compose. */
+  dockerSentryDsn: "PROSTGLES_DOCKER_SENTRY_DSN",
+  composeProfiles: "COMPOSE_PROFILES",
+  glitchTipAdminEmail: "PROSTGLES_GLITCHTIP_ADMIN_EMAIL",
+  glitchTipAdminPassword: "PROSTGLES_GLITCHTIP_ADMIN_PASSWORD",
+  glitchTipAuthToken: "PROSTGLES_GLITCHTIP_AUTH_TOKEN",
   glitchTipUrl: "PROSTGLES_GLITCHTIP_URL",
   glitchTipIp: "PROSTGLES_GLITCHTIP_IP",
   glitchTipPort: "PROSTGLES_GLITCHTIP_PORT",

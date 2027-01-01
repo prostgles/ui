@@ -14,11 +14,9 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { USERS } from "utils/constants";
-import { goTo } from "../utils/goTo";
 import * as pg from "pg";
 
 import {
-  disablePwdlessAdminAndCreateUser,
   login,
   openTable,
   setOrAddWorkspace,
@@ -32,7 +30,7 @@ import type {
   SchemaConfig,
   SchemaConfigDatabase,
 } from "../../../server/dist/server/src/schemaConfig";
-import { CHANNELS } from "prostgles-types";
+import { CHANNELS, SQL_COMMAND_TABLE_METHODS } from "prostgles-types";
 import type {
   DetailedFilter,
   DetailedJoinedFilter,
@@ -142,6 +140,8 @@ test("checkFilterDetailed works with grouped existsJoined", async ({
   const deployment = await createTestDeployment({
     configPath,
     configId: "joined-permissions-e2e",
+    projectRole: "owner",
+    separateProjectCluster: true,
     logPath: test.info().outputPath("joined-permissions-server.log"),
     users: [
       { key: "admin", type: "admin" },
@@ -736,20 +736,25 @@ test("checkFilterDetailed works with grouped existsJoined", async ({
   }
 });
 
-test("CLI sync applies shared login settings and saves the project diagram layout", async ({
+test("CLI sync resets removed login settings and seeds the project diagram only once", async ({
   request,
 }) => {
   const sharedLogin = {
+    auth_providers: {
+      website_url: "http://127.0.0.1",
+      signupMode: "invitationOnly",
+    },
     login_rate_limit_enabled: false,
     login_rate_limit: { maxAttemptsPerHour: 9, groupBy: "ip" },
   } satisfies SchemaConfigDatabase;
-  const diagramLayout = {
-    table_schema_positions: { records: { x: 20, y: 30 } },
-    table_schema_transform: { scale: 2, translate: { x: 5, y: 10 } },
-  } satisfies SchemaConfigDatabase;
+  const schemaDiagram = {
+    positions: { records: { x: 20, y: 30 } },
+    transform: { scale: 2, translate: { x: 5, y: 10 } },
+  } satisfies SchemaConfig["schemaDiagram"];
   const config = {
     id: "database-config-sync-e2e",
-    databaseConfig: { ...sharedLogin, ...diagramLayout },
+    databaseConfig: sharedLogin,
+    schemaDiagram,
     tableConfig: { records: { columns: { id: "serial PRIMARY KEY" } } },
     accessControl: [
       {
@@ -776,41 +781,71 @@ test("CLI sync applies shared login settings and saves the project diagram layou
   try {
     const admin = await deployment.connectStateAs("admin");
     const databaseConfigs = admin.db.database_configs!;
-    expect(
-      await databaseConfigs.findOne({ db_name: deployment.stateDatabaseName }),
-    ).toMatchObject({
-      ...sharedLogin,
-      table_schema_positions: null,
-      table_schema_transform: null,
+    const stateFilter = { db_name: deployment.stateDatabaseName };
+    const stateConfig = await databaseConfigs.findOne(stateFilter);
+    const projectConfig = await databaseConfigs.findOne({
+      db_name: deployment.projectDatabaseName,
     });
+    if (!stateConfig || !projectConfig) {
+      throw new Error("Missing state or project database configuration");
+    }
+    expect(stateConfig).toMatchObject(sharedLogin);
     const login = await request.post(`${deployment.endpoint}/auth/login`, {
       data: { username: "admin", password: "admin" },
       maxRedirects: 0,
     });
     expect(login.status()).toBe(302);
     expect(login.headers()["set-cookie"]).toContain("sid_token=");
+    expect(login.headers()["set-cookie"]).toContain("Secure");
 
-    const projectFilter = { db_name: deployment.projectDatabaseName };
+    const diagrams = admin.db.schema_diagrams!;
+    const projectDiagram = { database_id: projectConfig.id };
+    const seededDiagram = { ...projectDiagram, ...schemaDiagram };
+    expect(await diagrams.find({})).toEqual([seededDiagram]);
+    await diagrams.insert({ database_id: stateConfig.id, ...schemaDiagram });
     const reader = await deployment.connectStateAs("reader");
     expect(await reader.db.database_configs!.find({})).toEqual([
-      { id: expect.any(Number), ...diagramLayout },
+      { id: projectConfig.id },
     ]);
+    const readerDiagrams = reader.db.schema_diagrams!;
+    expect(await readerDiagrams.find({})).toEqual([seededDiagram]);
+    const { insert, update, delete: remove } = SQL_COMMAND_TABLE_METHODS;
+    for (const method of [...insert, ...update, ...remove]) {
+      expect(readerDiagrams).not.toHaveProperty(method);
+    }
+
     const editedPositions = { records: { x: 100, y: 200 } };
-    await databaseConfigs.update(projectFilter, {
-      table_schema_positions: editedPositions,
-    });
+    await diagrams.upsert(projectDiagram, { positions: editedPositions });
     const updatedConfig = {
       ...config,
-      databaseConfig: { table_schema_transform: null },
+      databaseConfig: {},
     } satisfies SchemaConfig;
     writeFileSync(
       join(configPath, "index.js"),
       `module.exports = ${JSON.stringify(updatedConfig)};`,
     );
     await deployment.syncSchema();
-    expect(await databaseConfigs.findOne(projectFilter)).toMatchObject({
-      table_schema_positions: editedPositions,
-      table_schema_transform: null,
+    expect(await diagrams.findOne(projectDiagram)).toEqual({
+      ...seededDiagram,
+      positions: editedPositions,
+    });
+    expect(await databaseConfigs.findOne(stateFilter)).toMatchObject({
+      login_rate_limit_enabled: true,
+      login_rate_limit: { maxAttemptsPerHour: 5, groupBy: "ip" },
+      auth_providers: null,
+    });
+    await databaseConfigs.update(stateFilter, {
+      login_rate_limit: sharedLogin.login_rate_limit,
+    });
+    await diagrams.upsert(projectDiagram, { positions: null, transform: null });
+    await deployment.syncSchema();
+    expect(await diagrams.findOne(projectDiagram)).toEqual({
+      ...projectDiagram,
+      positions: null,
+      transform: null,
+    });
+    expect(await databaseConfigs.findOne(stateFilter)).toMatchObject({
+      login_rate_limit: sharedLogin.login_rate_limit,
     });
   } finally {
     await deployment.dispose();
@@ -1268,6 +1303,8 @@ module.exports.functions = {
   const deployment = await createTestDeployment({
     configPath,
     configId: "permission-sync-e2e",
+    projectRole: "owner",
+    separateProjectCluster: true,
     logPath: test.info().outputPath("permission-sync-server.log"),
     users: [
       { key: "admin", type: "admin" },
@@ -2241,16 +2278,11 @@ test.describe("Published config CLI", () => {
         "utf8",
       );
       expect(envExample).toContain("PRGL_USERNAME=admin");
-      const adminPassword = envExample
-        .split("\n")
-        .find((line) => line.startsWith("PRGL_PASSWORD="))
-        ?.slice("PRGL_PASSWORD=".length);
-      expect(adminPassword?.length).toBe(32);
+      expect(envExample.split("\n")).toContain(`${envNames.adminPassword}=`);
+      expect(existsSync(join(configDirectory, ".env"))).toBe(true);
       /* Generated env covers app/e2e server URLs, database names and prefixes. */
       expect(envExample).toContain("PROSTGLES_PG_SERVER_URL=");
-      expect(envExample).toContain(
-        "PROSTGLES_STATE_DB_NAME=prostgles_state_database",
-      );
+      expect(envExample).toContain(`${envNames.stateDbName}=config_state`);
       expect(envExample).toContain("PROSTGLES_APP_DB_NAME=");
       expect(envExample).toContain("PROSTGLES_E2E_PG_SERVER_URL=");
       expect(envExample).toContain("PROSTGLES_E2E_DB_NAMES_PREFIX=");
@@ -2554,6 +2586,8 @@ export default prostgles({
         [envNames.stateDbName]: applicationStateDatabaseName,
         [envNames.appDbName]: applicationDatabaseName,
         [envNames.uiPort]: String(port),
+        [envNames.adminUsername]: USERS.test_user,
+        [envNames.adminPassword]: USERS.test_user,
       });
       configProcess = startConfigScript(
         "start",
@@ -2563,8 +2597,6 @@ export default prostgles({
       await configProcess.waitForOutput(serverStartedMessage);
 
       const url = `http://localhost:${port}`;
-      await goTo(page, url);
-      await disablePwdlessAdminAndCreateUser(page);
       await login(page, USERS.test_user, url);
 
       const connection = page.locator(

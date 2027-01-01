@@ -1,4 +1,5 @@
 import { getCommandElemSelector, getDataKey } from "Testing";
+import type { SchemaConfig } from "@prostgles/app";
 import type { OnBeforeScreenshot } from "./SVG_SCREENSHOT_DETAILS";
 import { closeWorkspaceWindows, runDbsSql } from "utils/utils";
 import { removeOtherElements } from "./utils/removeOtherElements";
@@ -14,17 +15,16 @@ export const schemaDiagramSvgif: OnBeforeScreenshot = async (
   await page.waitForTimeout(500);
   await runDbsSql(
     page,
-    `
-    UPDATE database_configs 
-    SET table_schema_transform = \${table_schema_transform} 
-    WHERE db_name = 'food_delivery'
-  `,
+    `UPDATE schema_diagrams
+     SET transform = \${transform}
+     FROM database_configs
+     WHERE database_id = database_configs.id AND db_name = 'food_delivery'`,
     {
-      table_schema_transform: {
+      transform: {
         scale: 0.541,
         translate: { x: 693, y: 665 },
       },
-    },
+    } satisfies SchemaConfig["schemaDiagram"],
   );
 
   await page.getByTestId("SchemaGraph").click();

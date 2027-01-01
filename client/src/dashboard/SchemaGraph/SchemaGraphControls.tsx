@@ -1,9 +1,10 @@
+import { tableMightBeUndefinedDueToAccessControl } from "@common/utils";
 import Btn from "@components/Btn";
 import { FlexRow } from "@components/Flex";
 import { ScrollFade } from "@components/ScrollFade/ScrollFade";
 import { Select } from "@components/Select/Select";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { SchemaFilter } from "../../pages/NewConnection/SchemaFilter";
 import { getCssVariableValue } from "../Charts/TimeChart/getCssVariableValue";
 import type { CASCADE } from "../SQLEditor/SQLCompletion/getPGObjects";
@@ -21,6 +22,7 @@ export const SchemaGraphControls = ({
   setDisplayMode,
   setSchemaKey,
   schemaKey,
+  saveDiagram,
   selectedTables,
   setSelectedTables,
 }: ReturnType<typeof useSchemaGraphControls>) => {
@@ -96,42 +98,40 @@ export const SchemaGraphControls = ({
           onChange={setColumnColorMode}
         />
 
-        <Btn
-          data-command="SchemaGraph.TopControls.resetLayout"
-          clickConfirmation={{
-            buttonText: "Reset",
-            color: "danger",
-            message: "Are you sure you want to reset the layout?",
-          }}
-          className="ml-auto"
-          size="small"
-          variant="faded"
-          color="warn"
-          onClickPromise={async () => {
-            await dbs.database_configs.update(
-              {
-                $existsJoined: {
-                  connections: {
-                    id: connectionId,
-                  },
-                },
-              },
-              {
-                table_schema_positions: null,
-                table_schema_transform: null,
-              },
-            );
-            setSchemaKey((k) => k + 1);
-          }}
-        >
-          Reset layout
-        </Btn>
+        {saveDiagram && (
+          <Btn
+            data-command="SchemaGraph.TopControls.resetLayout"
+            clickConfirmation={{
+              buttonText: "Reset",
+              color: "danger",
+              message: "Are you sure you want to reset the layout?",
+            }}
+            className="ml-auto"
+            size="small"
+            variant="faded"
+            color="warn"
+            onClickPromise={async () => {
+              await saveDiagram({ positions: null, transform: null });
+              setSchemaKey((k) => k + 1);
+            }}
+          >
+            Reset layout
+          </Btn>
+        )}
       </ScrollFade>
     </FlexRow>
   );
 };
 
 export const useSchemaGraphControls = () => {
+  const { databaseId, dbs } = usePrgl();
+  const upsert = tableMightBeUndefinedDueToAccessControl(
+    dbs.schema_diagrams,
+  )?.upsert;
+  const saveDiagram = useMemo(
+    () => upsert?.bind(null, { database_id: databaseId }),
+    [upsert, databaseId],
+  );
   const [displayMode, setDisplayMode] = useState<SchemaGraphDisplayMode>("all");
   const [selectedTables, setSelectedTables] = useState<Set<string>>();
   const [columnDisplayMode, setColumnDisplayMode] =
@@ -141,6 +141,7 @@ export const useSchemaGraphControls = () => {
   const [schemaKey, setSchemaKey] = useState<number>(0);
 
   return {
+    saveDiagram,
     displayMode,
     setDisplayMode,
     columnDisplayMode,

@@ -1,3 +1,5 @@
+import { useAlert } from "@components/AlertProvider";
+import ErrorComponent from "@components/ErrorComponent";
 import { FlexCol } from "@components/Flex";
 import { usePrgl } from "@pages/ProjectConnection/PrglContextProvider";
 import React, { useCallback, useMemo, useRef } from "react";
@@ -8,49 +10,31 @@ import {
 import { useCanvasPanZoom } from "./useCanvasPanZoom";
 import { useDrawSchemaShapes } from "./useDrawSchemaShapes";
 import { useSetPanShapes } from "./usePanShapes";
-import { useSchemaShapes, type SchemaShape } from "./useSchemaShapes";
-import {
-  getEntries,
-  tableMightBeUndefinedDueToAccessControl,
-} from "@common/utils";
+import { useSchemaShapes } from "./useSchemaShapes";
+import { fromEntries, getEntries } from "@common/utils";
 import Chip from "@components/Chip";
 
 export type ColumnDisplayMode = "none" | "all" | "references";
 export type ColumnColorMode =
-  | "schema"
-  | "default"
-  | "root"
-  | "on-update"
-  | "on-delete";
+  "schema" | "default" | "root" | "on-update" | "on-delete";
 export type ERDSchemaProps = Pick<
   ReturnType<typeof useSchemaGraphControls>,
-  "displayMode" | "columnDisplayMode" | "columnColorMode" | "selectedTables"
+  | "displayMode"
+  | "columnDisplayMode"
+  | "columnColorMode"
+  | "selectedTables"
+  | "saveDiagram"
 >;
-export const ERDSchema = ({
-  displayMode,
-  columnDisplayMode,
-  columnColorMode,
-  selectedTables,
-}: ERDSchemaProps) => {
-  const { dbs, theme } = usePrgl();
+export const ERDSchema = (props: ERDSchemaProps) => {
+  const { displayMode, columnColorMode, saveDiagram } = props;
+  const { theme } = usePrgl();
+  const { addAlert } = useAlert();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const divRef = useRef<HTMLDivElement>(null);
 
-  const {
-    shapesRef,
-    schemaInfo,
-    dbConfId,
-    shapesVersion,
-    canAutoPosition,
-    dbConf,
-  } = useSchemaShapes({
-    canvasRef,
-    displayMode,
-    columnDisplayMode,
-    columnColorMode,
-    selectedTables,
-  });
+  const { shapesRef, schemaInfo, shapesVersion, canAutoPosition, transform } =
+    useSchemaShapes({ ...props, canvasRef });
 
   const { onRenderShapes, positionRef, scaleRef, setScaleAndPosition } =
     useDrawSchemaShapes({
@@ -60,7 +44,7 @@ export const ERDSchema = ({
       shapesVersion,
       columnColorMode,
       canAutoPosition,
-      dbConf,
+      transform,
     });
 
   const { handleWheel } = useCanvasPanZoom({
@@ -72,43 +56,31 @@ export const ERDSchema = ({
   });
 
   const onPanEnded = useCallback(() => {
-    const newPositions = shapesRef.current
-      .filter(
-        (s): s is Extract<SchemaShape, { type: "rectangle" }> =>
-          s.type === "rectangle",
-      )
-      .reduce(
-        (acc, { coords: [x, y], data }) => ({
-          ...acc,
-          [data.name]: {
-            x,
-            y,
-          },
-        }),
-        {} as Record<string, { x: number; y: number }>,
-      );
-    if (!dbConfId || displayMode !== "all") return;
-    void tableMightBeUndefinedDueToAccessControl(
-      dbs.database_configs,
-    )?.update?.(
-      {
-        id: dbConfId,
-      },
-      {
-        table_schema_positions: newPositions,
-        table_schema_transform: {
-          scale: scaleRef.current,
-          translate: positionRef.current,
-        },
-      },
+    if (!saveDiagram || !schemaInfo || displayMode !== "all") {
+      return;
+    }
+    const positions = fromEntries(
+      shapesRef.current
+        .filter((shape) => shape.type === "rectangle")
+        .map(({ coords: [x, y], data }) => [data.name, { x, y }]),
     );
+    void saveDiagram({
+      positions,
+      transform: { scale: scaleRef.current, translate: positionRef.current },
+    }).catch((error: unknown) => {
+      addAlert({
+        title: "Could not save diagram layout",
+        children: <ErrorComponent error={error} />,
+      });
+    });
   }, [
-    dbConfId,
-    dbs.database_configs,
+    saveDiagram,
+    schemaInfo,
     displayMode,
     positionRef,
     scaleRef,
     shapesRef,
+    addAlert,
   ]);
 
   useSetPanShapes({

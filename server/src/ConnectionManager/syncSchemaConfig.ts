@@ -1,15 +1,20 @@
+import { envNames } from "@common/envNames";
 import type { DatabaseConfigs, DBS } from "..";
 import { connectionManager } from "..";
+import { grantsSQL, validateSQLGrant } from "../connectionPublish/canGrantSQL";
 import { runConnectionQuery } from "../serverFunctions/stateServerFunctions";
 import { compileSchemaConfigProject } from "./compileSchemaConfigProject";
 import { loadSchemaConfig } from "./getSchemaConfig";
 import { getEntries } from "@common/utils";
-import { SCHEMA_DIAGRAM_LAYOUT_FIELDS } from "../tableConfig/tableConfigDatabaseConfig";
-import { includes, pickKeys } from "prostgles-types";
+import {
+  SHARED_LOGIN_DEFAULTS,
+  SHARED_LOGIN_FIELDS,
+} from "../tableConfig/tableConfigDatabaseConfig";
+import { getKeys, includes, isEmpty, pickKeys } from "prostgles-types";
 import { startConnection } from "./startConnection";
 
 /**
- * Attach the config and save the layout read by the schema diagram.
+ * Attach the config and seed the shared diagram once.
  * The connection loads its runtime options when it starts.
  */
 export const syncSchemaConfig = async ({
@@ -44,19 +49,62 @@ export const syncSchemaConfig = async ({
     }
   });
   return connectionManager.runConnectionOperation(connectionId, async () => {
+    if (
+      schemaConfig.accessControl?.some((rule) => grantsSQL(rule.dbPermissions))
+    ) {
+      await validateSQLGrant(
+        await connectionManager.getConnectionData(connectionId),
+      );
+    }
     await dbs.tx(async (stateTx) => {
-      const updated = await stateTx.database_configs.update(
-        { $existsJoined: { connections: { id: connectionId } } },
-        {
+      const projectFilter = {
+        $existsJoined: { connections: { id: connectionId } },
+      };
+      /* Only the startup project manages shared login. Reset removed overrides without touching UI-only settings. */
+      if (
+        type === "cli" &&
+        resolvedConfigPath === process.env[envNames.uiConfig]
+      ) {
+        const previous = await stateTx.database_configs.findOne(projectFilter, {
+          select: { config_sync: 1 },
+        });
+        const loginSettings = pickKeys(
+          schemaConfig.databaseConfig ?? {},
+          SHARED_LOGIN_FIELDS,
+        );
+        config_sync.managedLoginFields = getKeys(loginSettings);
+        const changes = {
           ...pickKeys(
-            schemaConfig.databaseConfig ?? {},
-            SCHEMA_DIAGRAM_LAYOUT_FIELDS,
+            SHARED_LOGIN_DEFAULTS,
+            previous?.config_sync?.managedLoginFields,
           ),
-          config_sync: { ...config_sync, configPath: resolvedConfigPath },
-        },
+          ...loginSettings,
+        };
+        if (!isEmpty(changes)) {
+          const updatedState = await stateTx.database_configs.update(
+            { $existsJoined: { connections: { is_state_db: true } } },
+            changes,
+            { multi: false, returning: { id: 1 } },
+          );
+          if (!updatedState) {
+            throw new Error("State database config not found");
+          }
+        }
+      }
+      const updated = await stateTx.database_configs.update(
+        projectFilter,
+        { config_sync: { ...config_sync, configPath: resolvedConfigPath } },
         { returning: { id: 1 }, multi: false },
       );
-      if (!updated) throw new Error("Database config not found");
+      if (!updated) {
+        throw new Error("Database config not found");
+      }
+      if (schemaConfig.schemaDiagram) {
+        await stateTx.schema_diagrams.insert(
+          { ...schemaConfig.schemaDiagram, database_id: updated.id },
+          { onConflict: "DoNothing" },
+        );
+      }
       if (schemaConfig.onInitSQL) {
         await runConnectionQuery(
           connectionId,

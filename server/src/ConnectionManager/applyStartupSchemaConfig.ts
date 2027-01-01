@@ -7,8 +7,6 @@ import { loadSchemaConfig } from "./getSchemaConfig";
 import { syncSchemaConfig } from "./syncSchemaConfig";
 import type { DB } from "prostgles-server/dist/Prostgles";
 import { getCliDatabaseConfig } from "../cli/getCliDatabaseConfig";
-import { isEmpty, pickKeys } from "prostgles-types";
-import { SHARED_LOGIN_FIELDS } from "../tableConfig/tableConfigDatabaseConfig";
 import { getCliServiceManagerConfig } from "../cli/loadCliServices";
 
 export const getStartupSchemaConfig = () => {
@@ -79,15 +77,4 @@ export const applyStartupSchemaConfig = async ({
     skipCompilation: true,
   });
   await connectionManager.startConnection(connection.id, dbs, db);
-
-  const sharedLoginConfig = pickKeys(
-    schemaConfig.databaseConfig ?? {},
-    SHARED_LOGIN_FIELDS,
-  );
-  if (isEmpty(sharedLoginConfig)) return;
-  await dbs.database_configs.update(
-    { $existsJoined: { connections: { is_state_db: true } } },
-    sharedLoginConfig,
-    { multi: false },
-  );
 };

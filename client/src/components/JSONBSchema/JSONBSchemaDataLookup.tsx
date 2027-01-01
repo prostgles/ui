@@ -29,12 +29,14 @@ export const JSONBSchemaDataLookup = ({
   const [term, setTerm] = useState("");
   const table = tables.find(({ name }) => name === schema.table);
   const isRowLookup = !("column" in schema);
+  const missingPrimaryKey =
+    isRowLookup && !table?.columns.some((column) => column.is_pkey);
   const isArray = schema.type.endsWith("[]");
   const getKey = (lookupValue: unknown) =>
     getJSONBLookupKey(lookupValue, table);
   const { options, canAutofill } = useLookupOptions(fetchJSONBLookupOptions, {
     db,
-    table,
+    table: missingPrimaryKey ? undefined : table,
     schema,
     subLabelColumns,
     value,
@@ -56,7 +58,11 @@ export const JSONBSchemaDataLookup = ({
       optional={schema.optional}
       nullable={schema.nullable}
       error={
-        showErrors && !isCompleteJSONB(value, schema) ? "Required" : undefined
+        showErrors && !isCompleteJSONB(value, schema, tables) ?
+          isRowLookup && value != null ?
+            "Incomplete primary key"
+          : "Required"
+        : undefined
       }
       inputContent={
         <LookupSelect
@@ -83,6 +89,8 @@ export const JSONBSchemaDataLookup = ({
           onSearch={setTerm}
           disabledInfo={
             !table ? "Table not found"
+            : missingPrimaryKey ?
+              "Row lookup requires a readable, filterable primary key"
             : !options ?
               "Loading options..."
             : undefined

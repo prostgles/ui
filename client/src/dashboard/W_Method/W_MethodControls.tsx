@@ -113,7 +113,7 @@ export const W_MethodControls = ({
     defaultValue: argDefaults,
   };
 
-  const hasErrors = !isCompleteJSONB(args, argSchema);
+  const hasErrors = !isCompleteJSONB(args, argSchema, tables);
 
   const outputTableName = functionOptions?.outputTable;
   const outputTable = outputTableName ? db[outputTableName] : undefined;

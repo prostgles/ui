@@ -112,7 +112,7 @@ const fetchMethodDefinitionTypes = async ({
     let type: string = a.type;
     if (a.type.includes("Lookup")) {
       type = getJSONBTSTypes(
-        tables as unknown as TableSchema[],
+        tables,
         a as unknown as JSONB.FieldType,
       );
     }

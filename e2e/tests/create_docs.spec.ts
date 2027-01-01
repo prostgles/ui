@@ -1,4 +1,5 @@
 import { test } from "./utils/fixtures";
+import type { SchemaConfig } from "@prostgles/app";
 import * as fs from "fs";
 import * as path from "path";
 import { saveDocs } from "saveDocs";
@@ -211,16 +212,20 @@ const prepare = async (page: PageWIds) => {
   await setupAskLLMToolUse(page);
   await runDbsSql(
     page,
-    "UPDATE database_configs SET table_schema_transform = $1, table_schema_positions = $2 WHERE db_name = 'prostgles_video_demo';",
-    [
-      {
+    `INSERT INTO schema_diagrams (database_id, transform, positions)
+     SELECT id, \${transform}, \${positions} FROM database_configs
+     WHERE db_name = 'prostgles_video_demo'
+     ON CONFLICT (database_id) DO UPDATE
+     SET transform = EXCLUDED.transform, positions = EXCLUDED.positions`,
+    {
+      transform: {
         scale: 0.6054127940141592,
         translate: {
           x: 255.48757732436974,
           y: 222.24872020228725,
         },
       },
-      {
+      positions: {
         chats: {
           x: 56.65461492027448,
           y: -48.61370734626732,
@@ -246,6 +251,6 @@ const prepare = async (page: PageWIds) => {
           y: 50.72883570617583,
         },
       },
-    ],
+    } satisfies SchemaConfig["schemaDiagram"],
   );
 };

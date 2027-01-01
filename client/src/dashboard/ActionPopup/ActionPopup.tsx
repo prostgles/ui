@@ -161,6 +161,7 @@ export const ActionPopup = ({
   } = useFunctionExecution(
     method,
     fixedArgs,
+    tables,
     onJobsTable ? onClose : (manual?.onExecuted ?? returnedJob?.onExecuted),
   );
   const completed =
